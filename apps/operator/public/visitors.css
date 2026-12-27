@@ -68,7 +68,7 @@
 .live-map.dragging .live-zoom {
   transition: none;
 }
-/* The land starts a little below the top, as WORLD_TOP in visitors.tsx says. */
+/* The land starts a little below the top, as WORLD_TOP in visitor-map.tsx says. */
 .live-world {
   position: absolute;
   inset: 4% 0 0;
@@ -181,6 +181,9 @@
   z-index: 3;
   --card-edge: min(50%, 152px);
   width: min(280px, 100% - 24px);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(50% - 20px);
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--raised);
@@ -196,13 +199,14 @@
   transform: translate(-50%, 16px);
 }
 .live-card b {
-  display: block;
+  flex: none;
   margin-bottom: 6px;
   font-size: 14px;
 }
 .live-card ul {
-  padding: 0;
-  list-style: none;
+  /* Show only complete rows. The heading gives the total and the dot opens the full list. */
+  overflow: hidden;
+  clip-path: inset(0 0 mod(100%, 1lh + 4px) 0);
 }
 .live-card-row {
   display: flex;
@@ -286,7 +290,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.live-bars span:last-child {
+.live-bars-row span:nth-child(3) {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
@@ -309,9 +313,7 @@
 .live-list {
   display: grid;
   gap: 6px;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
 }
 .live-row {
   display: grid;
@@ -474,6 +476,12 @@
   .live-map {
     aspect-ratio: 360 / 190;
   }
+  .live-card {
+    padding-block: 6px;
+  }
+  .live-card b {
+    margin-bottom: 2px;
+  }
   .live-hint {
     display: none;
   }
@@ -491,17 +499,11 @@
 .live-bars-row button {
   position: absolute;
   inset: 0;
-  background: transparent;
   border-radius: 6px;
-  cursor: pointer;
 }
 .live-bars-row button:hover,
 .live-bars-row button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--navy);
-}
-.live-bars-row span:nth-child(3) {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .clear-live {
   max-width: 100%;

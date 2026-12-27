@@ -35,9 +35,8 @@ import {
 import type { Line, Older } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
 import { ErrorNote } from "./ui.tsx";
-import { replyAuthor, title } from "./visitor.ts";
+import { visitorName as nameOf, replyAuthor } from "./visitor.ts";
 
-/** The address of the line's image, unless it was removed. */
 function viewedUrl(line: Line | undefined): string | undefined {
   const attachment = line?.attachment;
   return attachment?.removed ? undefined : attachment?.url;
@@ -107,7 +106,9 @@ function useLogScroll(
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
-  const seen = useRef({ lines: lines.length, pending, last: lines.at(-1)?.id });
+  // Pending and failed sends stay below a visitor's new message.
+  const last = lines[lines.length - pending - 1]?.id;
+  const seen = useRef({ lines: lines.length, pending, last });
   // Live scroll state between events and renders, so a resize keeps the newest line in view without
   // undoing a scroll up or a jump whose scroll event has not arrived yet.
   const awayNow = useRef(away);
@@ -153,7 +154,7 @@ function useLogScroll(
     const before = seen.current;
     const grew = lines.length > before.lines;
     const sent = pending > before.pending;
-    seen.current = { lines: lines.length, pending, last: lines.at(-1)?.id };
+    seen.current = { lines: lines.length, pending, last };
     if (sent) resume.current = null;
     if (sent || (!awayNow.current && resume.current === null)) {
       const box = log.current;
@@ -166,9 +167,9 @@ function useLogScroll(
         onAwayNow.current(false);
         setMissed(false);
       }
-    } else if (grew && lines.at(-1)?.id !== before.last) setMissed(true);
+    } else if (grew && last !== before.last) setMissed(true);
     remember();
-  }, [lines.length, pending, ...bottom]);
+  }, [lines.length, pending, last, ...bottom]);
   // The composer mounts after this log's first layout, and drafts, receipts, images or a resize can
   // also shrink the log or grow its body while the operator is at the newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: log, body and anchor are refs.
@@ -315,10 +316,6 @@ const LogLine = memo(function LogLine({
   );
 });
 
-/**
- * The thread's messages and notes, day by day, with each one's menu, its editor and the image
- * viewer. Under the last one: the bot's suggested replies and who is typing.
- */
 export function ThreadLog({
   conversation,
   members,
@@ -351,9 +348,7 @@ export function ThreadLog({
   who: Rights;
   actions: MessageActions;
   typingDraft: string | null;
-  /** The name of the bot that types a reply now, or null. */
   botTyping: string | null;
-  /** The suggested replies, under the last message. */
   drafts: ReactNode;
   /**
    * The stale suggestions, folded, before the first visitor message after `before`, the newest
@@ -361,7 +356,6 @@ export function ThreadLog({
    */
   olderDrafts: { node: ReactNode; before: string | null };
   draftCount: number;
-  /** The find bar's words, or null when it is closed. */
   find: Find | null;
   /** Whether the operator scrolled up from the newest line, which the thread reads too. */
   scrolled: { away: boolean; onAway(away: boolean): void };
@@ -386,10 +380,10 @@ export function ThreadLog({
     scrolled,
     jumping.resume,
   );
-  const found = useFind(log, lines, find, loaded, jump);
+  const found = useFind(log, lines, actions.editing?.id, find, loaded, jump);
   const [viewing, setViewing] = useState<string | null>(null);
   const { editing, setEditing } = actions;
-  const visitorName = title(conversation);
+  const visitorName = nameOf(conversation.visitor);
   const face = conversation.visitor.pictureUrl;
   const receiptFor = shownReceipts(lines, receipts);
   const { before } = olderDrafts;
@@ -540,7 +534,6 @@ export function ThreadLog({
             type="button"
             className={missed ? "to-newest missed" : "to-newest"}
             aria-label={t(missed ? "newMessagesBelow" : "scrollToNewest")}
-            title={t(missed ? "newMessagesBelow" : "scrollToNewest")}
             onClick={toNewest}
           >
             <Icon name="arrowDown" size={18} />

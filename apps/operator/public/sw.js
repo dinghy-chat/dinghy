@@ -33,9 +33,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-// The conversation a click asked for, until the window it opened asks for it. On an iPhone, a home
-// screen app that starts from a click can open on its start page and not on the click's address.
-let pending = null;
+// On an iPhone a home screen app can start on its home page instead of the click's address.
+// Each click waits for its own window, even if another click opens one at the same time.
+const pending = new Map();
 const PENDING_MS = 10_000;
 
 self.addEventListener("notificationclick", (event) => {
@@ -52,21 +52,31 @@ self.addEventListener("notificationclick", (event) => {
         first.postMessage({ type: "dinghy:open", url });
         return first.focus();
       }
-      // The worker stays awake until the new window asks for the address, or for a few seconds.
+      const opening = self.clients.openWindow(url);
+      let timeout;
       const asked = new Promise((resolve) => {
-        pending = { url, resolve };
-        setTimeout(resolve, PENDING_MS);
+        pending.set(opening, resolve);
+        timeout = setTimeout(resolve, PENDING_MS);
       });
-      await self.clients.openWindow(url);
-      await asked;
-      pending = null;
+      try {
+        await opening;
+        const source = await asked;
+        source?.postMessage({ type: "dinghy:open", url, started: true });
+      } finally {
+        clearTimeout(timeout);
+        pending.delete(opening);
+      }
     })(),
   );
 });
 
-// A window that starts asks for a click's address it may have missed.
+// A window can ask before openWindow returns its client ID.
 self.addEventListener("message", (event) => {
-  if (event.data?.type !== "dinghy:ready" || pending === null) return;
-  event.source?.postMessage({ type: "dinghy:open", url: pending.url, started: true });
-  pending.resolve();
+  const source = event.source;
+  if (event.data?.type !== "dinghy:ready" || !source) return;
+  for (const [opening, resolve] of pending) {
+    opening.then((client) => {
+      if (client?.id === source.id) resolve(source);
+    }, resolve);
+  }
 });

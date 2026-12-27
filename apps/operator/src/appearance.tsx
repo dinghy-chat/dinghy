@@ -12,12 +12,11 @@ import {
   TITLE_MAX,
   type WidgetSettings,
 } from "../../../packages/widget/src/shared.ts";
-import { t as widgetText } from "../../../packages/widget/src/text.ts";
 import type { AppearanceSettings, Me, Member, OperatorAppearance, WorkspaceApi } from "./api.ts";
 import { ColorPicker } from "./color-picker.tsx";
 import { hexColor } from "./hex-color.ts";
 import { Icon } from "./icons.tsx";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { setLeaveGuard } from "./nav.ts";
 import { Confirm, Menu, Popover, Select } from "./popup.tsx";
 import { settingsAddress } from "./settings.tsx";
@@ -29,14 +28,13 @@ import {
   Choices,
   ErrorNote,
   Field,
-  failureText,
   Loading,
   type Option,
   Page,
   SettingRow,
   Switch,
 } from "./ui.tsx";
-import { PreviewFrame, WidgetDrawing } from "./widget-drawing.tsx";
+import { PreviewFrame, useWidgetText, WidgetDrawing } from "./widget-drawing.tsx";
 
 const HIDDEN_BUTTON_DOC = {
   path: "add-to-your-site#use-your-own-button",
@@ -208,7 +206,6 @@ export function SettingsSave({
   );
 }
 
-/** A heading and its controls, one part of the form. */
 function FormSection({
   title,
   help,
@@ -305,7 +302,7 @@ function TextFields({
     <>
       <Field
         label={t("widgetTitleLabel")}
-        placeholder={widgetText("title")}
+        placeholder={useWidgetText("title")}
         maxLength={TITLE_MAX}
         emoji
         {...field("title")}
@@ -313,7 +310,7 @@ function TextFields({
       <Field
         label={t("widgetGreetingLabel")}
         multiline
-        placeholder={widgetText("empty")}
+        placeholder={useWidgetText("empty")}
         maxLength={TEXT_MAX}
         emoji
         {...field("greeting")}
@@ -321,7 +318,7 @@ function TextFields({
       <Field
         label={t("widgetAwayLabel")}
         multiline
-        placeholder={widgetText(emailReplies ? "teamAway" : "teamAwayChat")}
+        placeholder={useWidgetText(emailReplies ? "teamAway" : "teamAwayChat")}
         maxLength={TEXT_MAX}
         emoji
         {...field("away")}
@@ -330,7 +327,6 @@ function TextFields({
   );
 }
 
-/** The widget's own words in one language, or in the visitor's. */
 function LanguageField({
   language,
   onChange,
@@ -355,7 +351,14 @@ function LanguageField({
   );
 }
 
-/** The colors, the side, the theme, the launcher, the corners and the empty chat illustration. */
+function SwitchRow(props: Parameters<typeof Switch>[0]) {
+  return (
+    <div className="setting-row setting-switch">
+      <Switch {...props} />
+    </div>
+  );
+}
+
 function LayoutFields({
   settings,
   onChange,
@@ -447,14 +450,12 @@ function LayoutFields({
           </div>
         )}
       </SettingRow>
-      <div className="setting-row setting-switch">
-        <Switch
-          label={t("widgetMascot")}
-          hint={t("widgetMascotHelp")}
-          checked={settings.mascot}
-          onChange={(mascot) => onChange({ mascot })}
-        />
-      </div>
+      <SwitchRow
+        label={t("widgetMascot")}
+        hint={t("widgetMascotHelp")}
+        checked={settings.mascot}
+        onChange={(mascot) => onChange({ mascot })}
+      />
     </div>
   );
 }
@@ -470,9 +471,10 @@ function ChosenMembers({
   onChange(ids: string[]): void;
 }) {
   const picked = pickInOrder(chosen, members);
-  const others = members.filter((member) => !chosen.includes(member.id));
+  const ids = picked.map((member) => member.id);
+  const others = members.filter((member) => !ids.includes(member.id));
   const move = (from: number, to: number) => {
-    const next = [...chosen];
+    const next = [...ids];
     const [moved] = next.splice(from, 1);
     if (moved !== undefined) next.splice(to, 0, moved);
     onChange(next);
@@ -509,7 +511,7 @@ function ChosenMembers({
                 type="button"
                 className="round"
                 aria-label={t("widgetChosenRemove", { name: member.name })}
-                onClick={() => onChange(chosen.filter((id) => id !== member.id))}
+                onClick={() => onChange(ids.filter((id) => id !== member.id))}
               >
                 <Icon name="close" size={16} />
               </button>
@@ -525,7 +527,7 @@ function ChosenMembers({
           items={others.map((member) => ({
             label: member.name,
             lead: <Avatar name={member.name} pictureUrl={member.pictureUrl} />,
-            onSelect: () => onChange([...chosen, member.id]),
+            onSelect: () => onChange([...ids, member.id]),
           }))}
         >
           <Icon name="plus" size={16} />
@@ -536,7 +538,6 @@ function ChosenMembers({
   );
 }
 
-/** Whose faces the header shows, how many, their dots, and the line under the title. */
 function HeaderFields({
   settings,
   members,
@@ -588,14 +589,12 @@ function HeaderFields({
               </div>
             )}
           </SettingRow>
-          <div className="setting-row setting-switch">
-            <Switch
-              label={t("widgetFaceDot")}
-              hint={t("widgetFaceDotHelp")}
-              checked={settings.headerDot}
-              onChange={(headerDot) => onChange({ headerDot })}
-            />
-          </div>
+          <SwitchRow
+            label={t("widgetFaceDot")}
+            hint={t("widgetFaceDotHelp")}
+            checked={settings.headerDot}
+            onChange={(headerDot) => onChange({ headerDot })}
+          />
         </>
       )}
       <SettingRow
@@ -759,7 +758,6 @@ export function AppearancePage(props: AppearanceProps) {
 interface AppearanceProps {
   api: WorkspaceApi;
   me: Me;
-  workspaceId: string;
   canEdit: boolean;
   emailAvailable: boolean;
   /** The team's unread replies go by email. */
@@ -770,7 +768,6 @@ interface AppearanceProps {
 function AppearanceForm({
   api,
   me,
-  workspaceId,
   canEdit,
   emailAvailable,
   emailReplies,
@@ -782,32 +779,20 @@ function AppearanceForm({
   const saved = loaded.data;
   // Null until the first change, so the form shows what is saved until then.
   const [edited, setEdited] = useState<AppearanceSettings | null>(null);
-  const [error, setError] = useState<TextId | null>(null);
-  const [busy, setBusy] = useState(false);
-  const unsaved = saved !== null && edited !== null && !sameSettings(editable(saved), edited);
-
+  const { busy, failure: error, setFailure: setError, run } = useAction(() => toast("widgetSaved"));
   if (saved === null) return <Loading failure={loaded.failure} />;
+  const unsaved = edited !== null && !sameSettings(editable(saved), edited);
   const draft = edited ?? editable(saved);
 
   const change = (next: Partial<AppearanceSettings>) => {
     setEdited({ ...draft, ...next });
     setError(null);
   };
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
+  const save = () =>
+    run(async () => {
       loaded.setData(await api.setWidget(draft));
       setEdited(null);
-      toast("widgetSaved");
-      return true;
-    } catch (failure) {
-      setError(failureText(failure, {}));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   return (
     <div className="appearance">
       <LeaveGuard unsaved={unsaved} save={save} busy={busy} />
@@ -826,7 +811,7 @@ function AppearanceForm({
         className="widget-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          if (canEdit && unsaved && !busy) void save();
         }}
       >
         {!canEdit && <p className="note">{t("widgetMemberNote")}</p>}
@@ -839,7 +824,9 @@ function AppearanceForm({
             />
           </FormSection>
           <FormSection title="widgetLayoutTitle">
-            {canEdit && <LogoNote workspaceId={workspaceId} onOpenWorkspace={onOpenWorkspace} />}
+            {canEdit && (
+              <LogoNote workspaceId={api.workspaceId} onOpenWorkspace={onOpenWorkspace} />
+            )}
             <LayoutFields settings={draft} onChange={change} />
           </FormSection>
           <FormSection title="widgetHeaderTitle" help="widgetHeaderHelp">
@@ -868,40 +855,32 @@ function AppearanceForm({
               ) : (
                 <p className="hint">{t("widgetNoMail")}</p>
               )}
-              <div className="setting-row setting-switch">
-                <Switch
-                  label={t("widgetVisitorFiles")}
-                  hint={t("widgetVisitorFilesHelp")}
-                  checked={draft.visitorFiles}
-                  onChange={(visitorFiles) => change({ visitorFiles })}
-                />
-              </div>
+              <SwitchRow
+                label={t("widgetVisitorFiles")}
+                hint={t("widgetVisitorFilesHelp")}
+                checked={draft.visitorFiles}
+                onChange={(visitorFiles) => change({ visitorFiles })}
+              />
               {emailAvailable && (
-                <div className="setting-row setting-switch">
-                  <Switch
-                    label={t("widgetTranscript")}
-                    hint={t("widgetTranscriptHelp")}
-                    checked={draft.transcript}
-                    onChange={(transcript) => change({ transcript })}
-                  />
-                </div>
+                <SwitchRow
+                  label={t("widgetTranscript")}
+                  hint={t("widgetTranscriptHelp")}
+                  checked={draft.transcript}
+                  onChange={(transcript) => change({ transcript })}
+                />
               )}
-              <div className="setting-row setting-switch">
-                <Switch
-                  label={t("widgetRating")}
-                  hint={t("widgetRatingHelp")}
-                  checked={draft.rating}
-                  onChange={(rating) => change({ rating })}
-                />
-              </div>
-              <div className="setting-row setting-switch">
-                <Switch
-                  label={t("widgetSound")}
-                  hint={t("widgetSoundHelp")}
-                  checked={draft.sound}
-                  onChange={(sound) => change({ sound })}
-                />
-              </div>
+              <SwitchRow
+                label={t("widgetRating")}
+                hint={t("widgetRatingHelp")}
+                checked={draft.rating}
+                onChange={(rating) => change({ rating })}
+              />
+              <SwitchRow
+                label={t("widgetSound")}
+                hint={t("widgetSoundHelp")}
+                checked={draft.sound}
+                onChange={(sound) => change({ sound })}
+              />
             </div>
           </FormSection>
         </fieldset>

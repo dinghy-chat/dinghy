@@ -101,7 +101,7 @@ const dcrMac = (secret: string, payload: string) =>
 
 /**
  * A registered client's ID: `dcr1.` + its name and redirect URIs + their signature. Null when it
- * would be longer than an ID Dinghy reads back, such as with long non-ASCII redirect URIs.
+ * would be longer than an ID Dinghy reads back, for example when JSON escapes many quotes in redirect URIs.
  */
 export function signClientId(secret: string, name: string, redirectUris: string[]): string | null {
   const payload = Buffer.from(JSON.stringify({ n: name, r: redirectUris })).toString("base64url");
@@ -154,7 +154,7 @@ export function clientOrigin(clientId: string): ClientOrigin | null {
   if (isMetadataUrl(clientId)) return metadataOrigin(clientId);
   const parts = decodeClientId(clientId);
   const uris = (parts === null ? undefined : readPayload(parts.payload)?.r) ?? [];
-  if (uris.length === 0 || !uris.every((uri) => URL.canParse(uri))) return null;
+  if (!uris.every((uri) => URL.canParse(uri))) return null;
   const [first, ...rest] = uris.map(redirectHost);
   const same = rest.every((one) => one.host === first?.host && one.local === first?.local);
   return first === undefined || !same ? null : { kind: "dcr", ...first };

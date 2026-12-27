@@ -201,7 +201,6 @@ async function seed(workspaceId: string): Promise<void> {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   owner = database.connect("migrator").db;
   app = database.connect("app").db;
   await owner.insert(operator).values([
@@ -217,8 +216,13 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  test("a second run on the same database does nothing", async () => {
-    await expect(database.migrate()).resolves.toBeUndefined();
+  test("a second run on the same database leaves the migration history unchanged", async () => {
+    const history = async () =>
+      (await owner.execute(sql`select * from drizzle.__drizzle_migrations order by id`)).rows;
+    const before = await history();
+    expect(before.length).toBeGreaterThan(0);
+    await database.migrate();
+    expect(await history()).toEqual(before);
   });
 
   test("the app role is not a superuser and owns no table", async () => {
@@ -257,7 +261,7 @@ describe("migrations", () => {
   test("every foreign key has an index that starts with its columns, or a reason it needs none", async () => {
     // A parent's delete runs one lookup per row. With no index, each lookup reads the whole table.
     const small: Record<string, string> = {
-      alert_delivery_operator_fk: "a member's removal, at most 5 members per workspace",
+      alert_delivery_operator_fk: "a member's removal, which only the purge does",
       conversation_assignee_fk: "a member's removal, which only the purge does",
       invite_created_by_fk: "a member's removal, a handful of invites per workspace",
       api_key_created_by_fk: "a member's removal, a handful of keys per workspace",
@@ -277,26 +281,18 @@ describe("migrations", () => {
           select 1 from pg_index i
           where i.indrelid = c.conrelid and i.indpred is null
             and (string_to_array(i.indkey::text, ' ')::int2[])[1:cardinality(c.conkey)] @> c.conkey
-            and (string_to_array(i.indkey::text, ' ')::int2[])[1:cardinality(c.conkey)] <@ c.conkey
-        )
-      order by name`);
-    expect(result.rows.map((row) => row.name).filter((name) => !(name in small))).toEqual([]);
-    // A key that gains an index leaves the list.
-    expect(
-      Object.keys(small).filter((name) => !result.rows.some((row) => row.name === name)),
-    ).toEqual([]);
+        )`);
+    expect(result.rows.map((row) => row.name).sort()).toEqual(Object.keys(small).sort());
   });
 
   test("the app's role adds the first backup key and never replaces it", async () => {
     const save = (value: string) =>
       sql`insert into instance_setting (key, value) values ('tenant-test-key', ${value})
           on conflict (key) do update set value = excluded.value`;
-    const app = database.connect("app").db;
     await app.execute(
       sql`insert into instance_setting (key, value) values ('tenant-test-key', 'first')`,
     );
     await expect(app.execute(save("second"))).rejects.toMatchObject({ cause: { code: "42501" } });
-    await owner.execute(sql`delete from instance_setting where key = 'tenant-test-key'`);
   });
 
   test("every public table except the global auth tables has a policy", async () => {
@@ -323,23 +319,20 @@ describe("migrations", () => {
 });
 
 describe("reads", () => {
-  test.each(TENANT_TABLES.map((table, index) => [index, table] as const))(
-    "table %i shows only the current workspace",
-    async (_index, table) => {
-      const rows = await withWorkspace(app, A, (tx) => tx.select().from(table));
-      expect(rows.length).toBeGreaterThan(0);
-      expect(rows.every((row) => row.workspaceId === A)).toBe(true);
-    },
-  );
+  test.each(TENANT_TABLES)("table %# shows only the current workspace", async (table) => {
+    const rows = await withWorkspace(app, A, (tx) => tx.select().from(table));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.workspaceId === A)).toBe(true);
+  });
 
   test("the workspace table shows only the current workspace", async () => {
     const rows = await withWorkspace(app, A, (tx) => tx.select().from(workspace));
     expect(rows.map((row) => row.id)).toEqual([A]);
   });
 
-  test.each(TENANT_TABLES.map((table, index) => [index, table] as const))(
-    "table %i returns nothing with no context, and does not throw",
-    async (_index, table) => {
+  test.each(TENANT_TABLES)(
+    "table %# returns nothing with no context, and does not throw",
+    async (table) => {
       expect(await app.select().from(table)).toEqual([]);
     },
   );
@@ -360,11 +353,13 @@ describe("writes", () => {
   });
 
   test("an update cannot move a row into another workspace", async () => {
+    const id = crypto.randomUUID();
+    await owner.insert(visitor).values({ workspaceId: A, id, userId: "movable" });
     await expect(
       withWorkspace(app, A, (tx) =>
-        tx.update(visitor).set({ workspaceId: B }).where(eq(visitor.workspaceId, A)),
+        tx.update(visitor).set({ workspaceId: B }).where(eq(visitor.id, id)),
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 
   test("a delete cannot reach another workspace", async () => {
@@ -393,12 +388,6 @@ describe("the connection pool", () => {
       sql`select current_setting('app.workspace_id', true) as value`,
     );
     expect(raw.rows).toEqual([{ value: "" }]);
-    expect(await single.select().from(visitor)).toEqual([]);
-  });
-
-  test("commit clears the context", async () => {
-    const { db: single } = database.connect("app", 1);
-    await withWorkspace(single, A, (tx) => tx.select().from(visitor));
     expect(await single.select().from(visitor)).toEqual([]);
   });
 
@@ -442,7 +431,7 @@ describe("foreign keys", () => {
   test("a conversation cannot use another workspace's visitor", async () => {
     await expect(
       owner.insert(conversation).values({ workspaceId: A, visitorId: uuidFor(B, 1) }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "conversation_visitor_fk" } });
   });
 
   test("a message cannot join another workspace's conversation", async () => {
@@ -455,7 +444,7 @@ describe("foreign keys", () => {
         authorVisitorId: uuidFor(A, 1),
         clientId: "cross",
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "message_conversation_fk" } });
   });
 
   test("a message author must belong to the workspace", async () => {
@@ -468,7 +457,7 @@ describe("foreign keys", () => {
         authorVisitorId: uuidFor(B, 1),
         clientId: "cross-visitor",
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "message_author_visitor_fk" } });
     await expect(
       owner.insert(message).values({
         workspaceId: A,
@@ -478,7 +467,7 @@ describe("foreign keys", () => {
         authorOperatorId: REMOVED,
         clientId: "not-a-member",
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "message_author_operator_fk" } });
   });
 
   test("an attachment cannot use another workspace's message", async () => {
@@ -492,43 +481,37 @@ describe("foreign keys", () => {
         width: 1,
         height: 1,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "attachment_message_fk" } });
   });
 });
 
 describe("message rules", () => {
   const base = { workspaceId: A, conversationId: uuidFor(A, 2), kind: "text" as const };
-  let seq = 100n;
-  const nextSeq = () => {
-    seq += 1n;
-    return seq;
-  };
-
   test("a message has exactly one author", async () => {
     await expect(
-      owner.insert(message).values({ ...base, seq: nextSeq(), clientId: "none" }),
-    ).rejects.toThrow();
+      owner.insert(message).values({ ...base, seq: 101n, clientId: "none" }),
+    ).rejects.toMatchObject({ cause: { constraint: "message_one_author" } });
     await expect(
       owner.insert(message).values({
         ...base,
-        seq: nextSeq(),
+        seq: 102n,
         authorVisitorId: uuidFor(A, 1),
         authorOperatorId: OPERATOR,
         clientId: "both",
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "message_one_author" } });
   });
 
   test("a client ID is unique per sender, not per workspace", async () => {
     await expect(
       owner
         .insert(message)
-        .values({ ...base, seq: nextSeq(), authorVisitorId: uuidFor(A, 1), clientId: "first" }),
-    ).rejects.toThrow();
+        .values({ ...base, seq: 103n, authorVisitorId: uuidFor(A, 1), clientId: "first" }),
+    ).rejects.toMatchObject({ cause: { constraint: "message_visitor_client_key" } });
     await expect(
       owner
         .insert(message)
-        .values({ ...base, seq: nextSeq(), authorOperatorId: OPERATOR, clientId: "first" }),
+        .values({ ...base, seq: 104n, authorOperatorId: OPERATOR, clientId: "first" }),
     ).resolves.toBeDefined();
   });
 });
@@ -555,14 +538,14 @@ describe("the worker and backup roles", () => {
     const { db: worker } = database.connect("worker");
     expect(await worker.select().from(message)).toEqual([]);
     const rows = await withWorkspace(worker, B, (tx) => tx.select().from(message));
-    expect(rows.every((row) => row.workspaceId === B)).toBe(true);
+    expect(rows.map((row) => row.workspaceId)).toEqual([B]);
   });
 
   test("the worker cannot write a message", async () => {
     const { db: worker } = database.connect("worker");
     await expect(
       withWorkspace(worker, A, (tx) => tx.update(message).set({ body: "changed" })),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 
   test("a message sequence is unique in its workspace", async () => {
@@ -575,7 +558,7 @@ describe("the worker and backup roles", () => {
         authorOperatorId: OPERATOR,
         clientId: "same-seq",
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { constraint: "message_seq_key" } });
   });
 
   test("the backup role can read the migration history", async () => {

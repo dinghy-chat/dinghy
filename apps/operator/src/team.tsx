@@ -11,6 +11,7 @@ import type {
 } from "./api.ts";
 import { shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useAction } from "./load.ts";
 import { Confirm, Menu, Select } from "./popup.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -48,31 +49,46 @@ export function useTeam(
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [blocked, setBlocked] = useState<BlockedVisitor[]>([]);
   const [moreBlocked, setMoreBlocked] = useState(false);
+  const [blockedNote, setBlockedNote] = useState<TextId | null>(null);
+  const loadingBlocked = useRef(false);
   const [note, setNote] = useState<TextId | null>(null);
 
   // Each load counts up, so an answer from an older load cannot overwrite a newer one.
   const loads = useRef(0);
+  const loadBlocked = useCallback(
+    async (offset: number) => {
+      // Two clicks can arrive before a render. A full reload always supersedes the older page.
+      if (offset > 0 && loadingBlocked.current) return;
+      const id = loads.current;
+      loadingBlocked.current = true;
+      setBlockedNote(null);
+      if (offset === 0) setMoreBlocked(false);
+      try {
+        const page = await api.blockedVisitors(offset);
+        if (id !== loads.current) return;
+        setBlocked((current) => (offset === 0 ? page.visitors : [...current, ...page.visitors]));
+        setMoreBlocked(page.hasMore);
+      } catch (failure) {
+        if (id === loads.current) setBlockedNote(teamFailure(failure));
+      } finally {
+        if (id === loads.current) loadingBlocked.current = false;
+      }
+    },
+    [api],
+  );
   const loadOwn = useCallback(() => {
     const id = ++loads.current;
-    const apply =
-      <T,>(set: (value: T) => void) =>
-      (value: T) => {
-        if (id === loads.current) set(value);
-      };
-    const failed = apply((failure: unknown) => setNote(teamFailure(failure)));
     if (role === "member") return;
-    api.blockedVisitors(0).then(
-      apply((page) => {
-        setBlocked(page.visitors);
-        setMoreBlocked(page.hasMore);
-      }),
-      failed,
-    );
+    void loadBlocked(0);
     api.invites().then(
-      apply((page) => setInvites(page.invites)),
-      failed,
+      (page) => {
+        if (id === loads.current) setInvites(page.invites);
+      },
+      (failure: unknown) => {
+        if (id === loads.current) setNote(teamFailure(failure));
+      },
     );
-  }, [api, role]);
+  }, [api, role, loadBlocked]);
   useEffect(() => {
     loadOwn();
     return () => {
@@ -85,26 +101,6 @@ export function useTeam(
     loadOwn();
   };
 
-  const loadingBlocked = useRef(false);
-  const loadMoreBlocked = async () => {
-    // A ref, because two quick clicks can both run before a render. A second page request from the
-    // same offset would add duplicates, and the list would then count past the end.
-    if (loadingBlocked.current) return;
-    loadingBlocked.current = true;
-    const started = loads.current;
-    try {
-      const page = await api.blockedVisitors(blocked.length);
-      // The list loaded again while this page was on its way, so its offset no longer fits.
-      if (loads.current !== started) return;
-      setBlocked((current) => [...current, ...page.visitors]);
-      setMoreBlocked(page.hasMore);
-    } catch (failure) {
-      setNote(teamFailure(failure));
-    } finally {
-      loadingBlocked.current = false;
-    }
-  };
-
   const act = async (work: Promise<unknown>) => {
     setNote(null);
     try {
@@ -115,7 +111,18 @@ export function useTeam(
     load();
   };
 
-  return { members, invites, blocked, moreBlocked, note, setNote, load, loadMoreBlocked, act };
+  return {
+    members,
+    invites,
+    blocked,
+    moreBlocked,
+    blockedNote,
+    note,
+    setNote,
+    load,
+    loadMoreBlocked: () => loadBlocked(blocked.length),
+    act,
+  };
 }
 
 export type Team = ReturnType<typeof useTeam>;
@@ -184,6 +191,7 @@ function MemberRow({
   onResetTwoFactor(): void;
 }) {
   const self = member.id === me.id;
+  const leaveBlocked = self && lastOwner;
   const phoneTwoFactor = TWO_FACTOR_PHONE_TEXT[member.twoFactor];
   const canRemove = self || role === "owner" || (role === "admin" && member.role === "member");
   const removeText = self ? t("leaveWorkspace") : t("removeMember", { name: member.name });
@@ -244,17 +252,17 @@ function MemberRow({
           <ResetTwoFactorButton member={member} onReset={onResetTwoFactor} />
         )}
         {canRemove && (
-          <Tip text={self && lastOwner ? t("leaveBlockedTip") : removeText}>
+          <Tip text={leaveBlocked ? t("leaveBlockedTip") : removeText}>
             {(tipId) => (
               // Blocked, it stays focusable, so a keyboard reaches its tip too.
               <button
                 type="button"
                 className="icon-button quiet-danger"
                 aria-label={removeText}
-                aria-describedby={self && lastOwner ? tipId : undefined}
-                aria-disabled={self && lastOwner}
+                aria-describedby={leaveBlocked ? tipId : undefined}
+                aria-disabled={leaveBlocked}
                 onClick={() => {
-                  if (!(self && lastOwner)) onRemove(self);
+                  if (!leaveBlocked) onRemove(self);
                 }}
               >
                 <Icon name={self ? "exit" : "trash"} size={18} />
@@ -516,9 +524,7 @@ export function TeamPage({
   const owners = team.members.filter((member) => member.role === "owner").length;
   const lastOwner =
     owners === 1 && team.members.some((one) => one.id === me.id && one.role === "owner");
-  const confirmLeave = async () => {
-    if (leaving === null) return;
-    const { member, self } = leaving;
+  const confirmLeave = async ({ member, self }: Leaving) => {
     setLeaving(null);
     if (self) {
       await api.removeMember(member.id).then(onLeft, (failure: unknown) => {
@@ -638,7 +644,7 @@ export function TeamPage({
           }
           text={leaving.self ? t("leaveText") : t("removeText")}
           confirm={leaving.self ? t("leaveYes") : t("removeYes")}
-          onConfirm={() => void confirmLeave()}
+          onConfirm={() => void confirmLeave(leaving)}
           onCancel={() => setLeaving(null)}
         />
       )}
@@ -658,6 +664,8 @@ export function TeamPage({
 }
 
 export function BlockedRow({ api, team }: { api: WorkspaceApi; team: Team }) {
+  const { busy, failure, run } = useAction(team.load);
+  if (team.blocked.length === 0 && team.blockedNote === null && failure === null) return null;
   return (
     <PageRow title={t("blockedTitle")} help={t("blockedHelp")}>
       <ul className="item-list">
@@ -671,13 +679,15 @@ export function BlockedRow({ api, team }: { api: WorkspaceApi; team: Team }) {
             <button
               type="button"
               className="pill small"
-              onClick={() => void team.act(api.unblockVisitor(person.id))}
+              disabled={busy}
+              onClick={() => void run(() => api.unblockVisitor(person.id))}
             >
               {t("unblockVisitor")}
             </button>
           </li>
         ))}
       </ul>
+      <ErrorNote text={failure ?? team.blockedNote} />
       {team.moreBlocked && (
         <button type="button" className="text-button" onClick={() => void team.loadMoreBlocked()}>
           {t("loadMore")}

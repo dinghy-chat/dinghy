@@ -163,8 +163,6 @@ const ArchivesAt = z.object({
   stage: z.literal("archives"),
   /** The next list page, or null for the first. */
   page: z.string().nullable(),
-  /** Whether the list has a page after `threads`. */
-  more: z.boolean(),
   /** Each as "chat ID/thread ID". */
   threads: z.array(z.string()),
   index: z.number().int().min(0),
@@ -181,10 +179,7 @@ async function listPage(http: ImportHttp, at: ArchivesAt) {
   const page = list.next_page_id ?? null;
   return {
     items: list.chats.flatMap(threadItems),
-    next:
-      threads.length === 0
-        ? null
-        : { ...at, page, more: page !== null, threads, index: 0, skip: 0 },
+    next: threads.length === 0 ? null : { ...at, page, threads, index: 0, skip: 0 },
   };
 }
 
@@ -204,7 +199,7 @@ async function threadPage(http: ImportHttp, at: ArchivesAt) {
       ? { ...at, skip: at.skip + PAGE_MESSAGES_MAX }
       : at.index + 1 < at.threads.length
         ? { ...at, index: at.index + 1, skip: 0 }
-        : at.more
+        : at.page !== null
           ? { ...at, threads: [], index: 0, skip: 0 }
           : null;
   return { items, next };
@@ -274,16 +269,17 @@ export const livechatSource: ImportSource<LiveChatCredential> = {
     if (cursor === null) {
       const items = await settingsItems(http, bring);
       if (!wantsThreads) return { items, next: null };
-      const bots = await configAction(
-        http,
-        "list_bots",
-        { all: true },
-        z.array(z.object({ id: z.string() })),
-      );
+      const bots = bring.has("conversations")
+        ? await configAction(
+            http,
+            "list_bots",
+            { all: true },
+            z.array(z.object({ id: z.string() })),
+          )
+        : [];
       const next: ArchivesAt = {
         stage: "archives",
         page: null,
-        more: true,
         threads: [],
         index: 0,
         skip: 0,
@@ -296,7 +292,7 @@ export const livechatSource: ImportSource<LiveChatCredential> = {
       const page = await listPage(http, at);
       if (bring.has("conversations")) return page;
       // Contacts alone: the list holds them, so each thread's events are not read.
-      const next = page.next?.more ? { ...page.next, threads: [] } : null;
+      const next = page.next?.page != null ? { ...page.next, threads: [] } : null;
       return { items: page.items.filter((item) => item.kind === "contact"), next };
     }
     return threadPage(http, at);

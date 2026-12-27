@@ -29,29 +29,24 @@ export function splitSelectedLines(tr: Transaction, eachLine: boolean): boolean 
     if (hasBreak) targets.push({ node, pos });
     return false;
   });
-  if (targets.length === 0) return false;
 
   let selFrom = origFrom;
   let selTo = origTo;
   let changed = false;
 
-  for (let index = targets.length - 1; index >= 0; index -= 1) {
-    const target = targets[index];
-    if (target === undefined) continue;
-    const { node, pos } = target;
+  for (const { node, pos } of targets.reverse()) {
     const oldSize = node.nodeSize;
-    const lines: ParagraphLine[] = [{ nodes: [], from: pos + 1, to: pos + 1 }];
+    let current: ParagraphLine = { nodes: [], from: pos + 1, to: pos + 1 };
+    const lines = [current];
     node.forEach((child, offset) => {
       const childPos = pos + 1 + offset;
       if (child.type === hardBreak) {
         const next = childPos + child.nodeSize;
-        lines.push({ nodes: [], from: next, to: next });
+        current = { nodes: [], from: next, to: next };
+        lines.push(current);
       } else {
-        const current = lines[lines.length - 1];
-        if (current !== undefined) {
-          current.nodes.push(child);
-          current.to = childPos + child.nodeSize;
-        }
+        current.nodes.push(child);
+        current.to = childPos + child.nodeSize;
       }
     });
 
@@ -79,11 +74,9 @@ export function splitSelectedLines(tr: Transaction, eachLine: boolean): boolean 
     if (first === -1) continue;
 
     const beforeLines = lines.slice(0, first);
-    while (beforeLines.length > 0 && beforeLines[beforeLines.length - 1]?.nodes.length === 0) {
-      beforeLines.pop();
-    }
+    while (beforeLines.at(-1)?.nodes.length === 0) beforeLines.pop();
     const afterLines = lines.slice(last + 1);
-    while (afterLines.length > 0 && afterLines[0]?.nodes.length === 0) afterLines.shift();
+    while (afterLines[0]?.nodes.length === 0) afterLines.shift();
     const selectedLines = lines.slice(first, last + 1);
 
     const joinLines = (group: ParagraphLine[]): ProseMirrorNode => {
@@ -95,14 +88,11 @@ export function splitSelectedLines(tr: Transaction, eachLine: boolean): boolean 
       return paragraph.create(node.attrs, children);
     };
 
-    const nonEmptySelected = selectedLines.filter((line) => line.nodes.length > 0);
-    const firstSelected = selectedLines[0];
-    if (firstSelected === undefined) continue;
-    const picked = eachLine
-      ? nonEmptySelected.length > 0
-        ? nonEmptySelected
-        : [firstSelected]
-      : selectedLines;
+    let picked = selectedLines;
+    if (eachLine) {
+      picked = selectedLines.filter((line) => line.nodes.length > 0);
+      if (picked.length === 0) picked = selectedLines.slice(0, 1);
+    }
 
     const selectedNodes = eachLine
       ? picked.map((line) => paragraph.create(node.attrs, line.nodes))
@@ -132,8 +122,7 @@ export function splitSelectedLines(tr: Transaction, eachLine: boolean): boolean 
 
     const selectedStartPos = pos + (beforeNode?.nodeSize ?? 0);
     const selectedFirstContent = selectedStartPos + 1;
-    const selectedEndPos =
-      selectedStartPos + selectedNodes.reduce((sum, one) => sum + one.nodeSize, 0);
+    const selectedEndPos = pos + newSize - (afterNode?.nodeSize ?? 0);
 
     const firstPicked = picked[0];
     const lastPicked = picked[picked.length - 1];

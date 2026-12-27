@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { chooseLook, isEmptyInbox } from "./empty-look.ts";
+import { chooseLook, emptyLook, isEmptyInbox } from "./empty-look.ts";
+
+import { ALL_OPEN } from "./inbox-address.ts";
+
+test("wait order alone still shows an empty open inbox", () => {
+  expect(emptyLook({ ...ALL_OPEN, sort: "wait" })).toBe("nothingOpen");
+  expect(emptyLook({ ...ALL_OPEN, status: "closed" })).toBe("noClosed");
+});
 
 const NEW = { install: false, chat: false };
 const INSTALLED = { install: true, chat: false };

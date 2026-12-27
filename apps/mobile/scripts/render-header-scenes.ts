@@ -7,8 +7,8 @@
 // art pixel, so the image is 480 × 150 pt at @3x, the size of the Analytics scene. The screen anchors
 // it right and never scales it, so the pixels stay square on every phone width.
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { deflateSync, inflateSync } from "node:zlib";
+import { join } from "node:path";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { MOVEMENTS, type Rect } from "../src/header-motion.ts";
 
 // pixel.ts reads the reduced-motion setting when it loads. A script has no browser, so give it one.
@@ -24,7 +24,7 @@ type Sprite = { w: number; h: number; rows: string[] };
 const W = 160;
 const H = 50;
 const SCALE = 9;
-const OUT = join(dirname(new URL(import.meta.url).pathname), "..", "assets");
+const OUT = join(import.meta.dirname, "..", "assets");
 
 // The same sun and moon as the Analytics scene.
 const SUN = sprite(`
@@ -212,15 +212,6 @@ function visitors(name: "day" | "night", drift = 0) {
   scene.blit(SKIFF, 127 - drift, surface(127) - 6, jib);
   scene.blit(SKIFF, 146, surface(146) - 6, { ...jib, r: "y" });
   return scene.cells;
-}
-
-function crc32(bytes: Uint8Array): number {
-  let crc = ~0;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let k = 0; k < 8; k += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return ~crc >>> 0;
 }
 
 function chunk(type: string, data: Buffer): Buffer {

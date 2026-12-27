@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { Condition, WorkspaceApi } from "./api.ts";
 import {
+  addValues,
   conditionOf,
   FIELD_CHOICES,
   type FieldChoice,
@@ -10,6 +11,7 @@ import {
   groupOf,
   isGroup,
   kindOf,
+  listValues,
   newGroup,
   newRule,
   type Op,
@@ -18,6 +20,7 @@ import {
   takesKey,
   takesList,
   takesValue,
+  withOperator,
 } from "./campaign-conditions.ts";
 import { replaceAt } from "./campaign-draft.ts";
 import { FIELD_TEXT, opText } from "./campaign-summary.ts";
@@ -44,38 +47,28 @@ const ADD_TEXT: Record<GroupMatch, TextId> = {
   none: "conditionAddRule",
 };
 
-/** A list's values as typed, each once. */
-const valuesOf = (text: string) => [
-  ...new Set(
-    text
-      .split(",")
-      .map((one) => one.trim())
-      .filter((one) => one !== ""),
-  ),
-];
-
-/** A list's values as tokens, each removed with its ×, and a box that adds one on Enter or a comma. */
-function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(text: string): void }) {
-  const { text, field } = rule;
+/** Adding a token never reparses the other tokens. */
+function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(rule: RuleDraft): void }) {
+  const { field } = rule;
   const fixed = hasChoices(field);
   const [typed, setTyped] = useState("");
-  const values = valuesOf(text);
+  const values = listValues(rule);
   const add = () => {
-    if (typed.trim() !== "") onChange([...values, ...valuesOf(typed)].join(", "));
+    if (typed.trim() !== "") onChange({ ...rule, value: addValues(rule, typed) });
     setTyped("");
   };
   return (
     <>
       {values.map((value) => (
-        <span key={value} className="value-token">
-          {fixed ? choiceLabel(field, value) : value}
+        <span key={JSON.stringify(value)} className="value-token">
+          {fixed ? choiceLabel(field, String(value)) : String(value)}
           <button
             type="button"
             className="token-remove"
             aria-label={t("conditionRemoveValue", {
-              value: fixed ? choiceLabel(field, value) : value,
+              value: fixed ? choiceLabel(field, String(value)) : String(value),
             })}
-            onClick={() => onChange(values.filter((one) => one !== value).join(", "))}
+            onClick={() => onChange({ ...rule, value: values.filter((one) => one !== value) })}
           >
             <Icon name="close" size={12} />
           </button>
@@ -86,8 +79,8 @@ function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(text: strin
           field={field}
           label={t(FIELD_TEXT[field])}
           value=""
-          exclude={values}
-          onChange={(next) => onChange([...values, next].join(", "))}
+          exclude={values.map(String)}
+          onChange={(next) => onChange({ ...rule, value: [...values, next] })}
         />
       ) : (
         <input
@@ -100,6 +93,7 @@ function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(text: strin
           onChange={(event) => setTyped(event.target.value)}
           onBlur={add}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
             if (event.key !== "Enter" && event.key !== ",") return;
             event.preventDefault();
             add();
@@ -113,10 +107,17 @@ function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(text: strin
 const EXAMPLES = { country: "FR", language: "en", timeZone: "Europe/" };
 
 /** The box for a rule's value, by its field's kind and its operator. */
-function ValueInput({ rule, onChange }: { rule: RuleDraft; onChange(text: string): void }) {
+function ValueInput({
+  rule,
+  onChange: change,
+}: {
+  rule: RuleDraft;
+  onChange(rule: RuleDraft): void;
+}) {
+  const onChange = (text: string) => change({ ...rule, text, value: undefined });
   const kind = kindOf(rule.field);
   const label = t("conditionValue");
-  if (takesList(rule.op)) return <ValueTokens rule={rule} onChange={onChange} />;
+  if (takesList(rule.op)) return <ValueTokens rule={rule} onChange={change} />;
   const { field, op } = rule;
   if (hasChoices(field) && op !== "contains") {
     return (
@@ -217,6 +218,7 @@ function RuleRow({
   onChange(rule: RuleDraft): void;
   onRemove(): void;
 }) {
+  const keyLabel = t(rule.field === "attribute" ? "conditionAttributeKey" : "conditionEventName");
   return (
     <li className="condition-rule">
       <Select<FieldChoice>
@@ -228,12 +230,8 @@ function RuleRow({
       {takesKey(rule.field) && (
         <input
           list={rule.field === "attribute" ? ATTRIBUTE_NAMES : EVENT_NAMES}
-          aria-label={t(
-            rule.field === "attribute" ? "conditionAttributeKey" : "conditionEventName",
-          )}
-          placeholder={t(
-            rule.field === "attribute" ? "conditionAttributeKey" : "conditionEventName",
-          )}
+          aria-label={keyLabel}
+          placeholder={keyLabel}
           value={rule.key}
           autoCapitalize="none"
           spellCheck={false}
@@ -246,15 +244,15 @@ function RuleRow({
         value={rule.op}
         choices={opsFor(rule).map((op) => ({ value: op, label: opText(rule.field, op) }))}
         onChange={(op) => {
-          const changesTime = (op === "older_than") !== (rule.op === "older_than");
-          const needsOne = takesList(rule.op) && !takesList(op) && valuesOf(rule.text).length > 1;
-          const partial = rule.op === "contains" && hasChoices(rule.field);
-          onChange({ ...rule, op, text: changesTime || needsOne || partial ? "" : rule.text });
+          const next = withOperator(rule, op);
+          onChange(
+            rule.op === "contains" && hasChoices(rule.field)
+              ? { ...next, text: "", value: undefined }
+              : next,
+          );
         }}
       />
-      {takesValue(rule.op) && (
-        <ValueInput rule={rule} onChange={(text) => onChange({ ...rule, text })} />
-      )}
+      {takesValue(rule.op) && <ValueInput rule={rule} onChange={onChange} />}
       <button
         type="button"
         className="condition-remove quiet-danger"
@@ -270,7 +268,6 @@ function RuleRow({
 function GroupBox({
   group,
   fields,
-  nested,
   quickRule,
   emptyText,
   onChange,
@@ -278,53 +275,44 @@ function GroupBox({
 }: {
   group: GroupDraft;
   fields: FieldChoice[];
-  /** A group inside another: it has a remove button, and holds no more groups. */
-  nested: boolean;
   /** A field one click adds, with its yes, such as "Replied to this campaign". */
   quickRule: FieldChoice | null;
   emptyText: TextId;
   onChange(group: GroupDraft): void;
+  /** Only a nested group can be removed. It holds no more groups. */
   onRemove?: () => void;
 }) {
+  const nested = onRemove !== undefined;
   const setItems = (items: GroupDraft["items"]) => onChange({ ...group, items });
-  const replace = (id: number, next: RuleDraft | GroupDraft | null) =>
-    setItems(
-      replaceAt(
-        group.items,
-        group.items.findIndex((item) => item.id === id),
-        next,
-      ),
-    );
+  const replace = (index: number, next: RuleDraft | GroupDraft | null) =>
+    setItems(replaceAt(group.items, index, next));
   const add = (item: RuleDraft | GroupDraft) => setItems([...group.items, item]);
   return (
     <div className={nested ? "condition-group nested" : "condition-group"}>
-      {group.items.length === 0 ? (
-        <p className="hint">{t(emptyText)}</p>
-      ) : (
-        <div className="condition-match">
+      <div className="condition-match">
+        {group.items.length === 0 ? (
+          <p className="hint">{t(emptyText)}</p>
+        ) : (
           <Select<GroupMatch>
             label={t("conditionMatch")}
             value={group.match}
             choices={MATCHES.map((one) => ({ value: one.value, label: t(one.label) }))}
             onChange={(match) => onChange({ ...group, match })}
           />
-          {onRemove !== undefined && (
-            <DeleteButton label={t("conditionRemoveGroup")} onClick={onRemove} />
-          )}
-        </div>
-      )}
+        )}
+        {nested && <DeleteButton label={t("conditionRemoveGroup")} onClick={onRemove} />}
+      </div>
       <ul className="condition-items">
-        {group.items.map((item) =>
+        {group.items.map((item, index) =>
           isGroup(item) ? (
             <li key={item.id}>
               <GroupBox
                 group={item}
                 fields={fields}
-                nested
                 quickRule={null}
                 emptyText="conditionGroupEmpty"
-                onChange={(next) => replace(item.id, next)}
-                onRemove={() => replace(item.id, null)}
+                onChange={(next) => replace(index, next)}
+                onRemove={() => replace(index, null)}
               />
             </li>
           ) : (
@@ -332,8 +320,8 @@ function GroupBox({
               key={item.id}
               rule={item}
               fields={fields}
-              onChange={(next) => replace(item.id, next)}
-              onRemove={() => replace(item.id, null)}
+              onChange={(next) => replace(index, next)}
+              onRemove={() => replace(index, null)}
             />
           ),
         )}
@@ -383,7 +371,6 @@ export function ConditionBuilder({
     <GroupBox
       group={root}
       fields={fields}
-      nested={false}
       quickRule={inCampaign ? "repliedToCampaign" : null}
       emptyText={emptyText}
       onChange={(next) => {

@@ -10,17 +10,18 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { captureWakes } from "../test/live.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool, ORIGIN, withKey } from "../test/requests.ts";
 import { readStream } from "../test/sse.ts";
-import { SITE, visitorStarts } from "../test/visitors.ts";
+import { SITE, visitorStarts, widgetHeaders } from "../test/visitors.ts";
 import { medianFirstReplySeconds } from "./analytics.ts";
 import { type App, createApp } from "./app.ts";
 import { readTar } from "./archive.ts";
-import { createAuth } from "./auth.ts";
+import { type Auth, createAuth } from "./auth.ts";
 import { conversation, event, webhook } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import type { Live } from "./live.ts";
+import { OPERATORS } from "./live.ts";
 import { localStore } from "./storage.ts";
 import { exportArchive } from "./transfer.ts";
 import { createUploads } from "./uploads.ts";
@@ -34,24 +35,12 @@ let db: Database;
 let owner: Database;
 let workerDb: Database;
 let app: App;
+let auth: Auth;
 let space: NewWorkspace;
 let ana: { id: string; cookie: string };
 let ben: { id: string; cookie: string };
 let keyToken: string;
-const wakes: string[] = [];
-
-const live: Live = {
-  wake(_workspaceId, subscriber) {
-    wakes.push(subscriber);
-  },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
-};
+const { live, wakes } = captureWakes();
 
 interface Line {
   id: string;
@@ -63,9 +52,8 @@ interface Line {
   deleted: boolean;
 }
 
-const widget = (token: string, method: string, path: string, workspace = space) =>
-  app.request(`/v1/widget/${workspace.publicKey}/${path}`, {
-    method,
+const widget = (token: string, path: string) =>
+  app.request(`/v1/widget/${space.publicKey}/${path}`, {
     headers: { origin: SITE, authorization: `Bearer ${token}` },
   });
 
@@ -99,29 +87,37 @@ async function operatorLines(conversationId: string): Promise<Line[]> {
 
 async function widgetLines(token: string, after?: string) {
   const query = after === undefined ? "" : `?after=${after}`;
-  const response = await widget(token, "GET", `messages${query}`);
+  const response = await widget(token, `messages${query}`);
   return (await response.json()) as { messages: Line[]; cursor: string };
 }
 
 /** The widget stream's backlog after a cursor, as raw text, up to its `ready` event. */
 async function widgetStream(token: string, after: string) {
-  const response = await widget(token, "GET", `stream?after=${after}`);
+  const response = await widget(token, `stream?after=${after}`);
   expect(response.status).toBe(200);
   return readStream(response);
 }
 
-const setStatus = (conversationId: string, status: "open" | "closed") =>
-  asOperator(app, ana.cookie, "PATCH", inSpace(`/conversations/${conversationId}`), { status });
+async function readPastNote(conversationId: string, token: string) {
+  const reply = await write(ana.cookie, conversationId, "Hi");
+  const { messages } = await widgetLines(token);
+  const last = messages.at(-1);
+  expect(last).toMatchObject({ id: reply.id, seq: reply.seq });
+  const read = await app.request(`/v1/widget/${space.publicKey}/read`, {
+    method: "POST",
+    headers: widgetHeaders(SITE, token),
+    body: JSON.stringify({ seq: last?.seq }),
+  });
+  expect(read.status).toBe(200);
+}
 
 /** A workspace of its own, with one owner, for counts that every conversation adds to. */
 async function ownSpace(name: string) {
   const fresh = await createWorkspace(db, name, [SITE]);
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const lead = await signedInOperator({
     app,
     auth,
     owner,
-    email: `lead-${randomUUID()}@example.com`,
     name: "Lead",
     workspaceId: fresh.id,
     role: "owner",
@@ -131,18 +127,17 @@ async function ownSpace(name: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker").db;
   const ok = async () => {};
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   app = createApp({
     db,
     live,
     logger,
     checks: { postgres: ok, valkey: ok },
-    stream: { heartbeatMs: 25_000, lifetimeMs: 60_000 },
-    auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+    auth,
     uploads: createUploads({
       store: localStore(await mkdtemp(join(tmpdir(), "dinghy-notes-uploads-"))),
       secret: "a-test-secret",
@@ -150,7 +145,6 @@ beforeAll(async () => {
     }),
   });
   space = await createWorkspace(db, "Acme", [SITE]);
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const member = (email: string, name: string, role: "owner" | "member") =>
     signedInOperator({ app, auth, owner, email, name, workspaceId: space.id, role });
   ana = await member("ana@example.com", "Ana Lee", "owner");
@@ -171,6 +165,7 @@ describe("writing a note", () => {
     wakes.length = 0;
     const note = await addNote(ana.cookie, conversationId, "VIP customer, be kind");
     expect(note).toMatchObject({ kind: "note", fromVisitor: false, body: "VIP customer, be kind" });
+    expect(wakes).toContain(OPERATORS);
     expect(wakes).not.toContain(visitorId);
     expect((await operatorLines(conversationId)).at(-1)).toMatchObject({ id: note.id });
   });
@@ -187,7 +182,14 @@ describe("writing a note", () => {
 
   test("a note goes in a closed conversation and leaves it closed", async () => {
     const { conversationId } = await visitorStarts(app, space.publicKey, "Hello");
-    await setStatus(conversationId, "closed");
+    const closed = await asOperator(
+      app,
+      ana.cookie,
+      "PATCH",
+      inSpace(`/conversations/${conversationId}`),
+      { status: "closed" },
+    );
+    expect(closed.status).toBe(200);
     await addNote(ana.cookie, conversationId, "Followed up by phone");
     const read = await asOperator(app, ana.cookie, "GET", thread(conversationId));
     const body = (await read.json()) as { conversation: { status: string }; messages: Line[] };
@@ -355,7 +357,7 @@ describe("what a note never reaches", () => {
   test("a note is not the inbox preview, does not stop a conversation from waiting, and is not unread", async () => {
     const { fresh, lead } = await ownSpace("Preview");
     const { conversationId } = await visitorStarts(app, fresh.publicKey, "Where is my order?");
-    await asOperator(
+    const read = await asOperator(
       app,
       lead.cookie,
       "POST",
@@ -364,6 +366,7 @@ describe("what a note never reaches", () => {
         seq: "999999",
       },
     );
+    expect(read.status).toBe(200);
     await addNote(lead.cookie, conversationId, "Checking with shipping", fresh);
     const list = await asOperator(app, lead.cookie, "GET", inSpace("/conversations", fresh));
     const page = (await list.json()) as {
@@ -375,6 +378,7 @@ describe("what a note never reaches", () => {
       waiting: number;
     };
     expect(page.waiting).toBe(1);
+    expect(page.conversations[0]).toMatchObject({ id: conversationId, unread: false });
     expect(page.conversations[0]?.lastMessage).toMatchObject({
       body: "Where is my order?",
       fromVisitor: true,
@@ -432,7 +436,6 @@ describe("what a note never reaches", () => {
       .select({ needsAlert: event.needsAlert, payload: event.payload })
       .from(event)
       .where(and(eq(event.workspaceId, space.id), eq(event.kind, "message.created")))
-      .orderBy(event.seq)
       .then((rows) =>
         rows.filter((one) => (one.payload as { messageId: string }).messageId === note.id),
       );
@@ -443,17 +446,7 @@ describe("what a note never reaches", () => {
   test("a note's receipt is empty", async () => {
     const { conversationId, token } = await visitorStarts(app, space.publicKey, "Hello");
     const note = await addNote(ana.cookie, conversationId, "Quiet");
-    await write(ana.cookie, conversationId, "Hi");
-    const { messages } = await widgetLines(token);
-    await app.request(`/v1/widget/${space.publicKey}/read`, {
-      method: "POST",
-      headers: {
-        origin: SITE,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ seq: messages.at(-1)?.seq }),
-    });
+    await readPastNote(conversationId, token);
     const receipt = await asOperator(
       app,
       ana.cookie,
@@ -468,21 +461,12 @@ describe("changing a note", () => {
   test("its author edits it even after the visitor read past it; others and keys cannot", async () => {
     const { conversationId, token } = await visitorStarts(app, space.publicKey, "Hello");
     const note = await addNote(ana.cookie, conversationId, "Draft note");
-    await write(ana.cookie, conversationId, "Hi");
-    const { messages } = await widgetLines(token);
-    await app.request(`/v1/widget/${space.publicKey}/read`, {
-      method: "POST",
-      headers: {
-        origin: SITE,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ seq: messages.at(-1)?.seq }),
-    });
+    await readPastNote(conversationId, token);
     const path = `${thread(conversationId)}/${note.id}`;
     expect((await asOperator(app, ben.cookie, "PATCH", path, { body: "Mine now" })).status).toBe(
       403,
     );
+    expect((await withKey(app, keyToken, "PATCH", path, { body: "Bot edit" })).status).toBe(403);
     const edited = await asOperator(app, ana.cookie, "PATCH", path, {
       body: "Final note @Ben",
       mentions: [ben.id],
@@ -502,6 +486,7 @@ describe("changing a note", () => {
     expect((await asOperator(app, ben.cookie, "DELETE", path)).status).toBe(403);
     wakes.length = 0;
     expect((await asOperator(app, ana.cookie, "DELETE", path)).status).toBe(200);
+    expect(wakes).toContain(OPERATORS);
     expect(wakes).not.toContain(visitorId);
     expect((await operatorLines(conversationId)).at(-1)).toMatchObject({
       id: note.id,

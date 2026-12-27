@@ -5,6 +5,7 @@ import { operator, outboundDedupe, outboundMessage, workspaceMember } from "./db
 import type { Transaction } from "./db/tenant.ts";
 import { advance, firstStep } from "./outbound-delivery.ts";
 import {
+  cancelledFor,
   endable,
   type KeyState,
   recordChanges,
@@ -154,13 +155,7 @@ function refusalOf({ blocked, unread }: { blocked: boolean; unread: number }) {
 const STARTS = {
   message: () => ({}),
   // It ends at once, with no text.
-  control: () => ({
-    body: null,
-    status: "cancelled" as const,
-    statusReason: "control_group" as const,
-    cancelledAt: new Date(),
-    dueAt: null,
-  }),
+  control: () => ({ body: null, ...cancelledFor("control_group") }),
   page: () => {
     const now = new Date();
     return { status: "read" as const, sentAt: now, deliveredAt: now, readAt: now, dueAt: null };

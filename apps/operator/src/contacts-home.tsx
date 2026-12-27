@@ -29,7 +29,6 @@ const SORTS: { value: ContactSort; label: TextId }[] = [
   { value: "firstSeen", label: "sortFirstSeen" },
 ];
 
-/** A country as a flag and its name, or nothing. */
 export function CountryCell({ country }: { country: string | null }) {
   if (country === null) return null;
   return (

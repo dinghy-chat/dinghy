@@ -8,8 +8,9 @@ import type { App } from "./app.ts";
 import { operator } from "./db/schema.ts";
 import { type Database, operatorWorkspaces } from "./db/tenant.ts";
 import {
+  jsonAnswer,
+  jsonBody,
   MEMBER_ERRORS,
-  OPERATOR_POST_ERRORS,
   OPERATOR_WRITE_ERRORS,
   okContent,
   WIDGET_ERRORS,
@@ -265,31 +266,22 @@ const beatRoute = createRoute({
   summary: "Say that this operator is online, and which conversation is open",
   request: {
     params: workspaceParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          // A hidden tab is not looking at a conversation.
-          schema: z
-            .object({
-              viewing: z.uuid().nullable(),
-              left: z.uuid().nullable(),
-              hidden: z.boolean(),
-            })
-            .refine((beat) => !beat.hidden || beat.viewing === null),
-        },
-      },
-    },
+    body: jsonBody(
+      // A hidden tab is not looking at a conversation.
+      z
+        .object({
+          viewing: z.uuid().nullable(),
+          left: z.uuid().nullable(),
+          hidden: z.boolean(),
+        })
+        .refine((beat) => !beat.hidden || beat.viewing === null),
+    ),
   },
   responses: {
-    200: {
-      description: "Who has each conversation open. It is empty if Valkey cannot answer.",
-      content: {
-        "application/json": {
-          schema: z.object({ viewers: z.record(z.string(), z.array(z.string())) }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "Who has each conversation open. It is empty if Valkey cannot answer.",
+      z.object({ viewers: z.record(z.string(), z.array(z.string())) }),
+    ),
     ...MEMBER_ERRORS,
     ...OPERATOR_WRITE_ERRORS,
   },
@@ -305,14 +297,7 @@ const leaveRoute = createRoute({
     "A closing tab ends only its mark on the conversation it showed, as another tab may still keep the operator online, and the online mark expires on its own. A sign-out ends the online mark too.",
   request: {
     params: workspaceParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({ conversationId: z.uuid().nullable(), signingOut: z.boolean() }),
-        },
-      },
-    },
+    body: jsonBody(z.object({ conversationId: z.uuid().nullable(), signingOut: z.boolean() })),
   },
   responses: {
     200: {
@@ -330,26 +315,22 @@ const widgetRoute = createRoute({
   summary: "Say whether the team is online, and which of the header's members are",
   request: { params: z.object({ key: z.string() }) },
   responses: {
-    200: {
-      description: "True or false, or null if this server cannot tell",
-      content: {
-        "application/json": {
-          schema: z.object({
-            online: z.boolean().nullable(),
-            // The members online now, by the same hash as `authorId` on their replies, so the
-            // header can mark their faces. Empty when this server cannot tell.
-            members: z.array(z.string()),
-            // Whether this server sends email, so the chat may ask for an address, and whether the
-            // team's unread replies go there. A workspace can turn those off.
-            canEmail: z.boolean(),
-            emailReplies: z.boolean(),
-            // The header's usual reply time: the 30-day median first reply, in seconds. Null when
-            // nobody is online, when the header shows "Online" instead, or with no reply to measure.
-            replySeconds: z.number().nullable(),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "True or false, or null if this server cannot tell",
+      z.object({
+        online: z.boolean().nullable(),
+        // The members online now, by the same hash as `authorId` on their replies, so the
+        // header can mark their faces. Empty when this server cannot tell.
+        members: z.array(z.string()),
+        // Whether this server sends email, so the chat may ask for an address, and whether the
+        // team's unread replies go there. A workspace can turn those off.
+        canEmail: z.boolean(),
+        emailReplies: z.boolean(),
+        // The header's usual reply time: the 30-day median first reply, in seconds. Null when
+        // nobody is online, when the header shows "Online" instead, or with no reply to measure.
+        replySeconds: z.number().nullable(),
+      }),
+    ),
     ...WIDGET_ERRORS,
   },
 });
@@ -361,17 +342,11 @@ const statusRoute = createRoute({
   summary:
     "Set yourself available or away, in every workspace. While away, the widget does not count you online.",
   request: {
-    body: {
-      required: true,
-      content: { "application/json": { schema: z.strictObject({ away: z.boolean() }) } },
-    },
+    body: jsonBody(z.strictObject({ away: z.boolean() })),
   },
   responses: {
-    200: {
-      description: "The status now",
-      content: { "application/json": { schema: z.object({ away: z.boolean() }) } },
-    },
-    ...OPERATOR_POST_ERRORS,
+    200: jsonAnswer("The status now", z.object({ away: z.boolean() })),
+    ...OPERATOR_WRITE_ERRORS,
   },
 });
 

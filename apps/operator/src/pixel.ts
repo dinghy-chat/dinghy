@@ -82,7 +82,7 @@ export function blit(
   const top = Math.round(y);
   art.rows.forEach((row, j) => {
     for (let i = 0; i < row.length; i += 1) {
-      const letter = row[i] ?? ".";
+      const letter = row.charAt(i);
       const key = swap?.[letter] ?? letter;
       if (!isPaletteKey(key)) continue;
       ctx.fillStyle = PALETTE[key];

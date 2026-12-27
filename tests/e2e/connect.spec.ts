@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Route, test } from "@playwright/test";
 import { conversation, webhook, webhookDelivery } from "../../apps/server/src/db/schema.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { openLink, signedIn } from "./links.ts";
+import { exchangeCode, openLink, signedIn } from "./links.ts";
 import { openSettings } from "./settings.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -37,7 +37,6 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-/** Registers an app with its redirect URI, and gives its client ID. */
 async function register(redirectUri: string, name: string) {
   const registered = await fetch(`${server.apiOrigin}/v1/oauth/register`, {
     method: "POST",
@@ -66,6 +65,8 @@ async function authorizeRequest(redirectUri: string, scope = "conversations", ap
   return { url: `${server.apiOrigin}/oauth/authorize?${query}`, clientId, verifier };
 }
 
+const callback = (route: Route) => route.fulfill({ contentType: "text/plain", body: "app" });
+
 const consentHeading = (page: Page) =>
   page.getByRole("heading", { name: "Connect Claude Code to Dinghy?" });
 
@@ -74,9 +75,7 @@ test("an owner approves an app with Full access and Drafts only, then sees it in
 }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   const request = await authorizeRequest(LOOPBACK_REDIRECT, "setup");
-  await page.route(`${LOOPBACK_REDIRECT}**`, (route) =>
-    route.fulfill({ contentType: "text/plain", body: "app" }),
-  );
+  await page.route(`${LOOPBACK_REDIRECT}**`, callback);
   await page.goto(request.url);
   await expect(consentHeading(page)).toBeVisible();
   await expect(page.getByText("Signed in as owner@example.com")).toBeVisible();
@@ -97,17 +96,12 @@ test("an owner approves an app with Full access and Drafts only, then sees it in
   expect(answer.get("iss")).toBe(server.apiOrigin);
 
   // Settings lists an app once it has used its code.
-  const token = await fetch(`${server.apiOrigin}/v1/oauth/token`, {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: answer.get("code") ?? "",
-      redirect_uri: LOOPBACK_REDIRECT,
-      client_id: request.clientId,
-      code_verifier: request.verifier,
-    }),
+  await exchangeCode(server.apiOrigin, {
+    code: answer.get("code") ?? "",
+    redirect_uri: LOOPBACK_REDIRECT,
+    client_id: request.clientId,
+    code_verifier: request.verifier,
   });
-  expect(token.status).toBe(200);
 
   await page.goto(`${server.apiOrigin}/settings/developers`);
   const apps = page.getByRole("region", { name: "Connected apps" });
@@ -155,23 +149,16 @@ test("the consent page names who published the app, or the website it returns to
 
   // Settings shows the same line once the app has used its code.
   const remote = await authorizeRequest("https://evil.example/cb", "conversations", "Remote app");
-  await page.route("https://evil.example/**", (route) =>
-    route.fulfill({ contentType: "text/plain", body: "app" }),
-  );
+  await page.route("https://evil.example/**", callback);
   await page.goto(remote.url);
   await page.getByRole("button", { name: "Approve" }).click();
   await page.waitForURL(/^https:\/\/evil\.example\/cb\?/);
-  const token = await fetch(`${server.apiOrigin}/v1/oauth/token`, {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: new URL(page.url()).searchParams.get("code") ?? "",
-      redirect_uri: "https://evil.example/cb",
-      client_id: remote.clientId,
-      code_verifier: remote.verifier,
-    }),
+  await exchangeCode(server.apiOrigin, {
+    code: new URL(page.url()).searchParams.get("code") ?? "",
+    redirect_uri: "https://evil.example/cb",
+    client_id: remote.clientId,
+    code_verifier: remote.verifier,
   });
-  expect(token.status).toBe(200);
   await page.goto(`${server.apiOrigin}/settings/developers`);
   await expect(page.locator(".item-row", { hasText: "Remote app" })).toContainText(
     "Returns to evil.example",
@@ -180,10 +167,8 @@ test("the consent page names who published the app, or the website it returns to
 });
 
 test("signed out, the sign-in link comes back to the request, and Cancel leaves the tab done", async ({
-  browser,
+  page,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   const request = await authorizeRequest(APP_REDIRECT);
   await page.goto(request.url);
   await expect(page.getByText("Sign in to connect an app.")).toBeVisible();
@@ -197,7 +182,6 @@ test("signed out, the sign-in link comes back to the request, and Cancel leaves 
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("heading", { name: "Cancelled" })).toBeVisible();
   await expect(page.getByText("You can close this tab.")).toBeVisible();
-  await context.close();
 });
 
 test("a member is told only owners and admins connect apps, and an unknown app gets a calm error", async ({
@@ -228,17 +212,13 @@ test("a request that is not valid goes back to another site only with a click", 
     url.searchParams.delete("code_challenge");
     return url.href;
   };
-  await page.route("https://evil.example/**", (route) =>
-    route.fulfill({ contentType: "text/plain", body: "app" }),
-  );
+  await page.route("https://evil.example/**", callback);
   await page.goto(await broken("https://evil.example/cb"));
   await page.getByRole("button", { name: "Go to evil.example" }).click();
   await page.waitForURL(/^https:\/\/evil\.example\/cb\?error=invalid_request/);
 
   // An app on this computer gets its answer at once.
-  await page.route(`${LOOPBACK_REDIRECT}**`, (route) =>
-    route.fulfill({ contentType: "text/plain", body: "app" }),
-  );
+  await page.route(`${LOOPBACK_REDIRECT}**`, callback);
   await page.goto(await broken(LOOPBACK_REDIRECT));
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:9\/callback\?error=invalid_request/);
   await page.context().close();
@@ -312,7 +292,7 @@ test("the API key dialog resets after Escape and shows a new key once", async ({
 });
 
 test("a failed delivery shows the receiver's answer and can be replayed", async ({ browser }) => {
-  const workspaceId = server.workspaceId();
+  const workspaceId = server.workspace.id;
   await server.seedConversations(1, "hook");
   // This server's database holds one workspace.
   const [chat] = await server.owner.select({ id: conversation.id }).from(conversation);

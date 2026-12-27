@@ -1,29 +1,38 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { newVisitor as createVisitor, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createChatLink } from "./chat-link.ts";
 import * as schema from "./db/schema.ts";
 import {
   chatLink,
+  contactEvent,
   conversation,
   operator,
   replyAddress,
   visitor,
   workspaceMember,
 } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
-import { withWorkspace } from "./db/tenant.ts";
-import { newBrowserToken, normalizeOrigin, sha256Hex, verifyHostToken } from "./identity.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import {
+  isBrowserToken,
+  newBrowserToken,
+  normalizeOrigin,
+  sha256Hex,
+  verifyHostToken,
+} from "./identity.ts";
 import { createReplyAddress } from "./inbound-email.ts";
+import { noLive } from "./live.ts";
 import { editMessage } from "./message-changes.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
+import { createTracking, RECENT_IDS_KEPT } from "./track.ts";
 import { tokenKind, widgetToken } from "./widget.ts";
 import { createWorkspace, type NewWorkspace, widgetWorkspace } from "./workspaces.ts";
 
@@ -32,6 +41,7 @@ const OTHER_ORIGIN = "https://other.example.com";
 
 let database: TestDatabase;
 let db: Database;
+let owner: Database;
 let app: App;
 let a: NewWorkspace;
 let b: NewWorkspace;
@@ -65,10 +75,38 @@ function newVisitor(key = a.publicKey, origin = ORIGIN) {
   return app.request(`/v1/widget/${key}/visitors`, { method: "POST", headers: { origin } });
 }
 
+const save = (token: string, email: string) =>
+  app.request(`/v1/widget/${a.publicKey}/me`, {
+    method: "PATCH",
+    headers: {
+      origin: ORIGIN,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ email }),
+  });
+
+const post = (token: string, path: string, body: unknown) =>
+  app.request(`/v1/widget/${a.publicKey}/${path}`, {
+    method: "POST",
+    headers: widgetHeaders(ORIGIN, token),
+    body: JSON.stringify(body),
+  });
+
+async function visitorRow(id: string) {
+  const [row] = await withWorkspace(db, a.id, (tx) =>
+    tx
+      .select()
+      .from(visitor)
+      .where(and(eq(visitor.workspaceId, a.id), eq(visitor.id, id))),
+  );
+  return row;
+}
+
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
+  owner = database.connect("migrator").db;
   const ok = async () => {};
   app = createApp({
     db,
@@ -83,10 +121,23 @@ afterAll(async () => {
   await database.drop();
 });
 
+test("the widget examples use a browser token and include all required message fields", async () => {
+  const response = await app.request("/v1/openapi.json");
+  const { components, paths } = await response.json();
+  const { NewVisitor, Message } = components.schemas;
+  expect(isBrowserToken(NewVisitor.example.token)).toBe(true);
+  expect(Object.keys(Message.example)).toEqual(expect.arrayContaining(Message.required));
+  const sent = paths["/v1/widget/{key}/messages"].post.responses[201].content["application/json"];
+  expect(sent.schema.example).toMatchObject({
+    ...Message.example,
+    conversationStarted: expect.any(Boolean),
+  });
+});
+
 describe("token kinds", () => {
   // The worker makes chat links, so this uses the owner's role.
   async function chatLinkToken() {
-    return withWorkspace(database.connect("migrator").db, a.id, async (tx) => {
+    return withWorkspace(owner, a.id, async (tx) => {
       const [row] = await tx
         .insert(visitor)
         .values({ workspaceId: a.id, userId: `kinds-${Date.now()}` })
@@ -97,7 +148,7 @@ describe("token kinds", () => {
         .values({ workspaceId: a.id, visitorId: row.id })
         .returning({ id: conversation.id });
       if (chat === undefined) throw new Error("No conversation");
-      return createChatLink(tx, a.id, row.id, chat.id, Date.now());
+      return createChatLink(tx, a.id, row.id, chat.id);
     });
   }
 
@@ -150,9 +201,7 @@ describe("host tokens", () => {
       payload: { email: "pat@example.com", attributes: { plan: "pro" } },
     });
     const { visitorId } = (await (await me(token)).json()) as { visitorId: string };
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-    );
+    const row = await visitorRow(visitorId);
     expect(row?.email).toBe("pat@example.com");
     expect(row?.attributes).toEqual({ plan: "pro" });
   });
@@ -170,27 +219,17 @@ describe("host tokens", () => {
       issued,
       payload: { email: "new@example.com", attributes: { plan: "pro" } },
     });
-    const sent = await app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${after}`,
-        "content-type": "application/json",
-      },
-      // A quote of a message that does not exist refuses the send inside its transaction.
-      body: JSON.stringify({
-        clientId: "refused-send",
-        body: "Quoting nothing",
-        replyToMessageId: crypto.randomUUID(),
-      }),
+    // A quote of a message that does not exist refuses the send inside its transaction.
+    const sent = await post(after, "messages", {
+      clientId: "refused-send",
+      body: "Quoting nothing",
+      replyToMessageId: crypto.randomUUID(),
     });
     expect(sent.status).toBe(400);
     expect(((await sent.json()) as { error: { code: string } }).error.code).toBe(
       "invalid_reply_to",
     );
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-    );
+    const row = await visitorRow(visitorId);
     expect(row?.email).toBe("old@example.com");
     expect(row?.attributes).toEqual({ plan: "free" });
   });
@@ -241,9 +280,7 @@ describe("host tokens", () => {
     const response = await me(token);
     expect(response.status).toBe(200);
     const { visitorId } = (await response.json()) as { visitorId: string };
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-    );
+    const row = await visitorRow(visitorId);
     expect(row?.email).toBeNull();
   });
 
@@ -256,9 +293,9 @@ describe("host tokens", () => {
     });
     await me(token);
     const version = async () => {
-      const { rows } = await database
-        .connect("migrator")
-        .db.execute<{ xmin: string }>(sql`select xmin from visitor where user_id = 'unchanged'`);
+      const { rows } = await owner.execute<{ xmin: string }>(
+        sql`select xmin from visitor where user_id = 'unchanged'`,
+      );
       return rows[0]?.xmin;
     };
     const before = await version();
@@ -289,8 +326,7 @@ describe("host tokens", () => {
 
 describe("browser tokens", () => {
   test("a token unused for a year stops working, and each use renews it", async () => {
-    const owner = database.connect("migrator").db;
-    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
+    const created = await createVisitor(app, a.publicKey);
     const usedAt = async () => {
       const [row] = await owner
         .select({ at: visitor.tokenUsedAt })
@@ -307,10 +343,10 @@ describe("browser tokens", () => {
     await setUsed("2 days");
     const before = await usedAt();
     expect((await me(created.token)).status).toBe(200);
-    expect(await usedAt()).toBeGreaterThan(before);
+    const renewed = await usedAt();
+    expect(renewed).toBeGreaterThan(before);
 
     // A use within the day writes nothing.
-    const renewed = await usedAt();
     expect((await me(created.token)).status).toBe(200);
     expect(await usedAt()).toBe(renewed);
 
@@ -322,7 +358,7 @@ describe("browser tokens", () => {
   });
 
   test("a new visitor's token identifies it as signed out", async () => {
-    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
+    const created = await createVisitor(app, a.publicKey);
     const response = await me(created.token);
     expect(await response.json()).toEqual({
       visitorId: created.visitorId,
@@ -337,17 +373,9 @@ describe("browser tokens", () => {
   });
 
   test("says when the visitor gave an email, so the widget does not ask again", async () => {
-    const { token } = (await (await newVisitor()).json()) as { token: string };
+    const { token } = await createVisitor(app, a.publicKey);
     expect(((await (await me(token)).json()) as { hasEmail: boolean }).hasEmail).toBe(false);
-    const saved = await app.request(`/v1/widget/${a.publicKey}/me`, {
-      method: "PATCH",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ email: "ana@example.com" }),
-    });
+    const saved = await save(token, "ana@example.com");
     expect(saved.status).toBe(200);
     expect(await (await me(token)).json()).toMatchObject({
       hasEmail: true,
@@ -359,10 +387,8 @@ describe("browser tokens", () => {
   });
 
   test("the database stores only a hash of the token", async () => {
-    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, created.visitorId)),
-    );
+    const created = await createVisitor(app, a.publicKey);
+    const row = await visitorRow(created.visitorId);
     expect(row?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.values(row ?? {}).map(String)).not.toContain(created.token);
   });
@@ -372,12 +398,12 @@ describe("browser tokens", () => {
   });
 
   test("a token from workspace A does not work at workspace B", async () => {
-    const created = (await (await newVisitor()).json()) as { token: string };
+    const created = await createVisitor(app, a.publicKey);
     expect((await me(created.token, b.publicKey, OTHER_ORIGIN)).status).toBe(401);
   });
 
   test("a signed-out visitor never merges into a signed-in user", async () => {
-    const created = (await (await newVisitor()).json()) as { visitorId: string };
+    const created = await createVisitor(app, a.publicKey);
     const signedIn = (await (await me(await hostToken({ subject: "merge" }))).json()) as {
       visitorId: string;
     };
@@ -392,18 +418,10 @@ describe("browser tokens", () => {
   });
 
   const send = (token: string, body: string) =>
-    app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: crypto.randomUUID(), body }),
-    });
+    post(token, "messages", { clientId: crypto.randomUUID(), body });
 
   test("a send reads its token in the message's own transaction", async () => {
-    const { token } = (await (await newVisitor()).json()) as { token: string };
+    const { token } = await createVisitor(app, a.publicKey);
     await widgetWorkspace(db, a.publicKey);
     let checkouts = 0;
     const count = () => {
@@ -435,8 +453,7 @@ describe("browser tokens", () => {
   });
 
   test("a send with an expired or unknown token is refused, and writes nothing", async () => {
-    const owner = database.connect("migrator").db;
-    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
+    const created = await createVisitor(app, a.publicKey);
     await owner.execute(
       sql`update visitor set token_used_at = now() - interval '366 days' where id = ${created.visitorId}`,
     );
@@ -451,13 +468,7 @@ describe("browser tokens", () => {
 });
 
 describe("signing in where the visitor chatted", () => {
-  function merge(token: string, browserToken: string, key = a.publicKey, origin = ORIGIN) {
-    return app.request(`/v1/widget/${key}/me/merge`, {
-      method: "POST",
-      headers: { origin, authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ browserToken }),
-    });
-  }
+  const merge = (token: string, browserToken: string) => post(token, "me/merge", { browserToken });
 
   async function chattedVisitor(key = a.publicKey, origin = ORIGIN) {
     const created = (await (await newVisitor(key, origin)).json()) as {
@@ -466,35 +477,29 @@ describe("signing in where the visitor chatted", () => {
     };
     const sent = await app.request(`/v1/widget/${key}/messages`, {
       method: "POST",
-      headers: {
-        origin,
-        authorization: `Bearer ${created.token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(origin, created.token),
       body: JSON.stringify({ clientId: "before-sign-in", body: "hello" }),
     });
     expect(sent.status).toBe(201);
-    return created;
+    const { conversationId } = (await sent.json()) as { conversationId: string };
+    return { ...created, conversationId };
   }
 
-  const owner = () => database.connect("migrator").db;
   const conversationsOf = (visitorId: string) =>
-    owner()
+    owner
       .select({ id: conversation.id })
       .from(conversation)
       .where(eq(conversation.visitorId, visitorId));
   const OPERATOR = "6c0f43e5-5d5e-4f0c-9a3c-1d6f8f0e7a21";
   beforeAll(async () => {
-    await owner()
-      .insert(operator)
-      .values({ id: OPERATOR, name: "Anna", email: "anna@example.com" });
-    await owner()
+    await owner.insert(operator).values({ id: OPERATOR, name: "Anna", email: "anna@example.com" });
+    await owner
       .insert(workspaceMember)
       .values({ workspaceId: a.id, operatorId: OPERATOR, role: "owner" });
   });
   /** A team reply in the conversation, answering its seq. */
   const teamReply = (conversationId: string) =>
-    withWorkspace(owner(), a.id, async (tx) => {
+    withWorkspace(owner, a.id, async (tx) => {
       const { message } = await appendMessage(
         tx,
         a.id,
@@ -505,19 +510,18 @@ describe("signing in where the visitor chatted", () => {
     });
   const readPosition = async (visitorId: string) =>
     (
-      await owner()
+      await owner
         .select({ seq: visitor.lastReadSeq })
         .from(visitor)
         .where(eq(visitor.id, visitorId))
     )[0]?.seq;
   const visitorExists = async (visitorId: string) =>
-    (await owner().select({ id: visitor.id }).from(visitor).where(eq(visitor.id, visitorId)))
+    (await owner.select({ id: visitor.id }).from(visitor).where(eq(visitor.id, visitorId)))
       .length === 1;
 
   test("the browser's anonymous chats move to the signed-in visitor, which keeps its own email", async () => {
     const anonymous = await chattedVisitor();
-    const [chat] = await conversationsOf(anonymous.visitorId);
-    await owner()
+    await owner
       .update(visitor)
       .set({ note: "Asked about invoices", email: "typed@example.com" })
       .where(eq(visitor.id, anonymous.visitorId));
@@ -529,12 +533,12 @@ describe("signing in where the visitor chatted", () => {
     expect(merged.chatted).toBe(true);
 
     expect(await visitorExists(anonymous.visitorId)).toBe(false);
-    expect(await conversationsOf(merged.visitorId)).toEqual([{ id: chat?.id }]);
-    const authors = await owner().execute<{ author: string }>(
-      sql`select author_visitor_id as author from message where conversation_id = ${chat?.id}`,
+    expect(await conversationsOf(merged.visitorId)).toEqual([{ id: anonymous.conversationId }]);
+    const authors = await owner.execute<{ author: string }>(
+      sql`select author_visitor_id as author from message where conversation_id = ${anonymous.conversationId}`,
     );
     expect(authors.rows).toEqual([{ author: merged.visitorId }]);
-    const [row] = await owner()
+    const [row] = await owner
       .select({ email: visitor.email, note: visitor.note })
       .from(visitor)
       .where(eq(visitor.id, merged.visitorId));
@@ -544,110 +548,134 @@ describe("signing in where the visitor chatted", () => {
     expect((await merge(token, anonymous.token)).status).toBe(200);
   });
 
+  test("a retry after a merge counts neither visitor's recent events twice", async () => {
+    const anonymous = await createVisitor(app, a.publicKey);
+    const userId = "merge-events";
+    const token = await hostToken({ subject: userId });
+    const { visitorId } = (await (await me(token)).json()) as { visitorId: string };
+    const name = "export.finished";
+    // Both histories are full and have one ID in common. A concatenation would lose a whole side.
+    const now = new Date();
+    await withWorkspace(db, a.id, (tx) =>
+      tx.insert(contactEvent).values(
+        [anonymous.visitorId, visitorId].map((id) => ({
+          workspaceId: a.id,
+          visitorId: id,
+          name,
+          firstAt: now,
+          lastAt: now,
+          count: RECENT_IDS_KEPT,
+          recentIds: Array.from({ length: RECENT_IDS_KEPT }, (_, i) =>
+            i === 1 ? "shared" : `${id}-${i}`,
+          ),
+        })),
+      ),
+    );
+    expect((await merge(token, anonymous.token)).status).toBe(200);
+    const { track } = createTracking({ db, live: noLive });
+    for (const id of [`${anonymous.visitorId}-0`, `${visitorId}-0`, "shared"]) {
+      expect(await track(a.id, { visitor: { userId }, name, id })).toMatchObject({
+        counted: false,
+      });
+    }
+    const [merged] = await withWorkspace(db, a.id, (tx) =>
+      tx
+        .select()
+        .from(contactEvent)
+        .where(
+          and(
+            eq(contactEvent.workspaceId, a.id),
+            eq(contactEvent.visitorId, visitorId),
+            eq(contactEvent.name, name),
+          ),
+        ),
+    );
+    expect(merged?.count).toBe(2 * RECENT_IDS_KEPT);
+    expect(merged?.recentIds).toHaveLength(RECENT_IDS_KEPT);
+    expect(new Set(merged?.recentIds).size).toBe(RECENT_IDS_KEPT);
+  });
+
   test("a merge keeps a reply address only when both visitors have the same email", async () => {
     for (const [typed, kept] of [
       ["Same@example.com", true],
       ["other@example.com", false],
     ] as const) {
       const anonymous = await chattedVisitor();
-      const [chat] = await conversationsOf(anonymous.visitorId);
-      if (chat === undefined) throw new Error("No conversation");
-      await owner()
-        .update(visitor)
-        .set({ email: typed })
-        .where(eq(visitor.id, anonymous.visitorId));
-      await withWorkspace(owner(), a.id, (tx) =>
-        createReplyAddress(tx, a.id, anonymous.visitorId, chat.id, "in.example.com"),
+      await owner.update(visitor).set({ email: typed }).where(eq(visitor.id, anonymous.visitorId));
+      await withWorkspace(owner, a.id, (tx) =>
+        createReplyAddress(
+          tx,
+          a.id,
+          anonymous.visitorId,
+          anonymous.conversationId,
+          "in.example.com",
+        ),
       );
       const token = await hostToken({
         subject: `reply-${kept}`,
         payload: { email: "same@example.com" },
       });
       expect((await merge(token, anonymous.token)).status).toBe(200);
-      const addresses = await owner()
+      const addresses = await owner
         .select({ id: replyAddress.id })
         .from(replyAddress)
-        .where(eq(replyAddress.conversationId, chat.id));
+        .where(eq(replyAddress.conversationId, anonymous.conversationId));
       expect(addresses).toHaveLength(kept ? 1 : 0);
     }
   });
 
   test("a new email ends the chat links and reply addresses the old one got", async () => {
     const writer = await chattedVisitor();
-    const [chat] = await conversationsOf(writer.visitorId);
-    if (chat === undefined) throw new Error("No conversation");
-    const save = async (email: string) =>
-      (
-        await app.request(`/v1/widget/${a.publicKey}/me`, {
-          method: "PATCH",
-          headers: {
-            origin: ORIGIN,
-            authorization: `Bearer ${writer.token}`,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({ email }),
-        })
-      ).status;
     const emailed = async () => {
-      const links = await owner()
+      const links = await owner
         .select({ id: chatLink.id })
         .from(chatLink)
         .where(eq(chatLink.visitorId, writer.visitorId));
-      const addresses = await owner()
+      const addresses = await owner
         .select({ id: replyAddress.id })
         .from(replyAddress)
         .where(eq(replyAddress.visitorId, writer.visitorId));
       return links.length + addresses.length;
     };
-    expect(await save("first@example.com")).toBe(200);
-    await withWorkspace(owner(), a.id, async (tx) => {
-      await createChatLink(tx, a.id, writer.visitorId, chat.id);
-      await createReplyAddress(tx, a.id, writer.visitorId, chat.id, "in.example.com");
+    expect((await save(writer.token, "first@example.com")).status).toBe(200);
+    await withWorkspace(owner, a.id, async (tx) => {
+      await createChatLink(tx, a.id, writer.visitorId, writer.conversationId);
+      await createReplyAddress(tx, a.id, writer.visitorId, writer.conversationId, "in.example.com");
     });
-    expect(await save("First@Example.com")).toBe(200);
+    expect((await save(writer.token, "First@Example.com")).status).toBe(200);
     expect(await emailed()).toBe(2);
-    expect(await save("second@example.com")).toBe(200);
+    expect((await save(writer.token, "second@example.com")).status).toBe(200);
     expect(await emailed()).toBe(0);
   });
 
   test("a merge keeps an unread reply unread, takes a clashing client ID and drops the browser's chat links", async () => {
     const anonymous = await chattedVisitor();
-    const [chat] = await conversationsOf(anonymous.visitorId);
-    if (chat === undefined) throw new Error("No conversation");
     // The worker makes chat links, so this uses the owner's role.
-    const link = await withWorkspace(owner(), a.id, (tx) =>
-      createChatLink(tx, a.id, anonymous.visitorId, chat.id, Date.now()),
+    const link = await withWorkspace(owner, a.id, (tx) =>
+      createChatLink(tx, a.id, anonymous.visitorId, anonymous.conversationId),
     );
     const token = await hostToken({ subject: "clashing" });
-    const unreadReply = await teamReply(chat.id);
+    const unreadReply = await teamReply(anonymous.conversationId);
     // The signed-in visitor used the same client ID, and read further.
-    const sent = await app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "before-sign-in", body: "signed in" }),
-    });
+    const sent = await post(token, "messages", { clientId: "before-sign-in", body: "signed in" });
     expect(sent.status).toBe(201);
     const { visitorId } = (await (await me(token)).json()) as { visitorId: string };
-    await owner().update(visitor).set({ lastReadSeq: 1000n }).where(eq(visitor.id, visitorId));
+    await owner.update(visitor).set({ lastReadSeq: 1000n }).where(eq(visitor.id, visitorId));
 
     const response = await merge(token, anonymous.token);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { unread: number }).unread).toBe(1);
 
-    const moved = await owner().execute<{ id: string; clientId: string }>(
+    const moved = await owner.execute<{ id: string; clientId: string }>(
       sql`select id, client_id as "clientId" from message
-        where conversation_id = ${chat.id} and author_visitor_id = ${visitorId}`,
+        where conversation_id = ${anonymous.conversationId} and author_visitor_id = ${visitorId}`,
     );
     expect(moved.rows).toEqual([
       { id: moved.rows[0]?.id, clientId: `merged:${moved.rows[0]?.id}` },
     ]);
     expect(await readPosition(visitorId)).toBe(unreadReply - 1n);
     // The link reached an email nobody checked, so it opens nothing of the signed-in visitor.
-    const links = await owner().execute(
+    const links = await owner.execute(
       sql`select 1 from chat_link where token_hash = ${sha256Hex(link)}`,
     );
     expect(links.rows).toEqual([]);
@@ -655,10 +683,8 @@ describe("signing in where the visitor chatted", () => {
 
   test("a reply read before sign-in stays read", async () => {
     const anonymous = await chattedVisitor();
-    const [chat] = await conversationsOf(anonymous.visitorId);
-    if (chat === undefined) throw new Error("No conversation");
-    const read = await teamReply(chat.id);
-    await owner()
+    const read = await teamReply(anonymous.conversationId);
+    await owner
       .update(visitor)
       .set({ lastReadSeq: read })
       .where(eq(visitor.id, anonymous.visitorId));
@@ -672,12 +698,10 @@ describe("signing in where the visitor chatted", () => {
 
   test("a later read reply stays read when an earlier unread history merges", async () => {
     const anonymous = await chattedVisitor();
-    const [anonymousChat] = await conversationsOf(anonymous.visitorId);
-    if (anonymousChat === undefined) throw new Error("No anonymous conversation");
-    await teamReply(anonymousChat.id);
+    await teamReply(anonymous.conversationId);
     const token = await hostToken({ subject: "read-before-merge" });
     const { visitorId } = (await (await me(token)).json()) as { visitorId: string };
-    const [signedInChat] = await owner()
+    const [signedInChat] = await owner
       .insert(conversation)
       .values({
         workspaceId: a.id,
@@ -686,7 +710,7 @@ describe("signing in where the visitor chatted", () => {
       .returning({ id: conversation.id });
     if (signedInChat === undefined) throw new Error("No signed-in conversation");
     const read = await teamReply(signedInChat.id);
-    await owner().update(visitor).set({ lastReadSeq: read }).where(eq(visitor.id, visitorId));
+    await owner.update(visitor).set({ lastReadSeq: read }).where(eq(visitor.id, visitorId));
 
     const response = await merge(token, anonymous.token);
     expect(await response.json()).toMatchObject({ unread: 1 });
@@ -710,14 +734,13 @@ describe("signing in where the visitor chatted", () => {
     expect(await conversationsOf(first.visitorId)).toHaveLength(1);
   });
 
-  test("a signed-in visitor is never merged into another", async () => {
-    const other = (await (await me(await hostToken({ subject: "kept" }))).json()) as {
-      visitorId: string;
-    };
-    const token = await hostToken({ subject: "taker" });
-    // A signed-in visitor holds no browser token, so nothing names it.
-    expect((await merge(token, newBrowserToken())).status).toBe(200);
-    expect(await visitorExists(other.visitorId)).toBe(true);
+  test("an unknown browser token leaves the signed-in visitor unchanged", async () => {
+    const token = await hostToken({ subject: "unknown-browser" });
+    const before = await (await me(token)).json();
+    expect(before).toMatchObject({ signedIn: true, chatted: false });
+    const response = await merge(token, newBrowserToken());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(before);
   });
 
   test("a browser token of another workspace is ignored", async () => {
@@ -764,10 +787,7 @@ describe("origins", () => {
   test.each(["%00", "wk_%00", "wk_short"])(
     "a malformed key %s gets the same refusal, not a server error",
     async (key) => {
-      const response = await app.request(`/v1/widget/${key}/visitors`, {
-        method: "POST",
-        headers: { origin: ORIGIN },
-      });
+      const response = await newVisitor(key);
       expect(response.status).toBe(403);
       expect(response.headers.get("access-control-allow-origin")).toBeNull();
     },
@@ -815,23 +835,10 @@ describe("origins", () => {
 });
 
 describe("saving an email", () => {
-  const save = (token: string, email: string, key = a.publicKey) =>
-    app.request(`/v1/widget/${key}/me`, {
-      method: "PATCH",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ email }),
-    });
-
   test("a signed-out visitor can save an email", async () => {
-    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
+    const created = await createVisitor(app, a.publicKey);
     expect((await save(created.token, "pat@example.com")).status).toBe(200);
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, created.visitorId)),
-    );
+    const row = await visitorRow(created.visitorId);
     expect(row?.email).toBe("pat@example.com");
   });
 
@@ -839,14 +846,12 @@ describe("saving an email", () => {
     const token = await hostToken({ subject: "owned", payload: { email: "owner@example.com" } });
     const { visitorId } = (await (await me(token)).json()) as { visitorId: string };
     expect((await save(token, "attacker@example.com")).status).toBe(403);
-    const [row] = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-    );
+    const row = await visitorRow(visitorId);
     expect(row?.email).toBe("owner@example.com");
   });
 
   test("an invalid email or a missing token is refused", async () => {
-    const created = (await (await newVisitor()).json()) as { token: string };
+    const created = await createVisitor(app, a.publicKey);
     expect((await save(created.token, "not-an-email")).status).toBe(400);
     expect((await save("dbt_wrong", "pat@example.com")).status).toBe(401);
   });
@@ -892,39 +897,23 @@ describe("open conversations", () => {
   });
 
   test("me reports an open conversation, and not a closed one", async () => {
-    const { token } = (await (await newVisitor()).json()) as { token: string };
+    const { token } = await createVisitor(app, a.publicKey);
     const read = async () =>
       ((await (await me(token)).json()) as { openConversation: boolean }).openConversation;
     expect(await read()).toBe(false);
-    await app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "open", body: "hello" }),
-    });
+    await post(token, "messages", { clientId: "open", body: "hello" });
     expect(await read()).toBe(true);
     await withWorkspace(db, a.id, (tx) => tx.update(conversation).set({ status: "closed" }));
     expect(await read()).toBe(false);
   });
 
   test("a send says when it started a conversation, and so does its retry", async () => {
-    const { token } = (await (await newVisitor()).json()) as { token: string };
+    const { token } = await createVisitor(app, a.publicKey);
     const send = async (clientId: string) =>
       (
-        (await (
-          await app.request(`/v1/widget/${a.publicKey}/messages`, {
-            method: "POST",
-            headers: {
-              origin: ORIGIN,
-              authorization: `Bearer ${token}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({ clientId, body: "hello" }),
-          })
-        ).json()) as { conversationStarted: boolean }
+        (await (await post(token, "messages", { clientId, body: "hello" })).json()) as {
+          conversationStarted: boolean;
+        }
       ).conversationStarted;
     expect(await send("s1")).toBe(true);
     // A retry after a lost answer still says so, or the page would miss the start.
@@ -939,10 +928,7 @@ describe("open conversations", () => {
 describe("a rating", () => {
   /** A visitor whose chat was closed, with the line that says so. */
   async function closedChat() {
-    const { token, visitorId } = (await (await newVisitor()).json()) as {
-      token: string;
-      visitorId: string;
-    };
+    const { token, visitorId } = await createVisitor(app, a.publicKey);
     const closed = await withWorkspace(db, a.id, async (tx) => {
       const visitorAuthor = { kind: "visitor" as const, visitorId };
       const { message: sent } = await appendMessage(tx, a.id, visitorAuthor, {
@@ -965,15 +951,7 @@ describe("a rating", () => {
   }
 
   const rate = (token: string, messageId: string, rating: string) =>
-    app.request(`/v1/widget/${a.publicKey}/ratings`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ messageId, rating }),
-    });
+    post(token, "ratings", { messageId, rating });
 
   test("stays on the line of the close, and a later one replaces it", async () => {
     const chat = await closedChat();
@@ -996,28 +974,9 @@ describe("a rating", () => {
 });
 
 describe("what the page sends with setContext", () => {
-  const post = (token: string, path: string, body: unknown) =>
-    app.request(`/v1/widget/${a.publicKey}/${path}`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-  const contextOf = async (visitorId: string) =>
-    (
-      await withWorkspace(db, a.id, (tx) =>
-        tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-      )
-    )[0]?.pageContext;
-
+  const contextOf = async (visitorId: string) => (await visitorRow(visitorId))?.pageContext;
   test("is kept only for a visitor who chatted, and each report replaces the last", async () => {
-    const { visitorId, token } = (await (await newVisitor()).json()) as {
-      visitorId: string;
-      token: string;
-    };
+    const { visitorId, token } = await createVisitor(app, a.publicKey);
     expect((await post(token, "context", { context: { plan: "pro" } })).status).toBe(200);
     expect(await contextOf(visitorId)).toBeNull();
     await post(token, "messages", { clientId: "context-1", body: "hello" });
@@ -1037,31 +996,28 @@ describe("what the page sends with setContext", () => {
   });
 
   test("the widget's language is kept with it, or alone, and a report with neither is refused", async () => {
-    const { visitorId, token } = (await (await newVisitor()).json()) as {
-      visitorId: string;
-      token: string;
-    };
-    const visitorRow = async () =>
-      (
-        await withWorkspace(db, a.id, (tx) =>
-          tx.select().from(visitor).where(eq(visitor.id, visitorId)),
-        )
-      )[0];
+    const { visitorId, token } = await createVisitor(app, a.publicKey);
     await post(token, "messages", { clientId: "locale-1", body: "hola" });
     expect((await post(token, "context", { locale: "es", context: { plan: "pro" } })).status).toBe(
       200,
     );
-    expect(await visitorRow()).toMatchObject({ locale: "es", pageContext: { plan: "pro" } });
+    expect(await visitorRow(visitorId)).toMatchObject({
+      locale: "es",
+      pageContext: { plan: "pro" },
+    });
     // The language alone leaves what the page sent as it was.
     expect((await post(token, "context", { locale: "fr" })).status).toBe(200);
-    expect(await visitorRow()).toMatchObject({ locale: "fr", pageContext: { plan: "pro" } });
+    expect(await visitorRow(visitorId)).toMatchObject({
+      locale: "fr",
+      pageContext: { plan: "pro" },
+    });
     expect((await post(token, "context", { locale: "it" })).status).toBe(400);
     expect((await post(token, "context", {})).status).toBe(400);
-    expect((await visitorRow())?.locale).toBe("fr");
+    expect((await visitorRow(visitorId))?.locale).toBe("fr");
   });
 
   test("refuses more than 20 keys, a long key or string, and anything but a flat value", async () => {
-    const { token } = (await (await newVisitor()).json()) as { token: string };
+    const { token } = await createVisitor(app, a.publicKey);
     const many = Object.fromEntries(Array.from({ length: 21 }, (_, index) => [`k${index}`, index]));
     for (const context of [
       many,
@@ -1128,7 +1084,6 @@ describe("the widget lookup", () => {
   });
 
   test("a visitor must have exactly one identity", async () => {
-    const { db: owner } = database.connect("migrator");
     await expect(owner.insert(visitor).values({ workspaceId: a.id })).rejects.toThrow();
     await expect(
       owner.insert(visitor).values({ workspaceId: a.id, userId: "x", tokenHash: "y" }),

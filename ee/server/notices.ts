@@ -11,25 +11,15 @@ interface NoticeOptions {
   db: Database;
   logger: Logger;
   notify: Notify;
-  maxOperators: number | undefined;
 }
 
-async function workspaceOf(tx: Transaction, workspaceId: string) {
+/** The notice for a change in core, or none when its rows are gone. */
+async function noticeFor(tx: Transaction, event: CloudNotice): Promise<Notice | undefined> {
+  const { workspaceId } = event;
   const [found] = await tx
     .select({ name: workspace.name, createdAt: workspace.createdAt })
     .from(workspace)
     .where(eq(workspace.id, workspaceId));
-  return found;
-}
-
-/** The notice for a change in core, or none when its rows are gone. */
-async function noticeFor(
-  tx: Transaction,
-  event: CloudNotice,
-  maxOperators: number | undefined,
-): Promise<Notice | undefined> {
-  const { workspaceId } = event;
-  const found = await workspaceOf(tx, workspaceId);
   if (found === undefined) return undefined;
   const named: [string, { name: string; id: string }] = [
     "Workspace",
@@ -57,7 +47,7 @@ async function noticeFor(
     );
   if (joined === undefined) return undefined;
   const operators = await memberCount(tx, workspaceId);
-  const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
+  const limit = (await workspacePlan(tx, workspaceId)).operators;
   return {
     title: "Operator joined",
     fields: [
@@ -70,14 +60,9 @@ async function noticeFor(
 }
 
 /** Posts core's notices to the signups topic, after their commit and out of the request's way. */
-export function createCloudNotice({
-  db,
-  logger,
-  notify,
-  maxOperators,
-}: NoticeOptions): NoticeCloud {
+export function createCloudNotice({ db, logger, notify }: NoticeOptions): NoticeCloud {
   return (event) => {
-    withWorkspace(db, event.workspaceId, (tx) => noticeFor(tx, event, maxOperators))
+    withWorkspace(db, event.workspaceId, (tx) => noticeFor(tx, event))
       .then((notice) => notice && notify("signups", notice))
       .catch((err: unknown) =>
         logger.warn({ err, kind: event.kind }, "a Telegram notice could not be made"),

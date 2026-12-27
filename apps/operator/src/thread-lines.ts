@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   isImage,
   newClientId,
@@ -29,7 +29,6 @@ import type { TextId } from "./text.ts";
 import { toast } from "./toast.tsx";
 import { failureText } from "./ui.tsx";
 
-/** The words of a send, which go after its files. */
 interface OutgoingText {
   body: string;
   quote: Quote | null;
@@ -51,26 +50,22 @@ interface LineFields {
   preview?: LinkPreview;
   link: LinkCard | null;
   fromVisitor: boolean;
-  /** `closed` and `reopened` are status lines, and a `note` is the team's own. */
   kind: Message["kind"];
   /** When the server saved it. A pending line has none yet. */
   createdAt?: string;
   /** The operator who sent it. A pending line is this operator's own. */
   authorOperatorId: string | null;
-  /** The API key that sent it, instead of an operator. */
   authorApiKeyId: string | null;
   authorName: string | null;
   status: "sent" | "sending" | "failed";
   problem?: TextId | undefined;
   recovered?: boolean;
   memoryOnly?: boolean;
-  /** The message this one quotes. */
   replyTo: Quote | null;
   editedAt: string | null;
   deleted: boolean;
   /** A bot's handoff note: whom it handed the conversation to, with null for the team. */
   handoff: Message["handoff"];
-  /** The members a note mentions. */
   mentions: string[];
   /** The outbound message it came from, who the visitor saw then, and a visitor's button. */
   outboundId: Message["outboundId"];
@@ -131,10 +126,21 @@ function confirmedLine(message: Message): Confirmed {
 /** A visitor's online state changes with no event, so views that show it read it this often. */
 export const ONLINE_EVERY_MS = 30_000;
 
-/**
- * A thread's conversation and its lines: it loads what it has not seen on each version, keeps the
- * visitor's online state fresh, and sends this operator's replies with a pending line each.
- */
+// Only a newer edit can supersede an event already applied from the change feed. An equal
+// timestamp may carry older quote data, and a deletion is final.
+export function keepResponse<T extends Pick<Confirmed, "id" | "seq" | "deleted" | "editedAt">>(
+  lines: T[],
+  response: T,
+): T[] {
+  const saved = lines.find((line) => line.id === response.id);
+  if (
+    saved &&
+    (saved.deleted || (!response.deleted && (saved.editedAt ?? "") >= (response.editedAt ?? "")))
+  )
+    return lines;
+  return mergeMessages(lines, [response]);
+}
+
 export function useThreadLines({
   api,
   cache,
@@ -168,26 +174,19 @@ export function useThreadLines({
   const [confirmed, setConfirmed] = useState<Confirmed[]>(recent?.lines ?? []);
   const [historyVersion, setHistoryVersion] = useState(0);
   const olderBefore = useRef(recent?.more ? (recent.lines[0]?.seq ?? null) : null);
+  const keep = useCallback((message: Message) => {
+    // A retry can confirm an old reply above the loaded window.
+    if (olderBefore.current !== null && BigInt(message.seq) < olderBefore.current) return;
+    setConfirmed((current) => keepResponse(current, confirmedLine(message)));
+  }, []);
   // A send may finish after the operator left this thread and opened a new copy of it.
   const { open } = outbox;
   useLayoutEffect(() => {
-    open.current = {
-      id: conversationId,
-      confirm(message) {
-        // A retry can confirm an old reply above the loaded window.
-        if (olderBefore.current !== null && BigInt(message.seq) < olderBefore.current) return;
-        // A later edit may have reached the thread before the send response.
-        setConfirmed((current) =>
-          current.some((line) => line.id === message.id)
-            ? current
-            : mergeMessages(current, [confirmedLine(message)]),
-        );
-      },
-    };
+    open.current = { id: conversationId, confirm: keep };
     return () => {
       open.current = null;
     };
-  }, [open, conversationId]);
+  }, [open, conversationId, keep]);
   const lines = useMemo(
     () => (outbox.lines.length === 0 ? confirmed : [...confirmed, ...outbox.lines]),
     [confirmed, outbox.lines],
@@ -349,7 +348,6 @@ export function useThreadLines({
   const { mark } = outbox;
   const remove = (id: string) => outbox.remove(new Set([id]));
 
-  /** Sends a line and says whether the server took it. */
   const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
     // A discard or sign-out in another tab can cancel the rest of a batch.
     if (!mark([id], "sending")) return false;
@@ -381,7 +379,6 @@ export function useThreadLines({
     }
   };
 
-  /** A line this operator is sending, before the server confirms it. */
   const pending = (
     body: string,
     replyTo: Quote | null,
@@ -438,10 +435,6 @@ export function useThreadLines({
       return;
     }
   };
-
-  /** Puts a line the server sent back in its place. */
-  const keep = (message: Message) =>
-    setConfirmed((current) => mergeMessages(current, [confirmedLine(message)]));
 
   return {
     conversation,

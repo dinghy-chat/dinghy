@@ -6,10 +6,12 @@ import { Hono } from "hono";
 import { Redis } from "iovalkey";
 import { SignJWT } from "jose";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, fromSocket, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { hostToken } from "../test/host-tokens.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
+import { newVisitor as createVisitor, SITE as ORIGIN, visitorSays } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { message, operator, visitor, workspace, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
@@ -19,7 +21,7 @@ import { appendMessage, setConversationStatus } from "./messages.ts";
 import { openLiveStream, type StreamOptions } from "./stream.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = "https://app.example.com";
+const WAIT_MS = 8000;
 const OPERATOR = "00000000-0000-4000-8000-0000000000f2";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -28,16 +30,20 @@ let database: TestDatabase;
 let db: Database;
 let owner: Database;
 let a: NewWorkspace;
-const cleanups: (() => void)[] = [];
 
-function instance(stream?: Partial<StreamOptions>, url = VALKEY_URL): { app: App; live: Live } {
+function publisherForTest(url = VALKEY_URL) {
   const publisher = new Redis(url, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   publisher.on("error", () => {});
   const live = createLive(publisher, url, logger);
-  cleanups.push(() => {
+  onTestFinished(() => {
     live.stop();
     publisher.disconnect();
   });
+  return live;
+}
+
+function instance(stream?: Partial<StreamOptions>, url = VALKEY_URL): { app: App; live: Live } {
+  const live = publisherForTest(url);
   const app = createApp({
     db,
     logger,
@@ -48,26 +54,9 @@ function instance(stream?: Partial<StreamOptions>, url = VALKEY_URL): { app: App
   return { app, live };
 }
 
-async function newVisitor(app: App, key = a.publicKey) {
-  const response = await app.request(`/v1/widget/${key}/visitors`, {
-    method: "POST",
-    headers: { origin: ORIGIN },
-  });
-  return (await response.json()) as { visitorId: string; token: string };
-}
-
-async function send(app: App, token: string, clientId: string, body: string) {
-  const response = await app.request(`/v1/widget/${a.publicKey}/messages`, {
-    method: "POST",
-    headers: {
-      origin: ORIGIN,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ clientId, body }),
-  });
-  return { status: response.status, json: (await response.json()) as { conversationId: string } };
-}
+const newVisitor = (app: App, key = a.publicKey) => createVisitor(app, key);
+const send = (app: App, token: string, clientId: string, body: string) =>
+  visitorSays(app, a.publicKey, token, body, { clientId });
 
 interface StreamEvent {
   event: string;
@@ -96,42 +85,46 @@ async function connect(
   const events: StreamEvent[] = [];
   let rawText = "";
   let ended = false;
+  let readError: unknown;
   const reading = (async () => {
     if (reader === undefined) return;
     const decoder = new TextDecoder();
     let buffer = "";
-    try {
+    for (;;) {
+      const chunk = await reader.read().catch(() => null);
+      if (!chunk || chunk.done) break;
+      const { value } = chunk;
+      const text = decoder.decode(value, { stream: true });
+      rawText += text;
+      buffer += text;
       for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const text = decoder.decode(value, { stream: true });
-        rawText += text;
-        buffer += text;
-        for (;;) {
-          const end = buffer.indexOf("\n\n");
-          if (end === -1) break;
-          const block = buffer.slice(0, end);
-          buffer = buffer.slice(end + 2);
-          const field = (name: string) =>
-            block
-              .split("\n")
-              .find((line) => line.startsWith(`${name}: `))
-              ?.slice(name.length + 2);
-          const event = field("event");
-          if (event !== undefined) {
-            events.push({ event, id: field("id"), data: JSON.parse(field("data") ?? "{}") });
-          }
+        const end = buffer.indexOf("\n\n");
+        if (end === -1) break;
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const field = (name: string) =>
+          block
+            .split("\n")
+            .find((line) => line.startsWith(`${name}: `))
+            ?.slice(name.length + 2);
+        const event = field("event");
+        if (event !== undefined) {
+          events.push({ event, id: field("id"), data: JSON.parse(field("data") ?? "{}") });
         }
       }
-    } catch {
-      // An abort ends the read.
     }
     ended = true;
-  })();
+  })().catch((error: unknown) => {
+    readError = error;
+  });
   const close = () => {
     reader?.cancel().catch(() => {});
   };
-  cleanups.push(close);
+  onTestFinished(async () => {
+    close();
+    await reading;
+    if (readError !== undefined) throw readError;
+  });
   const messages = () => events.filter((e) => e.event === "message").map((e) => e.data.body);
   return {
     response,
@@ -141,9 +134,10 @@ async function connect(
     ended: () => ended,
     reading,
     close,
-    async until(predicate: () => boolean, what: string, timeoutMs = 8000) {
-      const deadline = Date.now() + timeoutMs;
+    async until(predicate: () => boolean, what: string) {
+      const deadline = Date.now() + WAIT_MS;
       while (!predicate()) {
+        if (readError !== undefined) throw readError;
         if (Date.now() > deadline) {
           throw new Error(`Timed out waiting for ${what}. Saw ${JSON.stringify(events)}`);
         }
@@ -151,6 +145,11 @@ async function connect(
       }
     },
     lastCursor: () => events.filter((e) => e.id !== undefined).at(-1)?.id,
+    async expectUnauthorized() {
+      await this.until(() => events.some((e) => e.event === "close"), "the refusal");
+      expect(events.at(-1)?.data.reason).toBe("unauthorized");
+      expect(messages()).toEqual([]);
+    },
     async ready() {
       await this.until(() => events.some((e) => e.event === "ready"), "ready");
     },
@@ -159,7 +158,6 @@ async function connect(
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   owner = database.connect("migrator").db;
   a = await createWorkspace(db, "A", [ORIGIN]);
@@ -170,8 +168,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const cleanup of cleanups) cleanup();
-  await new Promise((resolve) => setTimeout(resolve, 50));
   await database.drop();
 });
 
@@ -211,10 +207,10 @@ describe("delivery", () => {
   test("a reply from an operator reaches the visitor", async () => {
     const { app, live } = instance();
     const { token, visitorId } = await newVisitor(app);
-    const { json } = await send(app, token, "q", "question");
+    const { conversationId } = await send(app, token, "q", "question");
     const client = await connect(app, token);
     await client.ready();
-    await sendOperatorMessage(db, a.id, OPERATOR, json.conversationId, "answer");
+    await sendOperatorMessage(db, a.id, OPERATOR, conversationId, "answer");
     live.wake(a.id, visitorId);
     await client.until(() => client.messages().length === 2, "the reply");
     expect(client.events.filter((e) => e.event === "message").at(-1)?.data.fromVisitor).toBe(false);
@@ -223,11 +219,11 @@ describe("delivery", () => {
   test("a close reaches the visitor as a status line, live", async () => {
     const { app, live } = instance();
     const { token, visitorId } = await newVisitor(app);
-    const { json } = await send(app, token, "c", "question");
+    const { conversationId } = await send(app, token, "c", "question");
     const client = await connect(app, token);
     await client.ready();
     await withWorkspace(db, a.id, (tx) =>
-      setConversationStatus(tx, a.id, json.conversationId, "closed", {
+      setConversationStatus(tx, a.id, conversationId, "closed", {
         kind: "operator",
         operatorId: OPERATOR,
       }),
@@ -242,10 +238,14 @@ describe("delivery", () => {
     const { app } = instance();
     const first = await newVisitor(app);
     const second = await newVisitor(app);
+    const recipient = await connect(app, first.token);
     const client = await connect(app, second.token);
-    await client.ready();
+    await Promise.all([recipient.ready(), client.ready()]);
     await send(app, first.token, "private", "private text");
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await recipient.until(
+      () => recipient.messages().includes("private text"),
+      "the private message",
+    );
     expect(client.messages()).toEqual([]);
     expect(client.raw()).not.toContain("private text");
   });
@@ -284,8 +284,7 @@ describe("a stream that starts with the newest messages", () => {
   /** A visitor with one question, then replies "2", "3" and so on, up to `count` messages. */
   async function longChat(app: App, count: number) {
     const { token, visitorId } = await newVisitor(app);
-    const { json } = await send(app, token, "1", "1");
-    const { conversationId } = json;
+    const { conversationId } = await send(app, token, "1", "1");
     await withWorkspace(db, a.id, async (tx) => {
       for (let n = 2; n <= count; n += 1) {
         const author = { kind: "operator" as const, operatorId: OPERATOR, conversationId };
@@ -340,6 +339,7 @@ describe("a stream that starts with the newest messages", () => {
     const client = await connectNewest(app, token);
     await client.ready();
     const middle = client.events.filter((e) => e.event === "message")[10]?.id;
+    expect(middle).toMatch(/^\d+\.0$/);
     const again = await connectNewest(app, token, middle);
     await again.ready();
     expect(again.messages()).toEqual(numbers(3, PAGE + 2));
@@ -376,7 +376,7 @@ describe("a stream that starts with the newest messages", () => {
 });
 
 describe("lost signals", () => {
-  test("publication in the reverse of commit order loses nothing", async () => {
+  test("one wake delivers both committed messages in order", async () => {
     const { app, live } = instance();
     const { token, visitorId } = await newVisitor(app);
     const client = await connect(app, token);
@@ -385,7 +385,6 @@ describe("lost signals", () => {
       withWorkspace(db, a.id, (tx) =>
         appendMessage(tx, a.id, { kind: "visitor", visitorId }, { clientId, body }),
       );
-    // Both commit, but only the later one publishes, and it publishes first.
     await write("older", "older");
     await write("newer", "newer");
     live.wake(a.id, visitorId);
@@ -413,13 +412,7 @@ describe("lost signals", () => {
   });
 
   test("after a reconnect, the streams wake a few at a time, not all at once", async () => {
-    const publisher = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
-    publisher.on("error", () => {});
-    const live = createLive(publisher, VALKEY_URL, logger);
-    cleanups.push(() => {
-      live.stop();
-      publisher.disconnect();
-    });
+    const live = publisherForTest();
     const woken: number[] = [];
     const session = { wake: () => void woken.push(Date.now()), close() {} };
     await Promise.all(
@@ -458,8 +451,7 @@ describe("lost signals", () => {
     const { app } = instance({}, "redis://127.0.0.1:1");
     const { token } = await newVisitor(app);
     const started = Date.now();
-    const { status } = await send(app, token, "down", "still stored");
-    expect(status).toBe(201);
+    await send(app, token, "down", "still stored");
     expect(Date.now() - started).toBeLessThan(1000);
     const client = await connect(app, token);
     await client.ready();
@@ -489,7 +481,7 @@ async function valkeyProxy() {
     client.on("error", () => upstream.destroy());
     upstream.on("error", () => client.destroy());
   });
-  cleanups.push(() => {
+  onTestFinished(() => {
     for (const socket of sockets) socket.destroy();
     proxy.close();
   });
@@ -575,34 +567,32 @@ describe("a failed subscribe", () => {
   }, 20_000);
 });
 
-describe("a client that stops reading", () => {
-  async function subscribers(workspaceId: string) {
-    const admin = new Redis(VALKEY_URL);
+async function subscribers(workspaceId: string) {
+  const admin = new Redis(VALKEY_URL);
+  try {
     const reply = (await admin.call("PUBSUB", "NUMSUB", `dinghy:signals:${workspaceId}`)) as [
       string,
       number,
     ];
-    admin.disconnect();
     return Number(reply[1]);
+  } finally {
+    admin.disconnect();
   }
+}
 
+describe("a client that stops reading", () => {
   test("the lifetime cap still releases its resources", async () => {
     const own = await createWorkspace(db, "Stalled", [ORIGIN]);
     const { app } = instance({ lifetimeMs: 200 });
     const { token } = await newVisitor(app, own.publicKey);
-    await app.request(`/v1/widget/${own.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "s", body: "never read" }),
-    });
+    await visitorSays(app, own.publicKey, token, "never read", { clientId: "s" });
     // This client never reads the body, so the first write blocks.
-    await app.request(`/v1/widget/${own.publicKey}/stream`, {
+    const response = await app.request(`/v1/widget/${own.publicKey}/stream`, {
       headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
     });
+    expect(response.status).toBe(200);
+    onTestFinished(() => response.body?.cancel());
+    await expect.poll(() => subscribers(own.id), { timeout: 2000, interval: 10 }).toBe(1);
     await expect.poll(() => subscribers(own.id), { timeout: 5000 }).toBe(0);
   }, 10_000);
 });
@@ -611,8 +601,8 @@ describe("access", () => {
   /** An instance that counts open streams in Valkey, as every real install does. */
   function counted() {
     const valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
-    cleanups.push(() => valkey.disconnect());
-    const { live } = instance();
+    onTestFinished(() => valkey.disconnect());
+    const live = publisherForTest();
     return createApp({
       db,
       logger,
@@ -669,7 +659,7 @@ describe("access", () => {
     expect((await open(app, token, randomAddress())).response.status).toBe(200);
   });
 
-  async function hostToken(subject: string, secondsLeft: number): Promise<string> {
+  async function shortToken(subject: string, secondsLeft: number): Promise<string> {
     return new SignJWT({})
       .setProtectedHeader({ alg: "HS256" })
       .setAudience(a.publicKey)
@@ -693,8 +683,7 @@ describe("access", () => {
   });
 
   test("a long replay checks access before each page", async () => {
-    const reads: number[] = [];
-    let allowed = true;
+    let reads = 0;
     const route = new Hono();
     route.get("/", (c) =>
       openLiveStream(c, {
@@ -705,10 +694,9 @@ describe("access", () => {
         subscriber: "anyone",
         expiresAt: undefined,
         after: undefined,
-        authorized: async () => allowed,
         read: async () => {
-          reads.push(reads.length);
-          allowed = false;
+          reads++;
+          if (reads > 1) return null;
           return {
             items: [{ event: "change", seq: 1n, data: {} }],
             cursor: { generation: 1, seq: 1n },
@@ -720,7 +708,8 @@ describe("access", () => {
     );
     const response = await route.request("/");
     const text = await response.text();
-    expect(reads).toHaveLength(1);
+    expect(reads).toBe(2);
+    expect(text.match(/^event: .+$/gm)).toEqual(["event: change", "event: close"]);
     expect(text).toContain('"reason":"unauthorized"');
   });
 
@@ -728,13 +717,7 @@ describe("access", () => {
     const { app } = instance();
     const now = Math.floor(Date.now() / 1000);
     const token = (plan: string, issuedAt: number) =>
-      new SignJWT({ attributes: { plan } })
-        .setProtectedHeader({ alg: "HS256" })
-        .setAudience(a.publicKey)
-        .setSubject("two-tabs")
-        .setIssuedAt(issuedAt)
-        .setExpirationTime(now + 3600)
-        .sign(new TextEncoder().encode(a.signingSecret));
+      hostToken(a, "two-tabs", { attributes: { plan } }, issuedAt);
     const older = await token("free", now - 60);
     const newer = await token("pro", now);
     const client = await connect(app, older);
@@ -750,7 +733,7 @@ describe("access", () => {
 
   test("a stream closes when its token expires", async () => {
     const { app } = instance();
-    const client = await connect(app, await hostToken("expiring", 2));
+    const client = await connect(app, await shortToken("expiring", 2));
     await client.ready();
     await client.until(() => client.events.some((e) => e.event === "close"), "the expiry");
     expect(client.events.at(-1)?.data.reason).toBe("expired");
@@ -781,9 +764,7 @@ describe("access", () => {
         appendMessage(tx, a.id, { kind: "visitor", visitorId }, { clientId: "late", body: "late" }),
       );
       live.wake(a.id, visitorId);
-      await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
-      expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
-      expect(client.messages()).toEqual([]);
+      await client.expectUnauthorized();
     } finally {
       await withWorkspace(db, a.id, (tx) =>
         tx
@@ -809,9 +790,7 @@ describe("access", () => {
         .where(eq(visitor.id, visitorId)),
     );
     live.wake(a.id, visitorId);
-    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
-    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
-    expect(client.messages()).toEqual([]);
+    await client.expectUnauthorized();
   });
 
   test("when the workspace is suspended, the next read closes the stream before it sends data", async () => {
@@ -825,21 +804,13 @@ describe("access", () => {
     );
     await owner.update(workspace).set({ suspendedAt: new Date() }).where(eq(workspace.id, own.id));
     live.wake(own.id, visitorId);
-    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
-    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
-    expect(client.messages()).toEqual([]);
+    await client.expectUnauthorized();
   });
 
   test("when the signing secret changes, the next read closes a signed-in stream before it sends data", async () => {
     const own = await createWorkspace(db, "Rotated later", [ORIGIN]);
     const { app, live } = instance();
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(own.publicKey)
-      .setSubject("rotated")
-      .setIssuedAt()
-      .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
-      .sign(new TextEncoder().encode(own.signingSecret));
+    const token = await hostToken(own, "rotated");
     const client = await connect(app, token, undefined, ORIGIN, own.publicKey);
     await client.ready();
     const [signedIn] = await withWorkspace(db, own.id, (tx) =>
@@ -860,9 +831,7 @@ describe("access", () => {
       .set({ signingSecret: "a-new-secret-the-old-token-was-not-signed-with" })
       .where(eq(workspace.id, own.id));
     live.wake(own.id, signedIn.id);
-    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
-    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
-    expect(client.messages()).toEqual([]);
+    await client.expectUnauthorized();
   });
 
   test("a wake checks access and reads its page in one transaction", async () => {
@@ -889,6 +858,51 @@ describe("access", () => {
 });
 
 describe("the connection", () => {
+  async function webServer() {
+    const child = spawn(
+      process.execPath,
+      [fileURLToPath(new URL("./main.ts", import.meta.url)), "web"],
+      {
+        env: {
+          ...process.env,
+          AUTH_SECRET,
+          PUBLIC_URL,
+          DATABASE_URL: database.url("app"),
+          VALKEY_URL,
+          PORT: "0",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const exited = new Promise<number | null>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("exit", resolve);
+    });
+    onTestFinished(async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited;
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
+    await expect.poll(() => output.includes("listening"), { timeout: 10_000 }).toBe(true);
+    const port = JSON.parse(output.split("\n").find((l) => l.includes("listening")) ?? "{}").port;
+
+    return {
+      port,
+      async stop() {
+        const started = Date.now();
+        child.kill("SIGTERM");
+        expect(await exited).toBe(0);
+        expect(Date.now() - started).toBeLessThan(8000);
+      },
+    };
+  }
+
   test("a stream sends a heartbeat", async () => {
     const { app } = instance({ heartbeatMs: 50 });
     const { token } = await newVisitor(app);
@@ -916,19 +930,10 @@ describe("the connection", () => {
     const { token } = await newVisitor(app, own.publicKey);
     const client = await connect(app, token, undefined, ORIGIN, own.publicKey);
     await client.ready();
-    const admin = new Redis(VALKEY_URL);
-    const subscribers = async () => {
-      const reply = (await admin.call("PUBSUB", "NUMSUB", `dinghy:signals:${own.id}`)) as [
-        string,
-        number,
-      ];
-      return Number(reply[1]);
-    };
-    expect(await subscribers()).toBe(1);
+    expect(await subscribers(own.id)).toBe(1);
     client.close();
     await client.reading;
-    await expect.poll(subscribers, { timeout: 2000 }).toBe(0);
-    admin.disconnect();
+    await expect.poll(() => subscribers(own.id), { timeout: 2000 }).toBe(0);
   });
 
   test("stopping an instance with a stalled client finishes before Docker's kill timeout", async () => {
@@ -945,76 +950,35 @@ describe("the connection", () => {
              ${visitorId}::uuid, 'bulk-' || n, repeat('x', 10000)
       from generate_series(1, 3000) as n
     `);
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL("./main.ts", import.meta.url)), "web"],
-      {
-        env: {
-          ...process.env,
-          AUTH_SECRET,
-          PUBLIC_URL,
-          DATABASE_URL: database.url("app"),
-          VALKEY_URL,
-          PORT: "0",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    let output = "";
-    child.stdout.on("data", (chunk) => {
-      output += chunk;
-    });
-    await expect.poll(() => output.includes("listening"), { timeout: 10_000 }).toBe(true);
-    const port = JSON.parse(output.split("\n").find((l) => l.includes("listening")) ?? "{}").port;
+    const { port, stop } = await webServer();
     // A raw socket that sends the request and then never reads.
     const socket = net.connect(port, "127.0.0.1");
     socket.pause();
-    socket.on("error", () => {});
+    onTestFinished(() => {
+      socket.destroy();
+    });
+    let failure: Error | undefined;
+    socket.on("error", (error) => {
+      failure = error;
+    });
     socket.write(
       `GET /v1/widget/${own.publicKey}/stream HTTP/1.1\r\nHost: x\r\nOrigin: ${ORIGIN}\r\nAuthorization: Bearer ${token}\r\n\r\n`,
     );
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    const started = Date.now();
-    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
-    child.kill("SIGTERM");
-    expect(await exited).toBe(0);
-    expect(Date.now() - started).toBeLessThan(8000);
-    socket.destroy();
+    await expect.poll(() => subscribers(own.id), { timeout: 5000 }).toBe(1);
+    expect(failure).toBeUndefined();
+    await stop();
   }, 30_000);
 
   test("stopping an instance with a live stream finishes before Docker's kill timeout", async () => {
     const { app } = instance();
     const { token } = await newVisitor(app);
-    const child = spawn(
-      process.execPath,
-      [fileURLToPath(new URL("./main.ts", import.meta.url)), "web"],
-      {
-        env: {
-          ...process.env,
-          AUTH_SECRET,
-          PUBLIC_URL,
-          DATABASE_URL: database.url("app"),
-          VALKEY_URL,
-          PORT: "0",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    let output = "";
-    child.stdout.on("data", (chunk) => {
-      output += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      output += chunk;
-    });
-    await expect.poll(() => output.includes("listening"), { timeout: 10_000 }).toBe(true);
-    const port = JSON.parse(output.split("\n").find((l) => l.includes("listening")) ?? "{}").port;
-
+    const { port, stop } = await webServer();
     const response = await fetch(`http://127.0.0.1:${port}/v1/widget/${a.publicKey}/stream`, {
       headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
     });
     expect(response.status).toBe(200);
     const reader = response.body?.getReader();
+    onTestFinished(() => reader?.cancel());
     const decoder = new TextDecoder();
     let text = "";
     const readAll = (async () => {
@@ -1026,11 +990,7 @@ describe("the connection", () => {
     })();
     await expect.poll(() => text.includes("event: ready"), { timeout: 5000 }).toBe(true);
 
-    const started = Date.now();
-    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
-    child.kill("SIGTERM");
-    expect(await exited).toBe(0);
-    expect(Date.now() - started).toBeLessThan(8000);
+    await stop();
     await readAll;
     expect(text).toContain('"reason":"stopping"');
   }, 25_000);

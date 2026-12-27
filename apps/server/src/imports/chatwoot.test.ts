@@ -3,7 +3,8 @@ import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/
 import { chatwootSource } from "./chatwoot.ts";
 import { sourceHttp } from "./http.ts";
 import { RetryLater } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { ok } from "./test-answers.ts";
+import type { ImportKind } from "./types.ts";
 
 const BASE = "https://chat.acme.test/api/v1/accounts/7";
 const credential = chatwootSource.credential.parse({
@@ -129,7 +130,6 @@ const thread = [
   }),
 ];
 
-const ok = (json: unknown): ToolAnswer => ({ json });
 const list = (payload: unknown[]) =>
   ok({
     data: { meta: { mine_count: 0, unassigned_count: 0, all_count: payload.length }, payload },
@@ -262,21 +262,10 @@ describe("the Chatwoot source", () => {
         }),
       ]),
     );
-    const http = await sourceHttp(chatwootSource, credential, tool.transport);
-    let cursor: SourceCursor | null = null;
-    const positions: number[] = [];
-    do {
-      const page = await chatwootSource.page({
-        cursor,
-        credential,
-        bring: new Set(["conversations"]),
-        http,
-      });
-      const found = messagesOf(page.items);
-      expect(found.length).toBeLessThanOrEqual(100);
-      positions.push(...found.map((one) => one.position));
-      cursor = page.next;
-    } while (cursor !== null);
+    const { items, pages } = await readAll(["conversations"], tool);
+    for (const page of pages) expect(messagesOf(page).length).toBeLessThanOrEqual(100);
+    const positions = messagesOf(items).map((one) => one.position);
+    expect(positions).toHaveLength(150);
     expect(new Set(positions).size).toBe(150);
   });
 

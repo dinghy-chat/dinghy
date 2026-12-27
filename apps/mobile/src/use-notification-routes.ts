@@ -41,7 +41,7 @@ export function useNotificationRoutes({
   showWorkspace(next: Session): void;
   handleFailure(failure: unknown): Promise<void>;
 }) {
-  const pendingRoute = useRef<string | null>(null);
+  const pendingRoute = useRef<NotificationRoute | null>(null);
   const consumedColdStart = useRef(false);
   const routeRequest = useRef(0);
 
@@ -56,13 +56,13 @@ export function useNotificationRoutes({
             (item) => item.workspaceId === route.workspaceId,
           );
           if (!workspace || !route.conversationId) return;
-          pendingRoute.current = route.conversationId;
           const next = {
             ...session,
             workspace: { id: workspace.workspaceId, name: workspace.name },
           };
           await saveSession(next);
           if (routeRequest.current !== request || scopeRef.current !== scopeKey) return;
+          pendingRoute.current = route;
           showWorkspace(next);
         } catch (failure) {
           if (routeRequest.current === request && scopeRef.current === scopeKey) {
@@ -83,7 +83,7 @@ export function useNotificationRoutes({
     const target = pendingRoute.current;
     if (!target) return;
     pendingRoute.current = null;
-    void openRoute({ workspaceId: session.workspace.id, conversationId: target });
+    if (target.workspaceId === session.workspace.id) void openRoute(target);
   }, [openRoute, session.workspace.id]);
 
   useEffect(() => {

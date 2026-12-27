@@ -1,10 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import type { DinghyApi } from "../../packages/widget/src/shared.ts";
+import { SNIPPET } from "./chat.ts";
+import { input, launcher, sendInOpenChat, visitorId } from "./widget.ts";
 
-// The browser API on the host page: window.Dinghy.
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 // Callbacks registered before the loader runs, through the queue, record every event.
 const WATCHED = `<!doctype html><title>Watched</title><h1>Watched</h1>
 <script>
@@ -46,18 +45,9 @@ test.afterAll(async () => {
 
 type Win = Window & { Dinghy: DinghyApi; events: unknown[] };
 
-const launcher = (page: Page) => page.getByRole("button", { name: "Open chat" });
-const input = (page: Page) => page.getByRole("textbox", { name: "Your message" });
 const dinghy = <T>(page: Page, run: (api: DinghyApi) => T) =>
   page.evaluate(`(${run.toString()})(window.Dinghy)`) as Promise<T>;
 const events = (page: Page) => page.evaluate(() => (window as unknown as Win).events);
-
-async function sendMessage(page: Page, text: string) {
-  await input(page).fill(text);
-  await input(page).press("Enter");
-  await expect(page.locator(".msg.mine", { hasText: text })).toBeVisible();
-  await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
-}
 
 test("open({ message }) fills the composer without sending, and the events follow the chat", async ({
   page,
@@ -89,7 +79,7 @@ test("open({ message }) fills the composer without sending, and the events follo
     nudging: false,
   });
 
-  await sendMessage(page, "I need help with my order");
+  await sendInOpenChat(page, "I need help with my order");
   await server.reply("Which order?");
   await expect(page.locator(".msg:not(.mine)", { hasText: "Which order?" })).toBeVisible();
   await dinghy(page, (api) => api.close());
@@ -124,11 +114,9 @@ test("a queued open({ message }) fills the composer, keeps a typed draft, and re
   await page.goto(`${server.hostOrigin}/queued`);
   await expect(input(page)).toHaveValue("From the queue");
 
-  // The visitor's own words stay when the page asks again.
   await input(page).fill("My own words");
   await dinghy(page, (api) => api.open({ message: "Another question" }));
   await expect(input(page)).toHaveValue("My own words");
-  // An empty box takes the page's message.
   await input(page).fill("");
   await dinghy(page, (api) => api.open({ message: "Another question" }));
   await expect(input(page)).toHaveValue("Another question");
@@ -136,7 +124,6 @@ test("a queued open({ message }) fills the composer, keeps a typed draft, and re
   await dinghy(page, (api) => api.open({ message: "A third question" }));
   await expect(input(page)).toHaveValue("A third question");
 
-  // The visitor closes the chat from inside it, and the page hears it.
   await page.getByRole("button", { name: "Close chat" }).click();
   await expect(input(page)).toHaveCount(0);
   expect(await dinghy(page, (api) => api.state.open)).toBe(false);
@@ -144,10 +131,8 @@ test("a queued open({ message }) fills the composer, keeps a typed draft, and re
 });
 
 test('on("conversation") follows the open conversation, after a reload and a reset', async ({
-  browser,
+  page,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   const watch = () =>
     page.evaluate(() => {
       const win = window as unknown as Win & { heard: boolean[] };
@@ -160,7 +145,7 @@ test('on("conversation") follows the open conversation, after a reload and a res
   await watch();
   await expect.poll(heard).toEqual([false]);
   await launcher(page).click();
-  await sendMessage(page, "Show my button");
+  await sendInOpenChat(page, "Show my button");
   await expect.poll(heard).toEqual([false, true]);
   expect(await dinghy(page, (api) => api.state.conversation)).toBe(true);
 
@@ -172,7 +157,6 @@ test('on("conversation") follows the open conversation, after a reload and a res
 
   await dinghy(page, (api) => api.reset());
   await expect.poll(heard).toEqual([false, true, false]);
-  await context.close();
 });
 
 test("a callback that throws does not stop the others, and on() returns a way to stop", async ({
@@ -186,21 +170,21 @@ test("a callback that throws does not stop the others, and on() returns a way to
     win.Dinghy.on("open", () => {
       throw new Error("A broken callback");
     });
+    win.Dinghy.on("open", () => win.events.push("after throw"));
     const stop = win.Dinghy.on("open", () => win.events.push("stopped one"));
     stop();
   });
   await launcher(page).click();
   await expect(input(page)).toBeVisible();
-  await expect.poll(() => events(page)).toEqual(["ready", "open"]);
+  await expect.poll(() => events(page)).toEqual(["ready", "open", "after throw"]);
   // Firefox reports a page error to Playwright later than the events, so this waits for it too.
   await expect.poll(() => errors).toEqual(["A broken callback"]);
 });
 
 test("an open chat opens again after a reload in the same tab, once the visitor has a token", async ({
-  browser,
+  page,
+  context,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   await page.goto(`${server.hostOrigin}/watched`);
   await launcher(page).click();
   await expect(input(page)).toBeVisible();
@@ -211,7 +195,7 @@ test("an open chat opens again after a reload in the same tab, once the visitor 
   await expect(input(page)).toHaveCount(0);
 
   await launcher(page).click();
-  await sendMessage(page, "Remember me");
+  await sendInOpenChat(page, "Remember me");
   await page.reload();
   await expect(input(page)).toBeVisible();
   await expect(page.locator(".msg.mine", { hasText: "Remember me" })).toBeVisible();
@@ -219,20 +203,17 @@ test("an open chat opens again after a reload in the same tab, once the visitor 
   await expect(input(page)).not.toBeFocused();
   await expect.poll(() => events(page)).toEqual(["ready", "open"]);
 
-  // Closed, it stays closed after a reload.
   await dinghy(page, (api) => api.close());
   await page.reload();
   await expect(launcher(page)).toBeVisible();
-  await page.waitForTimeout(300);
+  await expect.poll(() => dinghy(page, (api) => api.state.conversation)).toBe(true);
   await expect(input(page)).toHaveCount(0);
 
-  // A new tab starts closed.
   const other = await context.newPage();
   await other.goto(`${server.hostOrigin}/watched`);
   await expect(launcher(other)).toBeVisible();
-  await other.waitForTimeout(300);
+  await expect.poll(() => dinghy(other, (api) => api.state.conversation)).toBe(true);
   await expect(input(other)).toHaveCount(0);
-  await context.close();
 });
 
 test("setContext reaches the server only after the first message, cleaned", async ({ page }) => {
@@ -253,7 +234,7 @@ test("setContext reaches the server only after the first message, cleaned", asyn
   await page.waitForTimeout(300);
   expect(reports).toEqual([]);
 
-  await sendMessage(page, "Context please");
+  await sendInOpenChat(page, "Context please");
   await expect.poll(() => reports).toEqual([{ locale: "en", context: { plan: "pro", seats: 3 } }]);
   await page.evaluate(() => (window as unknown as Win).Dinghy.setContext({ plan: "team" }));
   await expect.poll(() => reports.at(-1)).toEqual({ locale: "en", context: { plan: "team" } });
@@ -282,16 +263,17 @@ test("show, hide and configure move the launcher and the chat follows its side",
   await expect(launcher(page)).toBeHidden();
   await dinghy(page, (api) => api.close());
 
-  // Invalid values change nothing, and valid ones apply at once.
+  const accent = () =>
+    page.locator("dinghy-chat").evaluate((host) => host.style.getPropertyValue("--d-accent"));
+  const original = await accent();
   await dinghy(page, (api) =>
     api.configure({ position: "middle" as "left", offsetX: -5, accent: "red" }),
   );
   expect((await box()).x).toBe(40);
+  expect(await accent()).toBe(original);
   await dinghy(page, (api) => api.configure({ position: "right", offsetX: 24, accent: "#112233" }));
   expect(viewport.width - ((await box()).x + 60)).toBe(24);
-  expect(
-    await page.locator("dinghy-chat").evaluate((host) => host.style.getPropertyValue("--d-accent")),
-  ).toBe("#112233");
+  expect(await accent()).toBe("#112233");
 });
 
 test("drafts survive navigation and same-visitor identification, and clear on reset", async ({
@@ -304,29 +286,25 @@ test("drafts survive navigation and same-visitor identification, and clear on re
   await expect(input(page)).toHaveValue("An unfinished first message");
   await dinghy(page, (api) => api.reset());
   await expect(input(page)).toHaveValue("");
-  const first = await server.hostToken("draft-owner");
-  await page.evaluate((token) => (window as unknown as Win).Dinghy.identify(token), first);
-  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  const identify = async (token: string) => {
+    await page.evaluate((value) => (window as unknown as Win).Dinghy.identify(value), token);
+    await expect.poll(() => visitorId(page)).toBeTruthy();
+    return visitorId(page);
+  };
+  const owner = await identify(await server.hostToken("draft-owner"));
   await input(page).fill("My private draft");
-  await page.evaluate(
-    (token) => (window as unknown as Win).Dinghy.identify(token),
-    await server.hostToken("draft-owner", 7200),
-  );
+  expect(await identify(await server.hostToken("draft-owner", 7200))).toBe(owner);
   await expect(input(page)).toHaveValue("My private draft");
   await dinghy(page, (api) => api.open({ message: "A page suggestion" }));
   await expect(input(page)).toHaveValue("My private draft");
-  await page.evaluate(
-    (token) => (window as unknown as Win).Dinghy.identify(token),
-    await server.hostToken("another-visitor"),
-  );
-  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  expect(await identify(await server.hostToken("another-visitor"))).not.toBe(owner);
   await expect(input(page)).not.toHaveValue("My private draft");
 });
 
 test("restoring a draft waits for fresh typing before sending a preview", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/watched`);
   await launcher(page).click();
-  await sendMessage(page, "Start typing previews");
+  await sendInOpenChat(page, "Start typing previews");
   const previews: string[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/typing")) previews.push(request.postDataJSON().draft);
@@ -346,7 +324,7 @@ test("replay during an upload resend cannot duplicate text", async ({ page }) =>
   await page.route("**/stream*", (route) => route.abort());
   await page.goto(`${server.hostOrigin}/watched`);
   await launcher(page).click();
-  await sendMessage(page, "Establish a conversation");
+  await sendInOpenChat(page, "Establish a conversation");
   let posts = 0;
   await page.route("**/messages", async (route) => {
     if (++posts > 1) return route.continue();
@@ -393,7 +371,7 @@ test("replay during an upload resend cannot duplicate text", async ({ page }) =>
 test("resending an unchanged draft after a reload reuses its client ID", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/watched`);
   await launcher(page).click();
-  await sendMessage(page, "Establish a conversation");
+  await sendInOpenChat(page, "Establish a conversation");
   const ids: string[] = [];
   await page.route("**/messages", (route) => {
     ids.push(route.request().postDataJSON().clientId);

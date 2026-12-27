@@ -6,9 +6,11 @@ import type { App } from "../app.ts";
 import { IMPORT_STATUSES, importJob, operator, workspaceMember } from "../db/schema.ts";
 import { type Database, withWorkspace } from "../db/tenant.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   FORBIDDEN,
   failure,
+  INVALID,
   jsonAnswer,
   jsonBody,
   MEMBER_ERRORS,
@@ -30,13 +32,12 @@ import {
   SourceError,
   type Teammate,
 } from "./source.ts";
-import { SOURCE_IDS, sourceOf } from "./sources.ts";
+import { SOURCE_IDS, sourceFor } from "./sources.ts";
 import { COUNT_KINDS, IMPORT_ERRORS, IMPORT_KINDS, SKIP_REASONS } from "./types.ts";
 
 const PREFIX = `${WORKSPACE_PREFIX}/{workspaceId}/imports`;
 const JOBS_SHOWN = 20;
 /** Two files of CSV_MAX_CHARS, with room for JSON's escapes. */
-/** A start or a check carries the CSV files, which JSON may escape to several bytes a character. */
 export const IMPORT_BODY_MAX_BYTES = 4 * CSV_MAX_CHARS;
 const CHECKS_PER_HOUR = 60;
 const IMPORT_RUNNING = failure("import_running", "An import is running. Cancel it or wait for it.");
@@ -125,6 +126,7 @@ const checkRoute = createRoute({
   responses: {
     200: jsonAnswer("What the key can read", PreviewSchema),
     ...ROLE_WRITE_ERRORS,
+    413: errorAnswer(`too_large: the body exceeds ${IMPORT_BODY_MAX_BYTES} bytes`),
     422: SOURCE_REFUSED,
     429: errorAnswer("too_many_requests: over 60 checks an hour. Retry after `retry-after`"),
   },
@@ -141,6 +143,7 @@ const startRoute = createRoute({
   responses: {
     201: jsonAnswer("The import", ImportJobSchema),
     ...ROLE_WRITE_ERRORS,
+    413: errorAnswer(`too_large: the body exceeds ${IMPORT_BODY_MAX_BYTES} bytes`),
     409: errorAnswer("import_running: one import runs at a time"),
     422: SOURCE_REFUSED,
     429: errorAnswer("too_many_requests: over 60 checks an hour. Retry after `retry-after`"),
@@ -154,6 +157,7 @@ const getRoute = createRoute({
   summary: "Get an import's progress or summary. Owners and admins only",
   request: { params: importParams },
   responses: {
+    ...INVALID,
     200: jsonAnswer("The import", ImportJobSchema),
     ...MEMBER_ERRORS,
     403: errorAnswer("forbidden: only owners and admins import"),
@@ -167,7 +171,7 @@ const cancelRoute = createRoute({
   security: SESSION,
   summary: "Cancel a running import. What came in stays. Owners and admins only",
   request: { params: importParams },
-  responses: { 200: jsonAnswer("The import", ImportJobSchema), ...ROLE_WRITE_ERRORS },
+  responses: { 200: jsonAnswer("The import", ImportJobSchema), ...CLOSED_ROLE_ERRORS },
 });
 
 type JobRow = typeof importJob.$inferSelect;
@@ -220,17 +224,9 @@ async function checkSource(
   input: z.infer<typeof CheckBody>,
   transport: Transport | undefined,
 ): Promise<Checked> {
-  const source = sourceOf(input.source);
-  const parsed = source?.credential.safeParse(input.credential);
-  if (source === undefined || parsed === undefined || !parsed.success) {
-    return {
-      refused:
-        parsed?.success === false
-          ? zodFailure(parsed.error)
-          : failure("invalid_request", "Unknown tool."),
-      status: 400,
-    };
-  }
+  const source = sourceFor(input.source);
+  const parsed = source.credential.safeParse(input.credential);
+  if (!parsed.success) return { refused: zodFailure(parsed.error), status: 400 };
   try {
     const http = await sourceHttp(source, parsed.data, transport);
     const preview = await source.check(parsed.data, http);
@@ -246,7 +242,10 @@ async function checkSource(
       return { refused: failure("source_refused", error.message), status: 422 };
     if (error instanceof RetryLater) {
       return {
-        refused: failure("source_refused", "The tool asked to wait. Try again in a minute."),
+        refused: failure(
+          "source_refused",
+          `The tool asked to wait. Try again after ${error.at.toISOString()}.`,
+        ),
         status: 422,
       };
     }

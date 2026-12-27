@@ -107,7 +107,6 @@ const FLAGS = {
   push: ["--screenshots", "--dry-run"],
   upload: ["--aab", "--track", "--notes", "--status"],
 };
-const VALUE_FLAGS = new Set(["--screenshots", "--aab", "--track", "--notes", "--status"]);
 
 function isReleaseStatus(value: string): value is ReleaseStatus {
   return (RELEASE_STATUSES as readonly string[]).includes(value);
@@ -134,7 +133,7 @@ export function parseArgs(args: string[]): Options {
       throw new Error(`${options.command} does not take ${flag}. Run help for the options.`);
     }
     if (flag === "--dry-run") options.isDryRun = true;
-    else if (VALUE_FLAGS.has(flag)) {
+    else {
       const value = rest[++index];
       if (!value || value.startsWith("--")) throw new Error(`${flag} needs a value.`);
       if (flag === "--screenshots") options.screenshots = value;

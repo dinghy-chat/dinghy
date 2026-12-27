@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { sourceHttp } from "./http.ts";
 import { livechatSource } from "./livechat.ts";
-import { type Imported, RetryLater } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { RetryLater } from "./source.ts";
+import { ok } from "./test-answers.ts";
+import type { ImportKind } from "./types.ts";
 
 const ACCOUNT = "bb9e5b2f-1ab9-4b9a-a5b4-7cf44c09b3c1";
 const credential = { accountId: ACCOUNT, token: "dal:test-token" };
@@ -13,7 +14,6 @@ const BOT = "2c1b8da1f2f4e6d8a0b1c2d3e4f5a6b7";
 const NEXT_PAGE = "MTUxNzM5ODEzMTQ5Ng==";
 
 const post = (url: string, body: unknown) => `${url} ${JSON.stringify(body)}`;
-const ok = (json: unknown): ToolAnswer => ({ json });
 
 const customer = {
   id: "b7eff798-f8df-4364-8059-649c35c9ed0c",
@@ -173,22 +173,9 @@ const routes = () =>
   ]);
 
 async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = await sourceHttp(livechatSource, credential, tool.transport);
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 50; pages += 1) {
-    const page = await livechatSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) {
-      return { items, seen: tool.seen.map((one) => `${one.url} ${one.body ?? ""}`) };
-    }
-    cursor = page.next;
-  }
-  throw new Error("The import did not end");
+  const { items, pages } = await readAllPages(livechatSource, credential, bring, tool);
+  return { items, pages, seen: tool.seen.map((one) => `${one.url} ${one.body ?? ""}`) };
 }
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
 
 describe("the LiveChat source", () => {
   test("Check reads agents and the archive count, with Basic auth and the token's region", async () => {
@@ -276,7 +263,7 @@ describe("the LiveChat source", () => {
 
   test("contacts alone come from the archive list, with no get_chat", async () => {
     const { items, seen } = await readAll(["contacts"]);
-    expect(seen.some((one) => one.includes("get_chat"))).toBe(false);
+    expect(seen.some((one) => one.includes("get_chat") || one.includes("list_bots"))).toBe(false);
     expect(items.map((item) => item.kind)).toEqual(["contact", "contact"]);
   });
 
@@ -300,21 +287,10 @@ describe("the LiveChat source", () => {
         ],
       ]),
     );
-    const http = await sourceHttp(livechatSource, credential, tool.transport);
-    let cursor: SourceCursor | null = null;
-    const ids: string[] = [];
-    do {
-      const page = await livechatSource.page({
-        cursor,
-        credential,
-        bring: new Set(["conversations"]),
-        http,
-      });
-      const found = messagesOf(page.items);
-      expect(found.length).toBeLessThanOrEqual(100);
-      ids.push(...found.map((one) => one.sourceId));
-      cursor = page.next;
-    } while (cursor !== null);
+    const { items, pages } = await readAll(["conversations"], tool);
+    for (const page of pages) expect(messagesOf(page).length).toBeLessThanOrEqual(100);
+    const ids = messagesOf(items).map((one) => one.sourceId);
+    expect(ids).toHaveLength(205);
     expect(new Set(ids).size).toBe(205);
   });
 

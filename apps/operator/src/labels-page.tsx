@@ -117,6 +117,7 @@ export function LabelsPage({ api }: { api: WorkspaceApi }) {
         ) : undefined
       }
     >
+      {list !== undefined && <ErrorNote text={labels.failure} />}
       {list === undefined ? (
         <Loading failure={labels.failure} />
       ) : list.length === 0 ? (

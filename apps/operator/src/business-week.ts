@@ -15,7 +15,9 @@ const timeOf = (minutes: number) =>
  * when no range has the room.
  */
 export function withBreak(ranges: Range[]): Range[] | null {
-  const lengths = ranges.map(([start, end]) => minutesOf(end) - minutesOf(start));
+  const lengths = ranges.map(([start, end]) =>
+    start && end ? minutesOf(end) - minutesOf(start) : 0,
+  );
   const longest = lengths.indexOf(Math.max(...lengths));
   const range = ranges[longest];
   if (range === undefined || (lengths[longest] ?? 0) < BREAK_ROOM_MINUTES) return null;

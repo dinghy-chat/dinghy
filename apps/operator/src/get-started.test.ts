@@ -14,7 +14,7 @@ const ALL_DONE: GetStarted = {
 
 test("done or hidden steps settle, so a chat message no longer reads them", () => {
   expect(isStepsSettled(ALL_DONE)).toBe(true);
-  expect(isStepsSettled({ ...ALL_DONE, logo: false, dismissed: true })).toBe(true);
+  expect(isStepsSettled({ ...ALL_DONE, notifications: false, dismissed: true })).toBe(true);
 });
 
 test("steps still to show keep loading, and so do the empty Inbox's chat and install", () => {

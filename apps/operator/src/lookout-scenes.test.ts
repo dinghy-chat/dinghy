@@ -2,10 +2,9 @@ import { expect, test, vi } from "vitest";
 
 vi.stubGlobal("matchMedia", () => ({
   matches: false,
-  addEventListener() {},
-  removeEventListener() {},
 }));
 const { PALETTE: P } = await import("./pixel.ts");
+const { drawLapping } = await import("./pond.ts");
 const { drawScope, drawSweep } = await import("./lookout-scenes.ts");
 
 /** A canvas that keeps the color of each pixel drawn, and counts the pixels. */
@@ -64,6 +63,12 @@ function drawWhole(ctx: CanvasRenderingContext2D, time: number) {
   fill(P.t, CX - 16, cy + r + 4, 32, 3);
   fill(P.T, CX - 16, cy + r + 6, 32, 1);
 }
+
+test("the water keeps its two-pixel dashes on both sides of the post", () => {
+  const { ctx, pixels } = fakeCanvas();
+  drawLapping(ctx, 10, -8, 7, 0, 4, 0);
+  expect([...pixels.keys()]).toEqual(["2,0", "3,0", "6,0", "7,0", "10,0", "11,0", "14,0", "15,0"]);
+});
 
 test("the still scope and the sweep over it draw the same sonar as before", () => {
   for (const time of [0, 0.4, 1.3, 2.2, 3.9, 7.1]) {

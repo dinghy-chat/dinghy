@@ -12,6 +12,8 @@ export const DAY_MS = 24 * HOUR_MS;
 // How long a finished alert delivery, and so the record of what an email carried, is kept.
 export const RETENTION_MS = 30 * DAY_MS;
 
+export const iso = (value: Date | null) => value?.toISOString() ?? null;
+
 /**
  * An IANA zone name that this Node knows. An offset such as "+01:00" is refused, because Postgres
  * reads its sign the other way round.

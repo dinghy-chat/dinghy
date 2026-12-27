@@ -21,7 +21,7 @@ Enter the numbers for your busiest hour. Adjust the pickup target and time off t
 <p class="tool-kicker">Your busiest hour</p>
 <div class="tool-field"><label class="tool-label" for="staff-per-hour"><b>Chats per hour</b><span>New chats in that hour</span></label><div class="tool-input"><input id="staff-per-hour" type="number" name="perHour" value="20" min="0" step="any" inputmode="decimal"><span class="tool-unit">chats/h</span></div><input class="tool-range" type="range" min="1" max="120" step="1" data-for="perHour" tabindex="-1" aria-hidden="true"></div>
 <div class="tool-field"><label class="tool-label" for="staff-handle"><b>Average handle time</b><span>Per chat, with wrap-up</span></label><div class="tool-input"><input id="staff-handle" type="number" name="handleMinutes" value="10" min="0" step="any" inputmode="decimal"><span class="tool-unit">min</span></div><input class="tool-range" type="range" min="1" max="45" step="1" data-for="handleMinutes" tabindex="-1" aria-hidden="true"></div>
-<div class="tool-field"><label class="tool-label" for="staff-concurrency"><b>Chats at once</b><span>Per person. Use 1 for phone calls</span></label><div class="tool-input" data-stepper><input id="staff-concurrency" type="number" name="concurrency" value="2" min="1" step="1" inputmode="numeric"></div></div>
+<div class="tool-field"><label class="tool-label" for="staff-concurrency"><b>Chats at once</b><span>Per person. Use 1 for phone calls</span></label><div class="tool-input" data-stepper><input id="staff-concurrency" type="number" name="concurrency" value="2" min="1" max="20" step="1" inputmode="numeric"></div></div>
 <p class="tool-kicker">Pickup target and time off</p>
 <div class="tool-field is-row"><label class="tool-label" for="staff-seconds"><b>Pick up within</b><span>Until an agent is free</span></label><div class="tool-input"><input id="staff-seconds" type="number" name="targetSeconds" value="60" min="0" step="any" inputmode="decimal"><span class="tool-unit">s</span></div></div>
 <div class="tool-field is-row"><label class="tool-label" for="staff-percent"><b>Service level</b><span>Chats picked up in time</span></label><div class="tool-input"><input id="staff-percent" type="number" name="targetPercent" value="80" min="0" max="100" step="any" inputmode="decimal"><span class="tool-unit">%</span></div></div>
@@ -34,7 +34,7 @@ Enter the numbers for your busiest hour. Adjust the pickup target and time off t
 <div><p class="tool-kicker">On the schedule</p><p class="tool-big" data-out="scheduled">5</p></div>
 </div>
 <p class="tool-verdict" data-verdict data-tone="info">Schedule 5 people so 3 are on chat after breaks and time off.</p>
-<p class="tool-error" data-error hidden>Enter chats and a handle time above zero, at least 1 chat at once, a target between 0% and 100%, and shrinkage under 100%.</p>
+<p class="tool-error" data-error hidden>Enter chats and a handle time above zero, 1 to 20 chats at once, a target between 0% and 100%, and shrinkage under 100%.</p>
 </div>
 <div class="tool-visual" data-visual></div>
 <dl class="tool-stats is-three">

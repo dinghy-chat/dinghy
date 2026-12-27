@@ -162,7 +162,7 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       # Optional. A separate origin for uploads, such as https://files.example.com.
       UPLOADS_ORIGIN: ${UPLOADS_ORIGIN:-}
-      # Its old name, read until the next release.
+      # Its old name, for existing installs.
       IMAGES_ORIGIN: ${IMAGES_ORIGIN:-}
       LOG_LEVEL: ${LOG_LEVEL:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}

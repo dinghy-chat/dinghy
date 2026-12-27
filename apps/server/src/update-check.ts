@@ -4,12 +4,12 @@ import type { App } from "./app.ts";
 import { createCache } from "./cache.ts";
 import { errorAnswer, FORBIDDEN, failure, jsonAnswer, MEMBER_ERRORS } from "./errors.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
-import { MINUTE_MS } from "./time.ts";
+import { HOUR_MS } from "./time.ts";
 
 const LATEST_RELEASE = "https://api.github.com/repos/dinghy-chat/dinghy/releases/latest";
 const REQUEST_TIMEOUT_MS = 10_000;
 /** GitHub answers 60 requests an hour from one address, so an answer is kept for an hour. */
-const ANSWER_CACHE_MS = 60 * MINUTE_MS;
+const ANSWER_CACHE_MS = HOUR_MS;
 
 const UNAVAILABLE = failure("update_check_failed", "Couldn't check for updates. Try again later.");
 
@@ -29,9 +29,10 @@ async function latestRelease(): Promise<Release> {
 
 /** Whether version `a`, such as 1.10.0, comes after version `b`. */
 export function isNewer(a: string, b: string): boolean {
-  const [left, right] = [a, b].map((version) => version.split(".").map(Number));
-  for (const [index, part] of (left ?? []).entries()) {
-    const other = right?.[index] ?? 0;
+  const left = a.split(".").map(Number);
+  const right = b.split(".").map(Number);
+  for (const [index, part] of left.entries()) {
+    const other = right[index] ?? 0;
     if (part !== other) return part > other;
   }
   return false;

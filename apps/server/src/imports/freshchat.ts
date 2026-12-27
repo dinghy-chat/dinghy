@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { readAs } from "./read.ts";
+import { readAs, roster } from "./read.ts";
 import type { Imported, ImportHttp, ImportSource } from "./source.ts";
 
 const PER_PAGE = 100;
@@ -29,8 +29,6 @@ const FreshchatCredential = z.object({
 });
 type FreshchatCredential = z.infer<typeof FreshchatCredential>;
 
-const origin = (credential: FreshchatCredential) => credential.apiUrl;
-
 const User = z.object({
   id: z.string(),
   email: z.string().nullish(),
@@ -54,7 +52,7 @@ const read = <T extends z.ZodType>(http: ImportHttp, url: string, schema: T) =>
   readAs(http, url, schema, "Freshchat");
 
 const usersUrl = (credential: FreshchatCredential, until: string, page: number) =>
-  `${origin(credential)}/v2/users?created_from=${FIRST_CREATED}&created_to=${until}&items_per_page=${PER_PAGE}&page=${page}`;
+  `${credential.apiUrl}/v2/users?created_from=${FIRST_CREATED}&created_to=${until}&items_per_page=${PER_PAGE}&page=${page}`;
 
 function contactItem(user: User): Imported {
   const attributes = Object.fromEntries(
@@ -81,29 +79,37 @@ export const freshchatSource: ImportSource<FreshchatCredential> = {
   credential: FreshchatCredential,
   account: (credential) => new URL(credential.apiUrl).hostname,
   api: (credential) => ({
-    origin: origin(credential),
+    origin: credential.apiUrl,
     headers: { authorization: `Bearer ${credential.token}` },
   }),
   async check(credential, http) {
-    const agents = await read(
-      http,
-      `${origin(credential)}/v2/agents?items_per_page=${PER_PAGE}`,
-      z.object({
-        agents: z.array(
-          z.object({
-            id: z.string(),
-            email: z.string().nullish(),
-            first_name: z.string().nullish(),
-            last_name: z.string().nullish(),
-          }),
-        ),
-      }),
-    );
+    const agents = await roster(async (at: number | null) => {
+      const page = at ?? 1;
+      const result = await read(
+        http,
+        `${credential.apiUrl}/v2/agents?items_per_page=${PER_PAGE}${page === 1 ? "" : `&page=${page}`}`,
+        z.object({
+          pagination: Pagination.pick({ total_pages: true }).nullish(),
+          agents: z.array(
+            z.object({
+              id: z.string(),
+              email: z.string().nullish(),
+              first_name: z.string().nullish(),
+              last_name: z.string().nullish(),
+            }),
+          ),
+        }),
+      );
+      const more = result.pagination
+        ? page < result.pagination.total_pages
+        : result.agents.length === PER_PAGE;
+      return { items: result.agents, next: more ? page + 1 : null };
+    });
     const users = await read(http, usersUrl(credential, new Date().toISOString(), 1), Users);
     return {
       counts: { contacts: users.pagination.total_items },
       sampleAppUserIds: users.users.flatMap((user) => user.reference_id || []).slice(0, SAMPLE_IDS),
-      teammates: agents.agents.map((agent) => ({
+      teammates: agents.map((agent) => ({
         sourceId: agent.id,
         name: fullName(agent) || (agent.email ?? ""),
         email: agent.email ?? null,

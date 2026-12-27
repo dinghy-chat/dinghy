@@ -53,13 +53,11 @@ function centerOn(point: [number, number]): View {
   return clampView({ scale: COUNTRY_ZOOM, x: 0.5 - x * COUNTRY_ZOOM, y: 0.5 - y * COUNTRY_ZOOM });
 }
 
-/** "France: 2 people", for a dot and its card. */
 function countryLine(country: string, count: number): string {
   const name = countryName(country);
   return plural(count, "visitorsInCountryOne", "visitorsInCountry", { country: name });
 }
 
-/** People by country, for the map's dots. */
 function byCountry(visitors: LiveVisitor[]): Map<string, LiveVisitor[]> {
   const groups = new Map<string, LiveVisitor[]>();
   for (const one of visitors) {
@@ -71,11 +69,10 @@ function byCountry(visitors: LiveVisitor[]): Map<string, LiveVisitor[]> {
   return groups;
 }
 
-/** Drag to pan, and wheel to zoom around the pointer. */
 function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
   const [view, setView] = useState(WHOLE_WORLD);
   const [isDragging, setDragging] = useState(false);
-  const drag = useRef<{ pointerX: number; pointerY: number; start: View } | null>(null);
+  const drag = useRef<{ id: number; pointerX: number; pointerY: number; start: View } | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -83,6 +80,7 @@ function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
     const map = mapRef.current;
     if (map === null) return;
     const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
       const zoomIn = event.deltaY < 0;
       // At the whole world, scrolling down moves the page instead of trapping it.
       if (!zoomIn && viewRef.current.scale === ZOOM_MIN) return;
@@ -98,13 +96,19 @@ function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
 
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.target instanceof Element && event.target.closest("button") !== null) return;
-    drag.current = { pointerX: event.clientX, pointerY: event.clientY, start: view };
+    if (drag.current !== null) return;
+    drag.current = {
+      id: event.pointerId,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      start: view,
+    };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const from = drag.current;
-    if (from === null) return;
+    if (from?.id !== event.pointerId) return;
     const box = event.currentTarget.getBoundingClientRect();
     setView(
       clampView({
@@ -114,7 +118,8 @@ function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
       }),
     );
   };
-  const onPointerUp = () => {
+  const onPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
+    if (drag.current?.id !== event.pointerId) return;
     drag.current = null;
     setDragging(false);
   };
@@ -126,7 +131,6 @@ function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
   };
 }
 
-/** The card over a dot: who is in that country, and on which page. */
 function MapCard({
   country,
   people,
@@ -165,7 +169,6 @@ function MapCard({
   );
 }
 
-/** The world in dots: one per country, with its count when more than one person is there. */
 export function WorldMap({
   visitors,
   country,

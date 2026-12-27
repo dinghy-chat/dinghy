@@ -1,5 +1,16 @@
 import { type Browser, expect, type Page } from "@playwright/test";
+import { plainText } from "../../packages/widget/src/markdown.ts";
 import { openLink } from "./links.ts";
+
+export const SNIPPET =
+  '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
+
+export function setVisibility(page: Page, state: "hidden" | "visible") {
+  return page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { get: () => value, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
 
 /** The test server's host site, where the widget runs. */
 interface HostSite {
@@ -18,6 +29,18 @@ export async function say(page: Page, text: string) {
   await page.getByRole("textbox", { name: "Your message" }).fill(text);
   await page.getByRole("textbox", { name: "Your message" }).press("Enter");
   await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  // A blocked send can leave an older retry in the chat. Only stored lines have a sequence.
+  const message = page.locator(".msg.mine", { hasText: plainText(text) });
+  await expect(page.locator(".entry", { has: message }).last()).toHaveAttribute(
+    "data-seq",
+    /^\d+$/,
+  );
+}
+
+export async function widgetPage(browser: Browser, site: HostSite, path = "/plain") {
+  const page = await (await browser.newContext()).newPage();
+  await openWidget(page, site, path);
+  return page;
 }
 
 /** A new visitor, in a browser context of their own, who opens the chat on `path` and writes. */
@@ -27,8 +50,7 @@ export async function visitor(
   path: string,
   text: string,
 ): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await openWidget(page, site, path);
+  const page = await widgetPage(browser, site, path);
   await say(page, text);
   return page;
 }
@@ -39,6 +61,7 @@ export async function answer(page: Page, text: string) {
   await reply.fill(text);
   await reply.press("Enter");
   await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  await expect(page.locator(".log .retry")).toHaveCount(0);
 }
 
 /** Signs in from an emailed link and waits for the inbox of the test workspace. */

@@ -3,7 +3,16 @@ import { createServer } from "node:http";
 import { asc, eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { type App, createApp } from "./app.ts";
@@ -21,7 +30,7 @@ import { NO_LIMITS } from "./limits.ts";
 import { noLive } from "./live.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { mailboxSweep, type ShipmailInbound } from "./shipmail-inbound.ts";
-import { DAY_MS, MINUTE_MS } from "./time.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const DOMAIN = "reply.example.com";
@@ -128,6 +137,7 @@ async function fakeShipmail() {
     apiBase: `http://127.0.0.1:${port}/api/v1`,
     messages,
     receivedAt,
+    trashed,
     calls,
     failing,
     rawStatus,
@@ -149,7 +159,6 @@ let hourlySweep: () => (stopping: AbortSignal) => Promise<void>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   workerDb = database.connect("worker").db;
   owner = database.connect("migrator").db;
@@ -187,6 +196,9 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  shipmail.messages.clear();
+  shipmail.receivedAt.clear();
+  shipmail.trashed.clear();
   shipmail.calls.length = 0;
   shipmail.failing.clear();
   shipmail.rawStatus.clear();
@@ -225,7 +237,6 @@ async function chatInNewWorkspace() {
   return { workspaceId: own.id, ...(await newChat(own)) };
 }
 
-/** An email in the Shipmail mailbox, as it arrived. Returns its ID there. */
 /** A header of a stored message as the list endpoint gives it: one recipient, or none. */
 const header = (emailId: string, name: string) => {
   const email = new RegExp(`^${name}: (.*)$`, "m").exec(shipmail.messages.get(emailId) ?? "")?.[1];
@@ -271,8 +282,8 @@ const receivedEvent = (emailId: string, mailboxId = MAILBOX, eventType = "messag
 const now = () => Math.floor(Date.now() / 1000);
 
 /** Posts the event as Shipmail delivers it, signed with the webhook's secret. */
-function deliver(event: object, { time = now(), secret = WEBHOOK_SECRET } = {}) {
-  const body = JSON.stringify(event);
+function deliver(event: object | string, { time = now(), secret = WEBHOOK_SECRET } = {}) {
+  const body = typeof event === "string" ? event : JSON.stringify(event);
   const signature = createHmac("sha256", secret).update(`v1=${time}\n${body}`).digest("hex");
   return app.request(PATH, {
     method: "POST",
@@ -285,6 +296,13 @@ function deliver(event: object, { time = now(), secret = WEBHOOK_SECRET } = {}) 
   });
 }
 
+function holdDownloads() {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  shipmail.downloads = promise;
+  onTestFinished(() => resolve());
+  return resolve;
+}
+
 const bodiesOf = async (conversationId: string) =>
   (
     await owner
@@ -293,6 +311,27 @@ const bodiesOf = async (conversationId: string) =>
       .where(eq(message.conversationId, conversationId))
       .orderBy(asc(message.seq))
   ).map((row) => row.body);
+
+const setSuspended = (workspaceId: string, at: Date | null) =>
+  owner.update(workspace).set({ suspendedAt: at }).where(eq(workspace.id, workspaceId));
+
+/** Makes a message older, as the sweep sees it. */
+const arrivedAgo = (emailId: string, ms: number) =>
+  shipmail.receivedAt.set(emailId, new Date(Date.now() - ms));
+
+/** Past the sweep's 10 minutes, so a message is no longer in its webhook delivery. */
+const SWEPT_AFTER_MS = 11 * MINUTE_MS;
+
+/** A reply that arrived while its workspace was suspended, which the webhook kept. */
+async function keptEmail(text: string) {
+  const chat = await chatInNewWorkspace();
+  await setSuspended(chat.workspaceId, new Date());
+  const emailId = arrives(chat.address, text);
+  expect((await deliver(receivedEvent(emailId))).status).toBe(200);
+  expect(shipmail.messages.has(emailId)).toBe(true);
+  arrivedAgo(emailId, SWEPT_AFTER_MS);
+  return { ...chat, emailId };
+}
 
 describe("Shipmail's webhook", () => {
   test("stores the reply in its conversation, then deletes the message", async () => {
@@ -326,6 +365,7 @@ describe("Shipmail's webhook", () => {
       receivedEvent(emailId, "mbx_other"),
       receivedEvent(emailId, MAILBOX, "message.sent"),
       { event_type: "message.received", data: { mailbox_id: MAILBOX } },
+      "{",
     ]) {
       expect((await deliver(event)).status).toBe(200);
     }
@@ -338,7 +378,9 @@ describe("Shipmail's webhook", () => {
     const emailId = arrives(chat.address, "Still there?");
     shipmail.failing.add("GET");
     expect((await deliver(receivedEvent(emailId))).status).toBe(500);
-    expect(shipmail.calls.some((call) => !call.startsWith("GET"))).toBe(false);
+    expect(shipmail.calls).toEqual([
+      `GET /api/v1/mailboxes/${MAILBOX}/inbox/messages/${emailId}/raw`,
+    ]);
     expect(shipmail.messages.has(emailId)).toBe(true);
     expect(await bodiesOf(chat.conversationId)).toEqual([]);
   });
@@ -360,17 +402,7 @@ describe("Shipmail's webhook", () => {
   });
 
   test("a suspended workspace's email stays in the mailbox, answered 200 so Shipmail stops", async () => {
-    const chat = await newChat();
-    const emailId = arrives(chat.address, "Anyone there?");
-    const suspend = (at: Date | null) =>
-      owner.update(workspace).set({ suspendedAt: at }).where(eq(workspace.id, space.id));
-    await suspend(new Date());
-    try {
-      expect((await deliver(receivedEvent(emailId))).status).toBe(200);
-    } finally {
-      await suspend(null);
-    }
-    expect(shipmail.messages.has(emailId)).toBe(true);
+    const chat = await keptEmail("Anyone there?");
     expect(await bodiesOf(chat.conversationId)).toEqual([]);
   });
 
@@ -452,10 +484,7 @@ describe("Shipmail's webhook", () => {
 
   test("while 4 emails are held, the answer is 503 with Retry-After, and the email stays", async () => {
     const chat = await newChat();
-    let release = () => {};
-    shipmail.downloads = new Promise((resolve) => {
-      release = resolve;
-    });
+    const release = holdDownloads();
     const held = Array.from({ length: 4 }, (_, index) =>
       deliver(receivedEvent(arrives(chat.address, `Held ${index + 1}`))),
     );
@@ -517,27 +546,6 @@ describe("the settings", () => {
   });
 });
 
-const setSuspended = (workspaceId: string, at: Date | null) =>
-  owner.update(workspace).set({ suspendedAt: at }).where(eq(workspace.id, workspaceId));
-
-/** Makes a message older, as the sweep sees it. */
-const arrivedAgo = (emailId: string, ms: number) =>
-  shipmail.receivedAt.set(emailId, new Date(Date.now() - ms));
-
-/** Past the sweep's 10 minutes, so a message is no longer in its webhook delivery. */
-const SWEPT_AFTER_MS = 11 * MINUTE_MS;
-
-/** A reply that arrived while its workspace was suspended, which the webhook kept. */
-async function keptEmail(text: string) {
-  const chat = await chatInNewWorkspace();
-  await setSuspended(chat.workspaceId, new Date());
-  const emailId = arrives(chat.address, text);
-  expect((await deliver(receivedEvent(emailId))).status).toBe(200);
-  expect(shipmail.messages.has(emailId)).toBe(true);
-  arrivedAgo(emailId, SWEPT_AFTER_MS);
-  return { ...chat, emailId };
-}
-
 const downloadsOf = (emailId: string) =>
   shipmail.calls.filter((call) => call.endsWith(`/${emailId}/raw`)).length;
 
@@ -577,6 +585,17 @@ describe("the mailbox sweep", () => {
     expect(await bodiesOf(kept.conversationId)).toEqual(["Paid now"]);
     await tick(running);
     expect(listCalls()).toBe(afterOpen);
+    const later = Date.now() + HOUR_MS;
+    try {
+      vi.setSystemTime(later - MINUTE_MS);
+      await tick(running);
+      expect(listCalls()).toBe(afterOpen);
+      vi.setSystemTime(later);
+      await tick(running);
+      expect(listCalls()).toBe(afterOpen + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("sweeps again at the next call when a webhook's delete loses the listing's cursor", async () => {
@@ -587,10 +606,7 @@ describe("the mailbox sweep", () => {
       arrivedAgo(emailId, 80 * DAY_MS - index * MINUTE_MS);
       return emailId;
     });
-    let release = () => {};
-    shipmail.downloads = new Promise((resolve) => {
-      release = resolve;
-    });
+    const release = holdDownloads();
     const running = new AbortController().signal;
     const tick = hourlySweep();
     const first = tick(running);
@@ -626,17 +642,52 @@ describe("the mailbox sweep", () => {
     // Two of these make a page over the sweep's limit, which one of them alone stays under.
     shipmail.listedBodyBytes = 33 * 1024 * 1024;
     await sweep();
-    expect(shipmail.calls.some((call) => call.includes("limit=1"))).toBe(true);
+    expect(
+      shipmail.calls.some((call) => new URLSearchParams(call.split("?")[1]).get("limit") === "1"),
+    ).toBe(true);
     expect(await bodiesOf(first.conversationId)).toEqual(["First"]);
     expect(await bodiesOf(second.conversationId)).toEqual(["Second"]);
   });
 
+  test("a failed listing retries on the next tick", async () => {
+    const tick = hourlySweep();
+    const running = new AbortController().signal;
+    shipmail.failing.add("GET");
+    await expect(tick(running)).rejects.toThrow("Shipmail answered 500");
+    expect(listCalls()).toBe(1);
+    shipmail.failing.clear();
+    await tick(running);
+    expect(listCalls()).toBe(2);
+  });
+
   test("stops between messages once the worker stops", async () => {
+    const chat = await newChat();
+    const first = arrives(chat.address, "First");
+    const second = arrives(chat.address, "Later");
+    arrivedAgo(first, SWEPT_AFTER_MS + MINUTE_MS);
+    arrivedAgo(second, SWEPT_AFTER_MS);
+    const stopping = new AbortController();
+    const release = holdDownloads();
+    const run = sweep(stopping.signal);
+    try {
+      await expect.poll(() => downloadsOf(first)).toBe(1);
+      stopping.abort();
+    } finally {
+      release();
+      await run;
+    }
+    expect(await bodiesOf(chat.conversationId)).toEqual(["First"]);
+    expect(downloadsOf(second)).toBe(0);
+    expect(shipmail.messages.has(second)).toBe(true);
+  });
+
+  test("a stopped worker never asks for a listing", async () => {
     const kept = await keptEmail("Later");
     await setSuspended(kept.workspaceId, null);
     const stopping = new AbortController();
     stopping.abort();
     await sweep(stopping.signal);
+    expect(listCalls()).toBe(0);
     expect(await bodiesOf(kept.conversationId)).toEqual([]);
     expect(shipmail.messages.has(kept.emailId)).toBe(true);
   });
@@ -685,10 +736,7 @@ describe("the mailbox sweep", () => {
     const chat = await newChat();
     const emailId = arrives(chat.address, "Only once");
     arrivedAgo(emailId, SWEPT_AFTER_MS);
-    let release = () => {};
-    shipmail.downloads = new Promise((resolve) => {
-      release = resolve;
-    });
+    const release = holdDownloads();
     const first = sweep();
     await vi.waitFor(() => expect(downloadsOf(emailId)).toBe(1));
     const listed = listCalls();

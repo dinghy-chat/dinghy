@@ -10,7 +10,6 @@ import { Menu, type MenuItem } from "./popup.tsx";
 import { percent, shareOf } from "./stat.tsx";
 import { type TextId, t } from "./text.ts";
 
-/** One result of a row: its number, its words and a thin bar of its share. */
 function RowStat({
   value,
   label,
@@ -35,13 +34,11 @@ function RowStat({
   );
 }
 
-/** A share of the messages sent, as a percent with its bar. */
 function RowRate({ count, sent, label }: { count: number; sent: number; label: TextId }) {
   const share = shareOf(count, sent);
   return <RowStat value={sent === 0 ? "—" : percent(share)} label={t(label)} share={share} />;
 }
 
-/** A campaign that went live: sent, read, replied, and its goal. */
 function RowStats({ campaign }: { campaign: Campaign }) {
   const { totals } = campaign;
   const { goal } = campaign.definition.rules;
@@ -67,10 +64,8 @@ function RowStats({ campaign }: { campaign: Campaign }) {
   );
 }
 
-/** What a row's menu asks the list to do with its campaign. */
 export type RowAction = "rename" | Ending;
 
-/** The row's menu: a new name while it can change, then its end or its delete. */
 function rowItems(campaign: Campaign, onAction: (action: RowAction) => void): MenuItem[] {
   const items: MenuItem[] = [];
   if (campaign.status !== "ended") {
@@ -85,10 +80,6 @@ function rowItems(campaign: Campaign, onAction: (action: RowAction) => void): Me
   return items;
 }
 
-/**
- * A campaign in the list: its trigger's tile, its name and sentence, its status and results, and
- * for an owner or an admin, a menu beside it.
- */
 export function CampaignRow({
   campaign,
   onOpen,

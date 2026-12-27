@@ -6,7 +6,7 @@ import type { App } from "./app.ts";
 import { AUDIT_EVENTS, type AuditEvent } from "./audit.ts";
 import { apiKey, auditEntry, invite, operator } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
-import { errorAnswer, FORBIDDEN, jsonAnswer, MEMBER_ERRORS } from "./errors.ts";
+import { errorAnswer, FORBIDDEN, INVALID, jsonAnswer, MEMBER_ERRORS } from "./errors.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import { beforeCursor, cursorTime, TimeCursor } from "./pages.ts";
 
@@ -39,6 +39,7 @@ const listRoute = createRoute({
     "List the changes to the team, the API keys, the webhooks, the sites and the exports, newest first. Owners only",
   request: { params: workspaceParams, query: z.object({ before: TimeCursor.optional() }) },
   responses: {
+    ...INVALID,
     200: jsonAnswer(
       `Up to ${PAGE_SIZE} changes. Pass \`next\` as \`before\` to get the next page. The cursor is null on the last page`,
       z.object({ entries: z.array(AuditEntry), next: z.string().nullable() }),
@@ -115,7 +116,6 @@ async function readAudit(tx: Transaction, workspaceId: string, before: string | 
   };
 }
 
-/** What changed in a workspace and who changed it, for its owners. */
 export function registerAuditRoute(app: App, db: Database): void {
   app.openapi(listRoute, async (c) => {
     if (c.get("memberRole") !== "owner") return c.json(FORBIDDEN, 403);

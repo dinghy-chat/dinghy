@@ -49,15 +49,10 @@ describe("the header movements", () => {
         const scale = SCALE[name as keyof typeof PATCH];
         expect(size(`${file}-${theme}`)).toEqual({ w: rect.w * frames * scale, h: rect.h * scale });
       }
-      for (const [name, scene] of Object.entries({
-        inbox: "inbox",
-        contacts: "contacts",
-        visitors: "visitors",
-        settings: "settings",
-      })) {
+      for (const name of Object.keys(SCALE)) {
         const { grid } = MOVEMENTS[name as keyof typeof SCALE];
         const scale = SCALE[name as keyof typeof SCALE];
-        expect(size(`${scene}-${theme}`)).toEqual({ w: grid.w * scale, h: grid.h * scale });
+        expect(size(`${name}-${theme}`)).toEqual({ w: grid.w * scale, h: grid.h * scale });
       }
     });
   }

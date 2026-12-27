@@ -10,6 +10,9 @@ import {
 } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
+  cp,
+  type FileHandle,
+  link,
   mkdir,
   mkdtemp,
   open,
@@ -81,6 +84,18 @@ function nonceFor(index: number, last: boolean): Buffer {
   return nonce;
 }
 
+/** A short read can still have more data. Only a zero-byte read means EOF. */
+async function readBytes(source: FileHandle, length: number): Promise<Buffer> {
+  const bytes = Buffer.alloc(length);
+  let offset = 0;
+  while (offset < length) {
+    const { bytesRead } = await source.read(bytes, offset, length - offset);
+    if (bytesRead === 0) return bytes.subarray(0, offset);
+    offset += bytesRead;
+  }
+  return bytes;
+}
+
 /**
  * Encrypts a file to a public key. Only the private key can open the result, and the server never
  * holds that, so the backup process encrypts with no secret on the server.
@@ -97,27 +112,23 @@ export async function encryptFile(input: string, output: string, publicKey: stri
     publicKey: publicFrom(publicKey),
   });
   const key = deriveKey(shared, salt, ephemeralRaw);
-  const source = await open(input, "r");
-  const target = await open(output, "wx", 0o600);
-  try {
-    await target.write(Buffer.concat([MAGIC, ephemeralRaw, salt]));
-    let { size } = await source.stat();
-    let index = 0;
-    do {
-      const piece = Buffer.alloc(Math.min(CHUNK, size));
-      await source.read(piece, 0, piece.length);
-      size -= piece.length;
-      const cipher = createCipheriv("aes-256-gcm", key, nonceFor(index, size === 0));
-      const sealed = Buffer.concat([cipher.update(piece), cipher.final(), cipher.getAuthTag()]);
-      const length = Buffer.alloc(4);
-      length.writeUInt32BE(sealed.length);
-      await target.write(Buffer.concat([length, sealed]));
-      index += 1;
-    } while (size > 0);
-  } finally {
-    await source.close();
-    await target.close();
-  }
+  await using source = await open(input, "r");
+  await using target = await open(output, "wx", 0o600);
+  await target.writeFile(Buffer.concat([MAGIC, ephemeralRaw, salt]));
+  let { size } = await source.stat();
+  let index = 0;
+  do {
+    const count = Math.min(CHUNK, size);
+    const piece = await readBytes(source, count);
+    if (piece.length !== count) throw new Error(`${input} changed during the backup.`);
+    size -= piece.length;
+    const cipher = createCipheriv("aes-256-gcm", key, nonceFor(index, size === 0));
+    const sealed = Buffer.concat([cipher.update(piece), cipher.final(), cipher.getAuthTag()]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(sealed.length);
+    await target.writeFile(Buffer.concat([length, sealed]));
+    index += 1;
+  } while (size > 0);
 }
 
 export class BackupKeyError extends Error {}
@@ -128,67 +139,57 @@ export async function decryptFile(
   output: string,
   privateKey: string,
 ): Promise<void> {
-  const source = await open(input, "r");
-  const target = await open(output, "wx", 0o600);
-  try {
-    const header = Buffer.alloc(MAGIC.length + 64);
-    await source.read(header, 0, header.length);
-    if (!header.subarray(0, MAGIC.length).equals(MAGIC)) {
-      throw new BackupKeyError("This is not an encrypted Dinghy backup.");
-    }
-    const ephemeralRaw = header.subarray(MAGIC.length, MAGIC.length + 32);
-    const salt = header.subarray(MAGIC.length + 32);
-    let secret: ReturnType<typeof privateFrom>;
-    try {
-      secret = privateFrom(privateKey);
-    } catch {
-      throw new BackupKeyError("This private key is not valid.");
-    }
-    const shared = diffieHellman({
-      privateKey: secret,
-      publicKey: publicFrom(ephemeralRaw.toString("base64url")),
-    });
-    const key = deriveKey(shared, salt, Buffer.from(ephemeralRaw));
-    let position = header.length;
-    const { size } = await source.stat();
-    let index = 0;
-    while (position < size) {
-      const lengthBytes = Buffer.alloc(4);
-      await source.read(lengthBytes, 0, 4, position);
-      const length = lengthBytes.readUInt32BE();
-      if (length < 16 || length > CHUNK + 16 || position + 4 + length > size) {
-        throw new BackupKeyError("This backup is damaged or cut off.");
-      }
-      const sealed = Buffer.alloc(length);
-      await source.read(sealed, 0, length, position + 4);
-      position += 4 + length;
-      const decipher = createDecipheriv("aes-256-gcm", key, nonceFor(index, position === size));
-      decipher.setAuthTag(sealed.subarray(-16));
-      try {
-        await target.write(
-          Buffer.concat([decipher.update(sealed.subarray(0, -16)), decipher.final()]),
-        );
-      } catch {
-        throw new BackupKeyError("This backup cannot be opened: a wrong key, or a damaged file.");
-      }
-      index += 1;
-    }
-    if (index === 0) throw new BackupKeyError("This backup is damaged or cut off.");
-  } finally {
-    await source.close();
-    await target.close();
+  await using source = await open(input, "r");
+  await using target = await open(output, "wx", 0o600);
+  const read = async (count: number) => {
+    const bytes = await readBytes(source, count);
+    if (bytes.length !== count) throw new BackupKeyError("This backup is damaged or cut off.");
+    return bytes;
+  };
+  const header = await read(MAGIC.length + 64);
+  if (!header.subarray(0, MAGIC.length).equals(MAGIC)) {
+    throw new BackupKeyError("This is not an encrypted Dinghy backup.");
   }
+  const ephemeralRaw = header.subarray(MAGIC.length, MAGIC.length + 32);
+  const salt = header.subarray(MAGIC.length + 32);
+  let secret: ReturnType<typeof privateFrom>;
+  try {
+    secret = privateFrom(privateKey);
+  } catch {
+    throw new BackupKeyError("This private key is not valid.");
+  }
+  const shared = diffieHellman({
+    privateKey: secret,
+    publicKey: publicFrom(ephemeralRaw.toString("base64url")),
+  });
+  const key = deriveKey(shared, salt, Buffer.from(ephemeralRaw));
+  let position = header.length;
+  const { size } = await source.stat();
+  let index = 0;
+  while (position < size) {
+    const length = (await read(4)).readUInt32BE();
+    if (length < 16 || length > CHUNK + 16 || position + 4 + length > size) {
+      throw new BackupKeyError("This backup is damaged or cut off.");
+    }
+    const sealed = await read(length);
+    position += 4 + length;
+    const decipher = createDecipheriv("aes-256-gcm", key, nonceFor(index, position === size));
+    decipher.setAuthTag(sealed.subarray(-16));
+    let piece: Buffer;
+    try {
+      piece = Buffer.concat([decipher.update(sealed.subarray(0, -16)), decipher.final()]);
+    } catch {
+      throw new BackupKeyError("This backup cannot be opened: a wrong key, or a damaged file.");
+    }
+    await target.writeFile(piece);
+    index += 1;
+  }
+  if (index === 0) throw new BackupKeyError("This backup is damaged or cut off.");
 }
 
 export const isEncrypted = async (file: string) => {
-  const handle = await open(file, "r");
-  try {
-    const start = Buffer.alloc(MAGIC.length);
-    await handle.read(start, 0, start.length);
-    return start.equals(MAGIC);
-  } finally {
-    await handle.close();
-  }
+  await using handle = await open(file, "r");
+  return (await readBytes(handle, MAGIC.length)).equals(MAGIC);
 };
 
 async function listFiles(root: string, under = root): Promise<string[]> {
@@ -199,8 +200,9 @@ async function listFiles(root: string, under = root): Promise<string[]> {
   const files: string[] = [];
   for (const entry of entries) {
     const path = join(under, entry.name);
-    if (entry.isDirectory()) files.push(...(await listFiles(root, path)));
-    else if (entry.isFile()) files.push(relative(root, path));
+    if (entry.isDirectory()) {
+      for (const name of await listFiles(root, path)) files.push(name);
+    } else if (entry.isFile()) files.push(relative(root, path));
   }
   return files;
 }
@@ -282,8 +284,7 @@ export async function createBackup({
       storage: imagesDirectory === undefined ? "s3" : "local",
     };
     await writeFile(join(work, MANIFEST), JSON.stringify(manifest));
-    const secretNames =
-      secretsDirectory === undefined ? [] : await listFiles(secretsDirectory, secretsDirectory);
+    const secretNames = secretsDirectory === undefined ? [] : await listFiles(secretsDirectory);
     const entries: { name: string; path: string }[] = [
       { name: MANIFEST, path: join(work, MANIFEST) },
       { name: DUMP, path: dumpPath },
@@ -374,9 +375,10 @@ export async function uploadBackup(
   publicKey: string,
   remote: RemoteSettings,
 ): Promise<string> {
-  const sealed = `${file}.sealed`;
-  await encryptFile(file, sealed, publicKey);
+  const work = await mkdtemp(join(dirname(file), ".upload-"));
   try {
+    const sealed = join(work, "archive.sealed");
+    await encryptFile(file, sealed, publicKey);
     const { size } = await stat(sealed);
     if (size > MAX_UPLOAD_BYTES) {
       throw new Error("This backup is over the 5 GB limit of one upload.");
@@ -402,7 +404,7 @@ export async function uploadBackup(
     if (!response.ok) throw new Error(`The backup bucket answered ${response.status}`);
     return name;
   } finally {
-    await rm(sealed, { force: true });
+    await rm(work, { recursive: true, force: true });
   }
 }
 
@@ -452,40 +454,86 @@ interface StagedFiles {
   count: number;
   commit(): Promise<void>;
   abort(): Promise<void>;
+  finish(): Promise<void>;
 }
 
 /**
- * Copies unpacked files next to their targets, under new names. The risky part, such as a full disk,
- * happens here, and commit only renames. A secret is read-only, so a rename is also how it gets replaced.
- * With `only`, other names are skipped, so an archive cannot add a file such as `database_url`.
+ * Stage files on each destination filesystem before the database swap. With `only`, an archive
+ * cannot add a file such as database_url. Keep the originals until Postgres confirms the swap.
  */
 export async function stageFiles(
   from: string,
   to: string,
   only?: readonly string[],
 ): Promise<StagedFiles> {
-  const names = (await listFiles(from)).filter((name) => only === undefined || only.includes(name));
-  const targets = names.map((name) => join(to, name));
-  const abort = async () => {
-    for (const target of targets) await rm(`${target}.partial`, { force: true });
+  const directories = new Map<string, string>();
+  const staged: { partial: string; target: string }[] = [];
+  const replaced: { target: string; original: string | null }[] = [];
+  const finish = async () => {
+    for (const work of directories.values()) {
+      await rm(work, { recursive: true, force: true }).catch((error: unknown) => {
+        console.error(`Could not remove temporary restore files in ${work}.`, error);
+      });
+    }
   };
   try {
-    for (const [index, target] of targets.entries()) {
-      await mkdir(dirname(target), { recursive: true });
+    for (const name of await listFiles(from)) {
+      if (only !== undefined && !only.includes(name)) continue;
+      const target = join(to, name);
+      const directory = dirname(target);
+      let work = directories.get(directory);
+      if (work === undefined) {
+        await mkdir(directory, { recursive: true });
+        work = await mkdtemp(join(directory, ".restore-"));
+        directories.set(directory, work);
+      }
+      const partial = join(work, `${staged.length}.partial`);
       await pipeline(
-        createReadStream(join(from, names[index] ?? "")),
-        createWriteStream(`${target}.partial`, { mode: 0o600 }),
+        createReadStream(join(from, name)),
+        createWriteStream(partial, { mode: 0o600 }),
       );
+      staged.push({ partial, target });
     }
   } catch (error) {
-    await abort();
+    await finish();
     throw error;
   }
   return {
-    count: names.length,
-    abort,
+    count: staged.length,
+    finish,
     async commit() {
-      for (const target of targets) await rename(`${target}.partial`, target);
+      for (const { partial, target } of staged) {
+        // A hard link preserves the original permissions and leaves the target in place until rename.
+        const saved = `${partial}.old.tmp`;
+        let original: string | null = saved;
+        try {
+          await link(target, saved);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === "ENOENT") original = null;
+          else if (code === "ENOTSUP" || code === "EPERM" || code === "EMLINK") {
+            // Some shared volumes support rename but not hard links.
+            await cp(target, saved, { verbatimSymlinks: true, preserveTimestamps: true });
+          } else throw error;
+        }
+        await rename(partial, target);
+        replaced.push({ target, original });
+      }
+    },
+    async abort() {
+      const failures: unknown[] = [];
+      for (const { target, original } of replaced.reverse()) {
+        try {
+          if (original === null) await rm(target, { force: true });
+          else await rename(original, target);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      // Never discard an original that could not be put back.
+      if (failures.length > 0)
+        throw new AggregateError(failures, "Could not undo the file restore.");
+      await finish();
     },
   };
 }

@@ -2,8 +2,6 @@
 .hero {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
-  margin-bottom: clamp(68px, 8.6vw, 124px);
   padding-top: clamp(24px, 3vw, 40px);
   background: var(--yellow);
 }
@@ -203,11 +201,6 @@
   animation: gull-fly 34s linear infinite;
 }
 
-/* The gulls keep to the strip of sky between the text and the water, so they never cross a line. */
-.gull-a {
-  bottom: 196px;
-}
-
 .gull path {
   transform-box: fill-box;
   transform-origin: 50% 100%;
@@ -232,15 +225,11 @@
 
 .hero-water {
   z-index: 3;
-  height: 150px;
-  margin-top: clamp(84px, 6.4vw, 92px);
   pointer-events: none;
 }
 
 .sun {
   position: absolute;
-  right: clamp(28px, 11vw, 220px);
-  bottom: 58px;
   z-index: 1;
   width: clamp(96px, 11vw, 150px);
   aspect-ratio: 1;

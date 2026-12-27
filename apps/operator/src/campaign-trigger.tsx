@@ -112,14 +112,7 @@ function DelayField({
   );
 }
 
-/** A weekly schedule's days, as pills to check. */
-function DayPicks({
-  days,
-  onChange,
-}: {
-  days: Weekday[];
-  onChange(days: Weekday[] | undefined): void;
-}) {
+function DayPicks({ days, onChange }: { days: Weekday[]; onChange(days: Weekday[]): void }) {
   return (
     <fieldset className="choices outlined">
       <legend className="visually-hidden">{t("scheduleDays")}</legend>
@@ -128,11 +121,12 @@ function DayPicks({
           <input
             type="checkbox"
             checked={days.includes(day)}
+            disabled={days.length === 1 && days.includes(day)}
             onChange={(event) => {
               const next = WEEKDAYS.filter((one) =>
                 one === day ? event.target.checked : days.includes(one),
               );
-              onChange(next.length === 0 ? undefined : next);
+              onChange(next);
             }}
           />
           {DAY_NAMES[index]}
@@ -169,10 +163,7 @@ function ScheduleFields({
         }
       />
       {trigger.repeat === "weekly" && (
-        <DayPicks
-          days={trigger.days ?? []}
-          onChange={(days) => onChange(withPart(trigger, "days", days))}
-        />
+        <DayPicks days={trigger.days ?? []} onChange={(days) => change({ days })} />
       )}
       <div className="field-row">
         <ScheduleField
@@ -214,7 +205,6 @@ function ScheduleFields({
   );
 }
 
-/** The fields of the chosen trigger. */
 function TriggerDetails({
   trigger,
   campaignKey,
@@ -283,7 +273,6 @@ function TriggerDetails({
   }
 }
 
-/** When a contact gets the message: the trigger's cards, then its own fields under them. */
 export function TriggerFields({
   trigger,
   campaignKey,

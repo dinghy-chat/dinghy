@@ -1,6 +1,7 @@
 import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { and, eq, sql } from "drizzle-orm";
 import type { Config } from "./config.ts";
@@ -70,7 +71,7 @@ export function s3Store({
   accessKeyId,
   secretAccessKey,
   timeoutMs = STORE_TIMEOUT_MS,
-}: S3Options) {
+}: S3Options): ObjectStore {
   const client = new AwsClient({ accessKeyId, secretAccessKey, region, service: "s3" });
   const url = (key: string) => `${endpoint.replace(/\/$/, "")}/${bucket}/${key}`;
   /**
@@ -84,18 +85,31 @@ export function s3Store({
       () => timeout.abort(new Error("The object store did not answer in time")),
       timeoutMs,
     );
+    const stop = signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal]);
     try {
-      return await client.fetch(url(key), {
-        ...init,
-        signal: signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal]),
-      });
+      for (let attempt = 0; ; attempt++) {
+        // A signed Request's cloned signal can be collected while the store hangs.
+        // Pass the signal directly to fetch and keep aws4fetch's retry policy.
+        const signed = await client.sign(url(key), init);
+        const response = await fetch(signed, { signal: stop });
+        if (response.ok && init.method === "GET") return response.body;
+        await response.body?.cancel();
+        if (response.ok || (response.status === 404 && init.method !== "PUT")) return null;
+        if (attempt >= client.retries || (response.status < 500 && response.status !== 429))
+          throw new Error(`The object store answered ${response.status}`);
+        const wait = Math.random() * retryDelayMs(client.initRetryMs, attempt + 1);
+        await delay(wait, undefined, { signal: stop });
+      }
+    } catch (error) {
+      stop.throwIfAborted();
+      throw error;
     } finally {
       clearTimeout(timer);
     }
   };
-  const store: ObjectStore = {
+  return {
     async put(key, bytes, contentType, signal) {
-      const response = await call(
+      await call(
         key,
         {
           method: "PUT",
@@ -104,26 +118,14 @@ export function s3Store({
         },
         signal,
       );
-      if (!response.ok) throw new Error(`The object store answered ${response.status}`);
     },
-    async get(key, signal) {
-      const response = await call(key, {}, signal);
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`The object store answered ${response.status}`);
-      return response.body;
+    get(key, signal) {
+      return call(key, { method: "GET" }, signal);
     },
     async delete(key, signal) {
-      await Promise.all(
-        [key, smallKey(key)].map(async (one) => {
-          const response = await call(one, { method: "DELETE" }, signal);
-          if (!response.ok && response.status !== 404) {
-            throw new Error(`The object store answered ${response.status}`);
-          }
-        }),
-      );
+      await Promise.all([key, smallKey(key)].map((one) => call(one, { method: "DELETE" }, signal)));
     },
   };
-  return store;
 }
 
 export function storeFromConfig(config: Config): ObjectStore {

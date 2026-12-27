@@ -1,10 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { jpeg, noise } from "../../apps/server/test/images.ts";
-import { openInbox, openWidget } from "./chat.ts";
-import { dropImage, pasteImage, pngFile } from "./images.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
+import { openInbox, openWidget, SNIPPET, visitor as sendQuestion, widgetPage } from "./chat.ts";
+import { dropImage, expireFirstFileUrl, pasteImage, pngFile } from "./images.ts";
+import { signedIn } from "./links.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -29,6 +28,12 @@ async function expectLoaded(image: Locator) {
   await expect
     .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
     .toBe(16);
+}
+
+async function sendPng(page: Page) {
+  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expectLoaded(page.locator(".shot.mine img").first());
 }
 
 /** Records the size of the page's last upload. WebKit gives Playwright no body for a Blob upload. */
@@ -58,21 +63,17 @@ test.describe("from the visitor", () => {
 
   for (const [name, send] of methods) {
     test(`an image sent by ${name} reaches the operator @smoke`, async ({ browser }) => {
-      const widgetContext = await browser.newContext();
-      const widget = await widgetContext.newPage();
-      await openWidget(widget, server);
+      const widget = await widgetPage(browser, server);
       await send(widget);
       await expect(widget.locator(".shot.mine")).toHaveCount(0);
       await widget.getByRole("button", { name: "Send", exact: true }).click();
       await expectLoaded(widget.locator(".shot.mine img").first());
 
-      const operatorContext = await browser.newContext();
-      const operator = await operatorContext.newPage();
-      await openInbox(operator, server, "anna@example.com");
+      const operator = await signedIn(browser, server, "anna@example.com");
       await operator.locator(".row").first().click();
       await expectLoaded(operator.locator(".shot.visitor img").first());
-      await widgetContext.close();
-      await operatorContext.close();
+      await widget.context().close();
+      await operator.context().close();
     });
   }
 });
@@ -89,43 +90,29 @@ test.describe("from the operator", () => {
 
   for (const [name, send] of methods) {
     test(`an image sent by ${name} reaches the visitor`, async ({ browser }) => {
-      const widgetContext = await browser.newContext();
-      const widget = await widgetContext.newPage();
-      await openWidget(widget, server);
-      await widget.getByRole("textbox", { name: "Your message" }).fill("Can you see this?");
-      await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
-      await expect(widget.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+      const widget = await sendQuestion(browser, server, "/plain", "Can you see this?");
 
-      const operatorContext = await browser.newContext();
-      const operator = await operatorContext.newPage();
-      await openInbox(operator, server, "anna@example.com");
+      const operator = await signedIn(browser, server, "anna@example.com");
       await operator.locator(".row").first().click();
       await expect(operator.getByRole("textbox", { name: "Your reply" })).toBeVisible();
       await send(operator);
-      // The image waits above the box until Send.
       await expect(operator.locator(".staged-file canvas")).toBeVisible();
       await expect(widget.locator(".shot:not(.mine)")).toHaveCount(0);
       await operator.getByRole("button", { name: "Send", exact: true }).click();
       await expect(operator.locator(".staged-file")).toHaveCount(0);
       await expectLoaded(operator.locator(".shot:not(.visitor) img").first());
       await expectLoaded(widget.locator(".shot:not(.mine) img").first());
-      await widgetContext.close();
-      await operatorContext.close();
+      await widget.context().close();
+      await operator.context().close();
     });
   }
 });
 
 test("a reply to an image shows it in the quote, on both sides", async ({ browser }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
-  await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await widget.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(widget.locator(".shot.mine img").first());
+  const widget = await widgetPage(browser, server);
+  await sendPng(widget);
 
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row").first().click();
   const shot = operator.locator(".bubble-row", { has: operator.locator(".shot") }).first();
   await shot.hover();
@@ -137,28 +124,20 @@ test("a reply to an image shows it in the quote, on both sides", async ({ browse
 
   await expectLoaded(operator.locator(".msg .quote img"));
   await expectLoaded(widget.locator(".msg .quote img"));
-  await widgetContext.close();
-  await operatorContext.close();
+  await widget.context().close();
+  await operator.context().close();
 });
 
 test("the list shows that the last message is an image", async ({ browser }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
-  await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await widget.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(widget.locator(".shot.mine img").first());
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const widget = await widgetPage(browser, server);
+  await sendPng(widget);
+  const operator = await signedIn(browser, server, "anna@example.com");
   await expect(operator.locator(".row").first()).toContainText("Image");
-  await widgetContext.close();
-  await operatorContext.close();
+  await widget.context().close();
+  await operator.context().close();
 });
 
-test("an image keeps its height in a conversation long enough to scroll", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an image keeps its height in a conversation long enough to scroll", async ({ page }) => {
   await openWidget(page, server);
   const field = page.getByRole("textbox", { name: "Your message" });
   await field.fill(Array.from({ length: 40 }, (_, line) => `Line ${line + 1}`).join("\n"));
@@ -172,12 +151,9 @@ test("an image keeps its height in a conversation long enough to scroll", async 
   // which hid the image.
   const shown = await page.locator(".shot.mine").first().boundingBox();
   expect(shown?.height).toBe(Number(await image.getAttribute("height")));
-  await context.close();
 });
 
-test("the widget's images work on a hostile page with a strict CSP", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("the widget's images work on a hostile page with a strict CSP", async ({ page }) => {
   const violations: string[] = [];
   page.on("console", (message) => {
     if (message.text().includes("Content Security Policy") && !message.text().includes("favicon")) {
@@ -185,13 +161,10 @@ test("the widget's images work on a hostile page with a strict CSP", async ({ br
     }
   });
   await openWidget(page, server, "/hostile");
-  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
+  await sendPng(page);
   const box = await page.locator(".shot.mine img").first().boundingBox();
   expect(box?.width).toBe(16);
   expect(violations).toEqual([]);
-  await context.close();
 });
 
 test("the widget resizes a large photo to the edge the server keeps before it uploads", async ({
@@ -222,25 +195,18 @@ test("the widget resizes a large photo to the edge the server keeps before it up
   await expect.poll(() => widthOf(page.locator("dialog img"))).toBe(2560);
   await context.close();
 
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row").first().click();
   await expect.poll(() => widthOf(operator.locator(".shot.visitor img").first())).toBe(900);
   await operator.getByRole("button", { name: "View the image at full size" }).first().click();
   await expect.poll(() => widthOf(operator.locator("dialog img"))).toBe(2560);
-  await operatorContext.close();
+  await operator.context().close();
 });
 
 test("the inbox resizes a large photo before it uploads, and sends a PNG as it is", async ({
   browser,
 }) => {
-  const visitorContext = await browser.newContext();
-  const visitor = await visitorContext.newPage();
-  await openWidget(visitor, server);
-  await visitor.getByRole("textbox", { name: "Your message" }).fill("Can you show me?");
-  await visitor.getByRole("textbox", { name: "Your message" }).press("Enter");
-  await expect(visitor.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  const visitor = await sendQuestion(browser, server, "/plain", "Can you show me?");
 
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -267,7 +233,7 @@ test("the inbox resizes a large photo before it uploads, and sends a PNG as it i
     if (mimeType === "image/png") expect(await sentBytes()).toBe(buffer.length);
     else expect(await sentBytes()).toBeLessThan(buffer.length / 2);
   }
-  await visitorContext.close();
+  await visitor.context().close();
   await context.close();
 });
 
@@ -317,9 +283,7 @@ test("a JPEG over 5 MB shrinks and goes, and one that cannot shrink says why", a
   await context.close();
 });
 
-test("the widget refuses a file it cannot send, with a message", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("the widget refuses a file it cannot send, with a message", async ({ page }) => {
   await openWidget(page, server);
   const picker = page.getByLabel("Attach an image").first();
   await picker.setInputFiles({
@@ -336,140 +300,87 @@ test("the widget refuses a file it cannot send, with a message", async ({ browse
   });
   await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
   await expect(page.locator(".shot")).toHaveCount(0);
-  await context.close();
 });
 
-test("a good image finishing does not hide the warning about a refused one", async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await openWidget(page, server);
-  await page
-    .getByLabel("Attach an image")
-    .first()
-    .setInputFiles([
-      pngFile("good.png"),
-      { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
-    ]);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
-  await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
-  await context.close();
-});
-
-test("a good image after a refused one in the same selection keeps the warning", async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await openWidget(page, server);
-  await page
-    .getByLabel("Attach an image")
-    .first()
-    .setInputFiles([
-      { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
-      pngFile("good.png"),
-    ]);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
-  await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
-  await context.close();
-});
-
-test("a failed image can be sent again, and creates one message", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await openWidget(page, server);
-  let attempts = 0;
-  await page.route("**/uploads*", async (route) => {
-    attempts += 1;
-    if (attempts === 1) return route.abort();
-    return route.continue();
+for (const [title, goodFirst] of [
+  ["a good image finishing does not hide the warning about a refused one", true],
+  ["a good image after a refused one in the same selection keeps the warning", false],
+] as const) {
+  test(title, async ({ page }) => {
+    await openWidget(page, server);
+    const good = pngFile("good.png");
+    const huge = {
+      name: "huge.png",
+      mimeType: "image/png",
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+    };
+    await page
+      .getByLabel("Attach an image")
+      .first()
+      .setInputFiles(goodFirst ? [good, huge] : [huge, good]);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expectLoaded(page.locator(".shot.mine img").first());
+    await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
   });
+}
+
+test("a failed image can be sent again, and creates one message", async ({ page }) => {
+  await openWidget(page, server);
+  await page.route("**/uploads*", (route) => route.abort(), { times: 1 });
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Not sent");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await expect(page.locator(".shot.mine")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
-  await context.close();
+  await expect(page.locator(".tray .staged")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("an image survives a refresh", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an image survives a refresh", async ({ page }) => {
   await openWidget(page, server);
-  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
+  await sendPng(page);
   await page.reload();
   // The chat was open, so it opens again after the reload.
   await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
   await expectLoaded(page.locator(".shot.mine img").first());
-  await context.close();
 });
 
-test("selecting an image shows it at full size, and Escape closes it", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("selecting an image shows it at full size, and Escape closes it", async ({ page }) => {
   await openWidget(page, server);
-  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
+  await sendPng(page);
   await page.getByRole("button", { name: "View the image at full size" }).click();
   await expectLoaded(page.locator("dialog img"));
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog")).toHaveCount(0);
-  await context.close();
 });
 
 test("an operator sees an image at full size", async ({ browser }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
-  await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await widget.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(widget.locator(".shot.mine img").first());
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const widget = await widgetPage(browser, server);
+  await sendPng(widget);
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row").first().click();
   await operator.getByRole("button", { name: "View the image at full size" }).first().click();
   await expectLoaded(operator.locator("dialog img"));
   await operator.locator("dialog").click();
   await expect(operator.locator("dialog")).toHaveCount(0);
-  await widgetContext.close();
-  await operatorContext.close();
+  await widget.context().close();
+  await operator.context().close();
 });
 
-test("an expired image URL is replaced in the widget", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an expired image URL is replaced in the widget", async ({ page }) => {
   await openWidget(page, server);
-  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
+  await sendPng(page);
   // The next page load finds its first URL expired, as a tab left open for an hour does.
-  let requests = 0;
-  await page.route("**/v1/files/**", async (route) => {
-    requests += 1;
-    // The first URL has expired by the time it reaches the server.
-    if (requests === 1) server.expireUploadUrls();
-    return route.continue();
-  });
+  const requests = await expireFirstFileUrl(page, server);
   await page.reload();
   // The chat was open, so it opens again after the reload.
   await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
   await expectLoaded(page.locator(".shot.mine img").first());
-  expect(requests).toBeGreaterThan(1);
-  await context.close();
+  expect(requests()).toBeGreaterThan(1);
 });
 
-test("an expired image above the newest page is replaced too", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an expired image above the newest page is replaced too", async ({ page }) => {
   await openWidget(page, server);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -482,34 +393,22 @@ test("an expired image above the newest page is replaced too", async ({ browser 
   await expect(page.locator(".msg")).toHaveCount(50);
   await expect(image).toHaveCount(0);
   // The older page's URL has expired by the time it reaches the server.
-  let requests = 0;
-  await page.route("**/v1/files/**", async (route) => {
-    requests += 1;
-    if (requests === 1) server.expireUploadUrls();
-    return route.continue();
-  });
+  const requests = await expireFirstFileUrl(page, server);
   await page.getByRole("log").evaluate((element) => {
     element.scrollTop = 0;
   });
   await expectLoaded(image);
-  expect(requests).toBeGreaterThan(1);
+  expect(requests()).toBeGreaterThan(1);
   await expect(page.locator(".msg")).toHaveCount(60);
-  await context.close();
 });
 
 for (const restore of [false, true]) {
   const scenario = restore ? "after a restore" : "in the same history";
   test(`the inbox refreshes an expired image link ${scenario}`, async ({ browser }) => {
-    const widgetContext = await browser.newContext();
-    const widget = await widgetContext.newPage();
-    await openWidget(widget, server);
-    await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
-    await widget.getByRole("button", { name: "Send", exact: true }).click();
-    await expectLoaded(widget.locator(".shot.mine img").first());
+    const widget = await widgetPage(browser, server);
+    await sendPng(widget);
     const later = await server.reply("Sent after the backup");
-    const operatorContext = await browser.newContext();
-    const operator = await operatorContext.newPage();
-    await openInbox(operator, server, "anna@example.com");
+    const operator = await signedIn(browser, server, "anna@example.com");
     let requests = 0;
     await operator.route("**/v1/files/**", async (route) => {
       requests += 1;
@@ -526,20 +425,14 @@ for (const restore of [false, true]) {
     await expect(operator.locator(".log .msg", { hasText: "Sent after the backup" })).toHaveCount(
       restore ? 0 : 1,
     );
-    await widgetContext.close();
-    await operatorContext.close();
+    await widget.context().close();
+    await operator.context().close();
   });
 }
 
-test("an image that is broken for good does not reload the thread in a loop", async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an image that is broken for good does not reload the thread in a loop", async ({ page }) => {
   await openWidget(page, server);
-  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expectLoaded(page.locator(".shot.mine img").first());
+  await sendPng(page);
   let requests = 0;
   await page.route("**/v1/files/**", async (route) => {
     requests += 1;
@@ -551,14 +444,12 @@ test("an image that is broken for good does not reload the thread in a loop", as
   // The chat was open, so it opens again after the reload.
   await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
   await expect(page.locator(".shot.mine img").first()).toBeAttached();
+  await expect.poll(() => requests).toBeGreaterThan(0);
   await page.waitForTimeout(5000);
   expect(requests).toBeLessThanOrEqual(2);
-  await context.close();
 });
 
-test("a server refusal shows a message and leaves no line to retry", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a server refusal shows a message and leaves no line to retry", async ({ page }) => {
   await openWidget(page, server);
   await page
     .getByLabel("Attach an image")
@@ -569,17 +460,14 @@ test("a server refusal shows a message and leaves no line to retry", async ({ br
       buffer: Buffer.from("this is not really a png"),
     });
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("could not be sent");
-  await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
-  await expect(page.getByText("Sending an image...")).toHaveCount(0);
-  await context.close();
+  await expect(page.locator(".tray .staged").getByRole("alert")).toContainText("could not be sent");
+  await expect(page.locator(".tray .staged").getByRole("status")).toHaveCount(0);
+  await expect(page.locator(".retry")).toHaveCount(0);
 });
 
 test("a paste that holds text and a picture of it does not upload the picture", async ({
-  browser,
+  page,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   await openWidget(page, server);
   const uploads: string[] = [];
   page.on("request", (request) => {
@@ -588,6 +476,5 @@ test("a paste that holds text and a picture of it does not upload the picture", 
   await pasteImage(page.getByRole("textbox", { name: "Your message" }), "cell A1");
   await page.waitForTimeout(300);
   expect(uploads).toEqual([]);
-  await expect(page.getByText("Sending an image...")).toHaveCount(0);
-  await context.close();
+  await expect(page.locator(".tray .staged")).toHaveCount(0);
 });

@@ -8,7 +8,7 @@ import { useShortcutsOn, withKey } from "./shortcuts.tsx";
 import { SNOOZE_CHOICES } from "./snooze.ts";
 import { type TextId, t } from "./text.ts";
 import { Avatar } from "./ui.tsx";
-import { avatarLetters, presenceLine, title } from "./visitor.ts";
+import { avatarLetters, presenceLine, visitorName } from "./visitor.ts";
 
 type WelcomeAccess = Extract<WelcomeChat, { with: "workspace" }>["access"];
 
@@ -21,7 +21,6 @@ const WELCOME_STATE: Partial<Record<WelcomeAccess, { text: TextId; delivered: bo
   deleted: { text: "welcomeDeleted", delivered: false },
 };
 
-/** Who a welcome chat is with, and the other side's state, if it is not open. */
 function welcomeLines(welcome: WelcomeChat): [string, { text: string; delivered: boolean } | null] {
   if (welcome.with === "founder") return [t("welcomeWithFounder"), null];
   if (welcome.with === "deleted") {
@@ -49,7 +48,6 @@ function WelcomeNote({ welcome }: { welcome: WelcomeChat }) {
   );
 }
 
-/** Snooze, with its choices in a submenu, or Unsnooze for a snoozed one. None when closed. */
 function snoozeItems(conversation: Conversation, onSnooze: (snooze: Snooze | null) => void) {
   if (conversation.status === "closed") return [];
   const lead = <Icon name="clock" size={18} />;
@@ -63,7 +61,6 @@ function snoozeItems(conversation: Conversation, onSnooze: (snooze: Snooze | nul
   return [{ label: t("snooze"), lead, submenu }];
 }
 
-/** What the operator can do with this conversation. */
 export function ThreadHead({
   conversation,
   welcome,
@@ -87,7 +84,6 @@ export function ThreadHead({
 }: {
   conversation: Conversation;
   welcome: WelcomeChat | null;
-  /** Whether the visitor's panel shows, and the button that shows or hides it. */
   panel: { open: boolean; toggle(): void };
   /** A widget stream of the visitor's is open, or null when unknown. */
   online: boolean | null;
@@ -108,9 +104,7 @@ export function ThreadHead({
   canGiveBack: boolean;
   /** Gives it back to the bot: nobody is assigned and the bot may answer again. */
   onGiveBack(): void;
-  /** This server sends email, so a transcript can go. */
   emailAvailable: boolean;
-  /** Opens the find bar, or puts the caret in it. */
   onFind(): void;
 }) {
   const closed = conversation.status === "closed";
@@ -170,14 +164,14 @@ export function ThreadHead({
         </button>
         <span className="avatar-wrap">
           <Avatar
-            name={title(conversation)}
+            name={visitorName(conversation.visitor)}
             letters={avatarLetters(conversation.visitor)}
             pictureUrl={conversation.visitor.pictureUrl}
           />
           {online === true && <i className="presence-dot" />}
         </span>
         <div className="who-text">
-          <h2>{title(conversation)}</h2>
+          <h2>{visitorName(conversation.visitor)}</h2>
           {welcome !== null ? (
             <WelcomeNote welcome={welcome} />
           ) : (

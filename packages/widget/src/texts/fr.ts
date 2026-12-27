@@ -51,7 +51,7 @@ export const fr: Texts = {
   emailSavedTo: "Nous enverrons nos réponses à {email}",
   emailSaved: "Adresse e-mail enregistrée\u00a0: {email}",
   emailInvalid: "Saisissez une adresse e-mail valide.",
-  emailFailed: "Adresse non enregistrée. Réessayez.",
+  emailFailed: "Échec de l’enregistrement. Réessayez.",
   brand: "Chat en direct par Dinghy",
   closed: "Cette conversation est terminée. Écrivez-nous quand vous voulez.",
   reopened: "Conversation rouverte",

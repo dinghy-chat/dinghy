@@ -7,7 +7,7 @@ import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { visitor } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { INVALID, MEMBER_ERRORS } from "./errors.ts";
+import { INVALID, jsonAnswer, MEMBER_ERRORS } from "./errors.ts";
 import { waitingSince } from "./inbox-queries.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
 import { readInZone, UNKNOWN_ZONE } from "./periods.ts";
@@ -20,10 +20,9 @@ export const LIVE_TTL_MS = 90_000;
 export const LIVE_TAB_CAP = 2000;
 
 /**
- * Drops the expired tabs, then adds this one unless the workspace is full, in one step, so beats at
- * once cannot pass the cap. Returns the tab's details from before ("" for none), the tabs live now,
- * and 1 when this is the tab's first beat and the first to arrive with it, so a sent-again first beat
- * counts once; or nil when full. The `+tab` field marks a tab whose first beat was counted.
+ * Read and replace the tab together so overlapping beats for the same navigation see one change.
+ * The +tab field remembers a first beat even if it arrived after a later beat. Return the live
+ * count, first arrival and page view flags, or nil when the workspace is full.
  */
 const ADMIT_TAB = `
 local order, tabs, tab = KEYS[1], KEYS[2], ARGV[1]
@@ -40,9 +39,24 @@ end
 if not redis.call('ZSCORE', order, tab) and redis.call('ZCARD', order) >= tonumber(ARGV[4]) then
   return nil
 end
-redis.call('ZADD', order, ARGV[3], tab)
+local entry = cjson.decode(ARGV[6])
+local previous = redis.call('HGET', tabs, tab)
+local changed = false
+if previous then
+  local ok, before = pcall(cjson.decode, previous)
+  if ok and type(before) == 'table' then
+    entry.startedAt = before.startedAt or entry.startedAt
+    if before.referrer and before.referrer ~= cjson.null then entry.referrer = before.referrer end
+    changed = before.page ~= entry.page
+  end
+end
+local ttl = tonumber(ARGV[3])
+redis.call('ZADD', order, tonumber(ARGV[2]) + ttl, tab)
+redis.call('HSET', tabs, tab, cjson.encode(entry))
+redis.call('PEXPIRE', order, ttl * 2)
+redis.call('PEXPIRE', tabs, ttl * 2)
 local counted = ARGV[5] == '1' and redis.call('HSETNX', tabs, '+' .. tab, 1) or 0
-return {redis.call('HGET', tabs, tab) or '', redis.call('ZCARD', order), counted}`;
+return {redis.call('ZCARD', order), counted, (counted == 1 or changed) and 1 or 0}`;
 
 declare module "iovalkey" {
   interface RedisCommander<Context> {
@@ -52,10 +66,11 @@ declare module "iovalkey" {
       tabs: string,
       tab: string,
       now: number,
-      expires: number,
+      ttlMs: number,
       cap: number,
       isFirst: 0 | 1,
-    ): Result<[string, number, number] | null, Context>;
+      entry: string,
+    ): Result<[number, number, number] | null, Context>;
   }
 }
 
@@ -77,7 +92,7 @@ interface LiveTab {
   visitorId: string | null;
   conversationId: string | null;
   startedAt: number;
-  seenAt: number;
+  seenAt?: number;
 }
 
 /**
@@ -129,42 +144,24 @@ export function createLiveVisitors(valkey: Redis | null, logger: Logger): LiveVi
   return {
     beat(workspaceId, beat) {
       return attempt(false, async (client) => {
-        const tabs = tabsKey(workspaceId);
         const now = Date.now();
+        const { arrival, ...details } = beat;
         const admitted = await client.admitTab(
           orderKey(workspaceId),
-          tabs,
+          tabsKey(workspaceId),
           beat.tab,
           now,
-          now + LIVE_TTL_MS,
+          LIVE_TTL_MS,
           LIVE_TAB_CAP,
-          beat.arrival === null ? 0 : 1,
+          arrival === null ? 0 : 1,
+          JSON.stringify({ ...details, startedAt: now }),
         );
         if (admitted === null) return false;
-        const [previous, liveCount, counted] = admitted;
-        const before = parse(previous === "" ? null : previous);
-        const { arrival, ...details } = beat;
-        // Only a tab's first beat, the one that carries the referrer, is a visit and a page view,
-        // once, even when a later beat reaches the server first or the tab comes back after it
-        // expired. A later page change in the same tab is a page view too.
-        const isNew = counted === 1;
-        const isPageView = isNew || (before !== null && before.page !== beat.page);
-        const entry: LiveTab = {
-          ...details,
-          // The referrer comes with the first beat only, so later beats keep it.
-          referrer: before?.referrer ?? beat.referrer,
-          startedAt: before?.startedAt ?? now,
-          seenAt: now,
-        };
-        const write = client
-          .multi()
-          .hset(tabs, beat.tab, JSON.stringify(entry))
-          .pexpire(orderKey(workspaceId), LIVE_TTL_MS * 2)
-          .pexpire(tabs, LIVE_TTL_MS * 2);
-        await recordBeat(write, workspaceId, now, {
+        const [liveCount, counted, viewed] = admitted;
+        await recordBeat(client.multi(), workspaceId, now, {
           liveCount,
-          isVisit: isNew && arrival === "entrance",
-          isPageView,
+          isVisit: counted === 1 && arrival === "entrance",
+          isPageView: viewed === 1,
           page: beat.page,
           title: beat.title,
           referrer: beat.referrer,
@@ -241,17 +238,13 @@ const listRoute = createRoute({
     "Each tab of a page with the widget beats once a minute while it is visible, and leaves the list 90 seconds after its last beat. It holds no cookie and no stored ID. `lastHour` holds the most tabs open at once in each of the last 60 minutes, oldest first. Null `visitors` or `lastHour` means the server cannot tell now.",
   request: { params: workspaceParams },
   responses: {
-    200: {
-      description: "The live tabs",
-      content: {
-        "application/json": {
-          schema: z.object({
-            visitors: z.array(LiveVisitorSchema).nullable(),
-            lastHour: z.array(Count).length(HOUR_MINUTES).nullable(),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "The live tabs",
+      z.object({
+        visitors: z.array(LiveVisitorSchema).nullable(),
+        lastHour: z.array(Count).length(HOUR_MINUTES).nullable(),
+      }),
+    ),
     ...MEMBER_ERRORS,
   },
 });
@@ -263,10 +256,10 @@ const countRoute = createRoute({
   summary: "Count the tabs of the site open now",
   request: { params: workspaceParams },
   responses: {
-    200: {
-      description: "The count, or null when the server cannot tell now",
-      content: { "application/json": { schema: z.object({ count: z.number().int().nullable() }) } },
-    },
+    200: jsonAnswer(
+      "The count, or null when the server cannot tell now",
+      z.object({ count: Count.nullable() }),
+    ),
     ...MEMBER_ERRORS,
   },
 });
@@ -296,16 +289,12 @@ const statsRoute = createRoute({
     "Counted by the hour with no cookie and no stored ID, and kept 182 days; the stored hours are at most about a minute behind. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now, as for analytics. `previous` holds the numbers of a period of the same length just before, or null when the stored hours do not reach back to its start. A visit is a tab that opened from another site or from nowhere; a page view is a tab that opened, or one whose page changed. `series` holds the visits per day in `tz`, oldest first. `peak` is the busiest minute, by the most tabs open at once. `pages` and `referrers` list the top 8, with a null `referrer` for none; an hour keeps at most 200 distinct pages and 200 referrers. `chats` counts the conversations that visitors started in the period, leaving out the welcome chat and test visitors.",
   request: { params: workspaceParams, query: AnalyticsQuery },
   responses: {
-    200: {
-      description: "The stats",
-      content: { "application/json": { schema: VisitorStatsSchema } },
-    },
+    200: jsonAnswer("The stats", VisitorStatsSchema),
     ...MEMBER_ERRORS,
     ...INVALID,
   },
 });
 
-/** Each value once, without the nulls. */
 const distinct = (values: (string | null)[]) =>
   [...new Set(values)].filter((value) => value !== null);
 

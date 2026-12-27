@@ -308,7 +308,8 @@ legend.tool-label + * {
   font-size: 22px;
 }
 
-.tool-trio {
+.tool-trio,
+.tool-chips {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
@@ -321,12 +322,6 @@ legend.tool-label + * {
 
 .tool-trio .tool-unit {
   padding-right: 8px;
-}
-
-.tool-chips {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
 }
 
 .tool-chip {
@@ -510,14 +505,6 @@ legend.tool-label + * {
   font-size: 15px;
 }
 
-.tool-pane.is-invalid .tool-big,
-.tool-pane.is-invalid .tool-verdict,
-.tool-pane.is-invalid .tool-visual,
-.tool-pane.is-invalid .tool-stats,
-.tool-pane.is-invalid .tool-note {
-  opacity: .3;
-}
-
 .tool-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -564,10 +551,6 @@ legend.tool-label + * {
 
 .tool-stats dt[data-swatch="wrap"] {
   --swatch: var(--tool-wrap);
-}
-
-.tool-stats dt span {
-  display: contents;
 }
 
 .tool-stats dd {

@@ -2,10 +2,9 @@ import { expect, test } from "vitest";
 import { merge } from "./chat.tsx";
 import type { ChatMessage } from "./client.ts";
 
-function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
+function message(overrides: Partial<ChatMessage>): ChatMessage {
   return {
     id: "m1",
-    conversationId: "conv1",
     seq: "1",
     kind: "text",
     fromVisitor: false,
@@ -22,7 +21,6 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
     outboundId: null,
     buttons: [],
     rating: null,
-    createdAt: "2026-12-19T15:00:00.000Z",
     ...overrides,
   };
 }

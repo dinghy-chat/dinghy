@@ -10,7 +10,10 @@ async function* cut(bytes: Uint8Array, size: number): AsyncGenerator<Uint8Array>
 }
 
 /** The object put together again from its parts, with the stream cut every `size` bytes. */
-async function read(text: string, size = text.length): Promise<Record<string, unknown>> {
+async function read(
+  text: string,
+  size = Buffer.byteLength(text),
+): Promise<Record<string, unknown>> {
   const object: Record<string, unknown> = {};
   for await (const part of readJsonObject(cut(Buffer.from(text), size), ARRAYS, LIMIT)) {
     if ("value" in part) object[part.key] = part.value;
@@ -44,6 +47,34 @@ describe("one JSON object read in pieces", () => {
       expect(await read(text)).toEqual(WHOLE);
     }
     expect(await read(" {} \n")).toEqual({});
+  });
+
+  test("gives a complete row before reading the rest of the array", async () => {
+    let readRest = false;
+    async function* chunks() {
+      yield Buffer.from('{"rows":[1,');
+      readRest = true;
+      yield Buffer.from("2]}");
+    }
+    const parts = readJsonObject(chunks(), ARRAYS, LIMIT);
+    expect((await parts.next()).value).toEqual({ key: "rows", items: [1] });
+    expect(readRest).toBe(false);
+    expect((await parts.next()).value).toEqual({ key: "rows", items: [2] });
+    expect((await parts.next()).done).toBe(true);
+  });
+
+  test("refuses malformed UTF-8 inside a string", async () => {
+    const bytes = Buffer.from('{"rows":["é"]}', "latin1");
+    await expect(readJsonObject(cut(bytes, 1), ARRAYS, LIMIT).next()).rejects.toBeInstanceOf(
+      BadJsonError,
+    );
+  });
+
+  test("counts retained keys towards the byte limit", async () => {
+    const key = "x".repeat(LIMIT / 2);
+    await expect(read(JSON.stringify({ [key]: 1, [`${key}y`]: 2 }), 64)).rejects.toThrow(
+      "too large",
+    );
   });
 
   test("holds one row at a time, not the array", async () => {

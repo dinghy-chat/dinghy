@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
-import { createImportHttp, nodeTransport, retryTime } from "./http.ts";
+import { createImportHttp, retryTime } from "./http.ts";
 import { RetryLater, SourceError } from "./source.ts";
 
 const API = { origin: "https://api.tool.test", headers: { authorization: "Basic secret" } };
@@ -72,8 +72,26 @@ describe("the import's HTTP client", () => {
   });
 
   test("a name that resolves to a private address is refused by the real client", async () => {
-    const http = createImportHttp({ api: null, transport: nodeTransport });
-    await expect(http.file("http://localhost/", 10)).rejects.toThrow();
+    const http = createImportHttp({ api: null });
+    await expect(http.file("http://localhost/", 10)).rejects.toThrow("private address");
+  });
+
+  test("redirects and rate limits release their unread responses", async () => {
+    const discarded: string[] = [];
+    const http = createImportHttp({
+      api: API,
+      transport: async (url) => ({
+        status: url.pathname === "/move" ? 302 : 429,
+        location: "/pause",
+        retryAfter: "30",
+        discard: () => discarded.push(url.pathname),
+        read: async () => {
+          throw new Error("unexpected body read");
+        },
+      }),
+    });
+    await expect(http.json("https://api.tool.test/move")).rejects.toBeInstanceOf(RetryLater);
+    expect(discarded).toEqual(["/move", "/pause"]);
   });
 
   test("a form goes over https only, with no API credential, and follows no redirect", async () => {
@@ -102,6 +120,7 @@ describe("the import's HTTP client", () => {
     const { transport } = tool([
       ["https://api.tool.test/limited", { status: 429, retryAfter: "120" }],
       ["https://api.tool.test/crisp", { status: 420 }],
+      ["https://api.tool.test/busy", { status: 503, retryAfter: "180" }],
       ["https://api.tool.test/down", { status: 503, json: { message: "Maintenance" } }],
     ]);
     const http = createImportHttp({ api: API, transport, now: () => now });
@@ -110,6 +129,9 @@ describe("the import's HTTP client", () => {
     expect((limited as RetryLater).at.toISOString()).toBe("2026-12-01T10:02:00.000Z");
     const crisp = await http.json("https://api.tool.test/crisp").catch((error) => error);
     expect((crisp as RetryLater).at.toISOString()).toBe("2026-12-01T10:01:00.000Z");
+    await expect(http.json("https://api.tool.test/busy")).rejects.toMatchObject({
+      at: new Date(now + 180_000),
+    });
     await expect(http.json("https://api.tool.test/down")).rejects.toThrow(
       "api.tool.test answered 503: Maintenance",
     );

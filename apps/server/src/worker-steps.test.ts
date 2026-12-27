@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { hungServer } from "../test/hung-server.ts";
+import { untilWaiting } from "../test/locks.ts";
+import { MAX_ATTEMPTS } from "./alerts.ts";
 import {
+  alertDelivery,
   attachment,
   conversation,
   message,
@@ -18,6 +21,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { noLive } from "./live.ts";
 import { createMailer } from "./mailer.ts";
 import { workerState } from "./metrics.ts";
 import { type ObjectStore, s3Store } from "./storage.ts";
@@ -39,7 +43,6 @@ let hung: Awaited<ReturnType<typeof hungServer>>;
 
 beforeEach(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   app = database.connect("app").db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker").db;
@@ -86,8 +89,7 @@ async function space(name: string) {
   return { workspaceId, operatorId, visitorId };
 }
 
-/** A scheduled message whose time came. Answers whether the worker took it. */
-async function dueMessage({
+async function scheduleAndWaitForSend({
   workspaceId,
   operatorId,
   visitorId,
@@ -111,13 +113,15 @@ async function dueMessage({
       dueAt: new Date(),
     })
     .returning({ id: outboundMessage.id });
-  return async () => {
-    const [now] = await owner
-      .select({ status: outboundMessage.status })
-      .from(outboundMessage)
-      .where(eq(outboundMessage.id, row?.id ?? ""));
-    return now?.status;
-  };
+  await expect
+    .poll(async () => {
+      const [now] = await owner
+        .select({ status: outboundMessage.status })
+        .from(outboundMessage)
+        .where(eq(outboundMessage.id, row?.id ?? ""));
+      return now?.status;
+    }, WAIT)
+    .toBe("sent");
 }
 
 test("a scheduled message goes out while the file store hangs", async () => {
@@ -128,8 +132,7 @@ test("a scheduled message goes out while the file store hangs", async () => {
   const worker = start({ store: hungStore(), deleteTimeoutMs: NEVER_MS });
   try {
     await expect.poll(() => hung.counts.opened, WAIT).toBe(DELETE_REQUESTS);
-    const status = await dueMessage(acme);
-    await expect.poll(status, WAIT).toBe("sent");
+    await scheduleAndWaitForSend(acme);
     // One run of the step at a time, however many passes went by.
     expect(hung.counts).toEqual({ opened: DELETE_REQUESTS, closed: 0 });
   } finally {
@@ -158,8 +161,7 @@ test("a scheduled message goes out while the mail server hangs on a removal's wa
   });
   try {
     await expect.poll(() => hung.counts.opened, WAIT).toBeGreaterThan(0);
-    const status = await dueMessage(acme);
-    await expect.poll(status, WAIT).toBe("sent");
+    await scheduleAndWaitForSend(acme);
     // The mailer gives a server 10 seconds to greet. The message did not wait for that.
     expect(hung.counts.closed).toBe(0);
   } finally {
@@ -178,8 +180,7 @@ test("a step that is stuck stops the heartbeat, and one that only waits does not
   try {
     await expect.poll(() => hung.counts.opened, WAIT).toBe(DELETE_REQUESTS);
     // The passes go on, and still no heartbeat says so.
-    const status = await dueMessage(acme);
-    await expect.poll(status, WAIT).toBe("sent");
+    await scheduleAndWaitForSend(acme);
     expect(await workerState(workerDb)).toBe("none");
   } finally {
     hung.close();
@@ -246,8 +247,7 @@ test("a deleted workspace stays until its last stored file is gone", async () =>
     await expect.poll(() => owner.$count(message, eq(message.workspaceId, workspaceId))).toBe(0);
     // More passes of the loop, each with a purge, while the file is still there.
     for (let pass = 0; pass < 3; pass++) {
-      const status = await dueMessage(await space(`Neighbour ${pass}`));
-      await expect.poll(status, WAIT).toBe("sent");
+      await scheduleAndWaitForSend(await space(`Neighbour ${pass}`));
     }
     expect(await rowsLeft()).toBe(1);
     expect(isFileGone).toBe(false);
@@ -259,3 +259,81 @@ test("a deleted workspace stays until its last stored file is gone", async () =>
     await worker.stop();
   }
 }, 60_000);
+
+async function pendingReply(attempts: number) {
+  const { workspaceId, visitorId, operatorId } = await space("Replies");
+  await owner.update(visitor).set({ email: "reader@example.com" }).where(eq(visitor.id, visitorId));
+  const conversationId = randomUUID();
+  const messageId = randomUUID();
+  await owner.insert(conversation).values({ id: conversationId, workspaceId, visitorId });
+  await owner.insert(message).values({
+    workspaceId,
+    conversationId,
+    id: messageId,
+    seq: 1n,
+    kind: "text",
+    body: "Reply",
+    authorOperatorId: operatorId,
+    clientId: randomUUID(),
+  });
+  await owner.insert(alertDelivery).values({
+    workspaceId,
+    conversationId,
+    visitorId,
+    messageId,
+    channel: "email",
+    eventSeq: 1n,
+    attempts,
+  });
+  return { workspaceId, visitorId, messageId };
+}
+
+test("a worker that stops while planning an email leaves it for the next worker", async () => {
+  const { messageId } = await pendingReply(0);
+  const sent: string[] = [];
+  const mailer = {
+    async send(to: string) {
+      sent.push(to);
+    },
+  };
+  // Hold the reply while the worker tries to lock it for the email.
+  let stopped: Promise<void> | undefined;
+  await owner.transaction(async (tx) => {
+    await tx.select().from(message).where(eq(message.id, messageId)).for("update");
+    const worker = start({ mailer });
+    try {
+      await untilWaiting(owner);
+    } finally {
+      stopped = worker.stop();
+    }
+  });
+  await stopped;
+  expect(sent).toEqual([]);
+  const next = start({ mailer });
+  try {
+    await expect.poll(() => sent, WAIT).toEqual(["reader@example.com"]);
+  } finally {
+    await next.stop();
+  }
+});
+
+test("operators see a failed reply after the final worker crash", async () => {
+  const { workspaceId, visitorId } = await pendingReply(MAX_ATTEMPTS);
+  const notices: unknown[] = [];
+  const worker = start({
+    signals: {
+      ...noLive,
+      tell(id, notice) {
+        notices.push([id, notice]);
+      },
+    },
+  });
+  try {
+    await expect
+      .poll(async () => (await owner.select().from(alertDelivery))[0]?.outcome, WAIT)
+      .toBe("failed");
+  } finally {
+    await worker.stop();
+  }
+  expect(notices).toEqual([[workspaceId, { kind: "receipts", visitorId }]]);
+});

@@ -94,10 +94,10 @@ export function ThreadSkeleton() {
 }
 
 /** A settings page's rows: a title and its help on the left, a control on the right. */
-export function PageSkeleton({ rows = 3 }: { rows?: number }) {
+export function PageSkeleton() {
   return (
     <Skeleton>
-      {NAMES.slice(0, rows).map((name, index) => (
+      {NAMES.slice(0, 3).map((name, index) => (
         <div key={name} className="page-row">
           <div className="bone-lines">
             <Bone width={name} height={15} />
@@ -112,10 +112,10 @@ export function PageSkeleton({ rows = 3 }: { rows?: number }) {
 }
 
 /** The Contacts table: a face and a name, then the other columns. */
-export function TableSkeleton({ rows = 6 }: { rows?: number }) {
+export function TableSkeleton() {
   return (
     <Skeleton className="table-skeleton">
-      {NAMES.slice(0, rows).map((name, index) => (
+      {NAMES.slice(0, 6).map((name, index) => (
         <div key={name} className="bone-row">
           <Bone width={32} height={32} round />
           <div className="bone-lines">
@@ -141,7 +141,7 @@ function StatBones() {
     <div className="stats">
       {NAMES.slice(0, 4).map((name) => (
         <div key={name} className="stat bone-lines">
-          <Bone width={name} height={12} />
+          <Bone width={name} />
           <Bone width={72} height={30} />
           <Bone width="60%" height={11} />
         </div>
@@ -219,10 +219,10 @@ function RowsBones({ count }: { count: number }) {
 }
 
 /** A short list, such as a webhook's deliveries. */
-export function ListSkeleton({ count = 3 }: { count?: number }) {
+export function ListSkeleton() {
   return (
     <Skeleton>
-      <RowsBones count={count} />
+      <RowsBones count={3} />
     </Skeleton>
   );
 }
@@ -235,7 +235,7 @@ export function SideSkeleton() {
         <Bone width="100%" height="100%" />
       </span>
       <div className="nav">
-        {[58, 74, 62, 70, 64].map((width) => (
+        {[58, 74, 62, 70, 82, 64].map((width) => (
           <div key={width} className="bone-nav">
             <Bone width={18} height={18} />
             <Bone width={width} height={13} />

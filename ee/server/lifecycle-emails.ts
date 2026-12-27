@@ -31,7 +31,7 @@ export interface MailContext {
   signInUrl: string;
   /** The owner's own stop link, in onboarding emails only. */
   stopUrl: string | undefined;
-  days: { readOnly: number };
+  readOnlyDays: number;
   payUntil: Date;
   deleteOn: Date;
   endsOn: Date | null;
@@ -104,7 +104,7 @@ const text = {
     `${name} stays on until ${date(endsOn)}`,
   cancellationBody: (c: MailContext): Paragraph[] => [
     `We got your cancellation for ${c.name}. Everything keeps working until ${date(c.endsOn)}.`,
-    `After that, the chat goes off and the workspace stays read-only for ${c.days.readOnly} days, ` +
+    `After that, the chat goes off and the workspace stays read-only for ${c.readOnlyDays} days, ` +
       "so your team can still read conversations and download an export. Then we delete it.",
     ["Changed your mind? You can ", link("renew any time", c.settingsUrl("billing")), "."],
     "And if you have a minute, I'd love to know why you're leaving. Just reply.",
@@ -114,7 +114,7 @@ const text = {
     `A quick reminder that your plan for ${c.name} ends on ${date(c.endsOn)}. The chat goes ` +
       "off then, and nobody can reply.",
     ["To keep it running, ", link("renew your plan", c.settingsUrl("billing")), "."],
-    `If you're done with it, no problem. You can still download an export for ${c.days.readOnly} ` +
+    `If you're done with it, no problem. You can still download an export for ${c.readOnlyDays} ` +
       "days after that.",
   ],
   paymentFailedSubject: (name: string) => `The payment for ${name} didn't go through`,
@@ -182,7 +182,7 @@ const text = {
   ],
   deletedSubject: (name: string) => `${name} has been deleted`,
   deletedBody: (c: MailContext): Paragraph[] => [
-    `${c.name} was read-only for ${c.days.readOnly} days, so we've now closed it. Its ` +
+    `${c.name} was read-only for ${c.readOnlyDays} days, so we've now closed it. Its ` +
       "conversations, images and files are being removed, and backup copies expire within 30 days.",
     [
       "Your Dinghy account stays. If you ever want to start again, ",

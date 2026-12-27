@@ -1,5 +1,5 @@
 import { parseQuery, queryNumber } from "./tool-math.js";
-import { pct, setVar, TOOLS } from "./tool-results.js";
+import { setPercent, TOOLS } from "./tool-results.js";
 
 const URL_WRITE_DELAY_MS = 300;
 const COPIED_LABEL_MS = 1800;
@@ -14,6 +14,7 @@ const ICONS = {
 };
 
 const results = new WeakMap();
+const copyTimers = new WeakMap();
 
 /** The inputs by name, or null when a field is empty or breaks its min, max or step. */
 function readInputs(pane) {
@@ -71,7 +72,7 @@ function update(pane) {
     if (button.dataset.label) button.querySelector("span").textContent = button.dataset.label;
   }
   for (const link of pane.querySelectorAll("a[data-link], a[data-href]")) {
-    if (!result) {
+    if (!result || (link.dataset.link && !result.links)) {
       link.removeAttribute("href");
       link.setAttribute("aria-disabled", "true");
       continue;
@@ -94,7 +95,7 @@ function update(pane) {
   results.set(pane, result);
   for (const target of pane.querySelectorAll("[data-out]")) {
     const chars = showValue(target, result.out[target.dataset.out] ?? "");
-    if (target.classList.contains("tool-big")) setVar(target, "--chars", String(Math.max(3, chars)));
+    if (target.classList.contains("tool-big")) target.style.setProperty("--chars", String(Math.max(3, chars)));
   }
   verdict.textContent = result.verdict.text;
   verdict.dataset.tone = result.verdict.tone;
@@ -106,7 +107,7 @@ function syncControls(pane) {
   for (const range of pane.querySelectorAll("[data-for]")) {
     const field = pane.querySelector(`[name="${range.dataset.for}"]`);
     if (field.value !== "" && document.activeElement !== range) range.value = field.value;
-    setVar(range, "--fill", pct(((range.valueAsNumber - range.min) / (range.max - range.min)) * 100));
+    setPercent(range, "--fill", ((range.valueAsNumber - range.min) / (range.max - range.min)) * 100);
   }
   for (const chip of pane.querySelectorAll("[data-preset]")) {
     const field = pane.querySelector(`[name="${chip.dataset.preset}"]`);
@@ -210,9 +211,10 @@ async function copy(card, button) {
     label.textContent = "Copy failed";
   }
   pane.querySelector("[data-status]").textContent = label.textContent;
-  setTimeout(() => {
+  clearTimeout(copyTimers.get(button));
+  copyTimers.set(button, setTimeout(() => {
     label.textContent = button.dataset.label;
-  }, COPIED_LABEL_MS);
+  }, COPIED_LABEL_MS));
 }
 
 function decorateButtons(card) {

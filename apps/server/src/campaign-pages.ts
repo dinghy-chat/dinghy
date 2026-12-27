@@ -8,8 +8,7 @@ import {
   frequencyBlocker,
   variantAndButtons,
 } from "./campaign-entry.ts";
-import type { CampaignCount } from "./campaign-parts.ts";
-import { sendsEmail } from "./campaign-parts.ts";
+import { type CampaignCount, sendsEmail } from "./campaign-parts.ts";
 import { tally } from "./campaign-results.ts";
 import { campaign } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";

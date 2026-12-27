@@ -22,7 +22,6 @@ const ok = async () => {};
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -96,8 +95,8 @@ test("a change that was refused, or changed nothing, leaves no line", async () =
   const { person, call, history } = await team();
   const ben = await person("member", "Ben");
   expect((await call("PATCH", "", { name: "Mine" }, ben.cookie)).status).toBe(403);
-  await call("PATCH", `/members/${ben.id}`, { role: "member" });
-  await call("PATCH", "", { name: "Acme" });
+  expect((await call("PATCH", `/members/${ben.id}`, { role: "member" })).status).toBe(200);
+  expect((await call("PATCH", "", { name: "Acme" })).status).toBe(200);
   expect((await history()).entries).toEqual([]);
 });
 
@@ -123,6 +122,7 @@ test("a long history comes in pages, with each line once", async () => {
   const first = await history();
   expect(first.entries).toHaveLength(50);
   const second = await history(`?before=${encodeURIComponent(first.next ?? "")}`);
+  expect(second.entries).toHaveLength(10);
   expect(second.next).toBeNull();
   const names = [...first.entries, ...second.entries].map((entry) => entry.target);
   expect(new Set(names).size).toBe(60);

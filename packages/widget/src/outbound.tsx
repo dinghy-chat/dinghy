@@ -6,7 +6,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Answer, Client, Waiting } from "./client.ts";
 import { emit } from "./page-events.ts";
-import { CloseButton, type Line } from "./panel.tsx";
+import { type Line, PanelButton } from "./panel.tsx";
 import {
   chosenButton,
   OUTBOUND_ANSWERED_MAX,
@@ -72,6 +72,8 @@ const without =
 
 interface Options {
   open: boolean;
+  hasLanguage: boolean;
+  alive: { current: boolean };
   /** The visitor can see the open chat now. */
   seeing: boolean;
   /** Opens the chat without taking the page's focus. */
@@ -90,7 +92,7 @@ export function useOutbound(
   context: WidgetContext,
   client: Client,
   token: string | null,
-  { open, seeing, reveal, beat }: Options,
+  { open, seeing, reveal, beat, hasLanguage, alive }: Options,
 ) {
   const [fetched, setWaiting] = useState<Waiting[]>([]);
   const [pages, setPages] = useState<Waiting[]>([]);
@@ -104,16 +106,16 @@ export function useOutbound(
   const closedHere = useRef(false);
   const wasOpen = useRef(open);
 
-  const markRead = (ids: string[]) => setRead(adding(ids));
-
   /** The page campaigns whose time came on this page, each asked for once. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: `beat` says the loader added one.
   useEffect(() => {
+    if (!hasLanguage) return;
     for (const id of context.pages ?? []) {
       if (askedPages.current.has(id)) continue;
       askedPages.current.add(id);
       client.showPage(token, id, language()).then(
         (one) => {
+          if (!alive.current) return;
           emit(context, "message:received", received(one));
           setPages((current) => [...current, one]);
         },
@@ -122,7 +124,7 @@ export function useOutbound(
         },
       );
     }
-  }, [beat, client, context, token]);
+  }, [alive, beat, client, context, hasLanguage, token]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `asked`, `beat` and `open` ask for a fetch.
   useEffect(() => {
@@ -192,7 +194,7 @@ export function useOutbound(
   /** A chosen button reads the message, and the page hears of the read the first time. */
   const readBy = (one: Choosable, button: OutboundButton) => {
     if (read.has(one.id)) return;
-    markRead([one.id]);
+    setRead(adding([one.id]));
     emit(context, "outbound:read", { ...idsOf(one), button: chosenButton(button) });
   };
 
@@ -318,7 +320,7 @@ export function PreviewCard({
         {message}
       </div>
       {children}
-      <CloseButton label={t("outboundClose")} onClick={onClose} />
+      <PanelButton label={t("outboundClose")} onClick={onClose} />
     </aside>
   );
 }

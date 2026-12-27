@@ -31,8 +31,8 @@ describe("createCache", () => {
   test("clear drops every key, and a load running meanwhile answers its own callers only", async () => {
     const cached = createCache<string>(MINUTE, 10);
     await cached("a", async () => "a1", 0);
-    let finish = (_value: string) => {};
-    const running = cached("b", () => new Promise<string>((resolve) => (finish = resolve)), 0);
+    const { promise, resolve: finish } = Promise.withResolvers<string>();
+    const running = cached("b", () => promise, 0);
     cached.clear();
     finish("b1");
     expect(await running).toBe("b1");

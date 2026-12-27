@@ -176,7 +176,6 @@ export function registerChatPage(app: App, { db, rateLimit, uploadsOrigin }: Cha
       return space === undefined ? null : { ...link, ...space, access };
     });
     if (found === null) return expired();
-    // A visitor from before languages has none, and the page follows the widget's setting then.
     const locale = found.locale ?? "en";
     const words = CHAT_PAGE_TEXT[locale];
     if (found.access !== "active") return refuse(403, locale, words.unavailable);

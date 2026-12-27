@@ -25,7 +25,6 @@ let app: Database;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const owner = database.connect("migrator").db;
   // One connection, so the search without a context reuses one that had a workspace set.
   app = database.connect("app", 1).db;

@@ -65,7 +65,6 @@ const selectChangeRequests = (tx: Transaction, workspaceId: string, condition: S
     )
     .where(and(eq(draftChangeRequest.workspaceId, workspaceId), condition));
 
-/** The change requests that match, with their draft's conversation and key. */
 async function changeRequestsWhere(
   tx: Transaction,
   workspaceId: string,

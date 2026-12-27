@@ -5,6 +5,7 @@ import type { Transaction } from "./db/tenant.ts";
 import { sha256Hex } from "./identity.ts";
 import { lockVisitors } from "./journey.ts";
 import { isChat, lockWorkspace, recordConversationChanges } from "./messages.ts";
+import { RECENT_IDS_KEPT } from "./track.ts";
 
 /**
  * Moves everything of the anonymous visitor that this browser token names into the signed-in
@@ -138,7 +139,8 @@ async function moveVisitorRows(
     WHERE s.workspace_id = ${workspaceId} AND s.visitor_id = ${sourceId} AND NOT EXISTS (
       SELECT 1 FROM outbound_dedupe AS t WHERE t.workspace_id = s.workspace_id
         AND t.visitor_id = ${targetId} AND t.dedupe_key = s.dedupe_key)`);
-  // An event both tracked adds its counts and spans both periods.
+  // IDs are newest first, without individual timestamps. Take turns by position so neither
+  // visitor's full list displaces the other visitor's latest IDs.
   await tx.execute(sql`
     INSERT INTO contact_event (workspace_id, visitor_id, name, count, first_at, last_at, recent_ids)
     SELECT workspace_id, ${targetId}, name, count, first_at, last_at, recent_ids
@@ -146,6 +148,14 @@ async function moveVisitorRows(
     ON CONFLICT (workspace_id, visitor_id, name) DO UPDATE SET
       count = contact_event.count + excluded.count,
       first_at = least(contact_event.first_at, excluded.first_at),
-      last_at = greatest(contact_event.last_at, excluded.last_at)`);
+      last_at = greatest(contact_event.last_at, excluded.last_at),
+      recent_ids = ARRAY(
+        SELECT id FROM (
+          SELECT * FROM unnest(contact_event.recent_ids) WITH ORDINALITY
+          UNION ALL
+          SELECT * FROM unnest(excluded.recent_ids) WITH ORDINALITY
+        ) AS ids(id, position)
+        GROUP BY id ORDER BY min(position), id LIMIT ${RECENT_IDS_KEPT}
+      )`);
   return moved.map((row) => row.id);
 }

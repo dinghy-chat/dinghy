@@ -83,16 +83,16 @@ export function billingState(
   // Only `chat free` makes a workspace active with no subscription.
   if (active && row === null) return { state: "free", date: null, payWith };
   if (!active || row === null) return { state: "pending", date: null, payWith };
+  // Ended, and the worker has not made it read-only yet.
+  if (row.status !== null && ENDED.has(row.status)) {
+    return { state: "ending", date: day(now), payWith };
+  }
   if (row.paymentFailedAt !== null) {
     return {
       state: "payment_failed",
       date: day(addDays(row.paymentFailedAt, GRACE_DAYS)),
       payWith,
     };
-  }
-  // Ended, and the worker has not made it read-only yet.
-  if (row.status !== null && ENDED.has(row.status)) {
-    return { state: "ending", date: day(now), payWith };
   }
   return {
     state: row.cancelAtPeriodEnd ? "ending" : "active",
@@ -290,19 +290,25 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       .orderBy(subscription.workspaceId)
       .limit(batch)
       .for("update", { skipLocked: true });
-    const due = rows.filter((row) => nextStep(row, now) !== null);
-    for (const row of due) {
+    if (rows.length > 0) {
       await tx
         .update(subscription)
         .set({ claimedUntil: new Date(now.getTime() + CLAIM_MS) })
-        .where(eq(subscription.workspaceId, row.workspaceId));
+        .where(
+          inArray(
+            subscription.workspaceId,
+            rows.map((row) => row.workspaceId),
+          ),
+        );
     }
-    return due;
+    return rows;
   });
 
   for (const row of claimed) {
     try {
-      await act(row);
+      const step = nextStep(row, now);
+      if (step === "read_only") await makeReadOnly(row);
+      if (step === "delete") await deleteAfterCheck(row);
     } catch (err) {
       // The claim runs out, and a later pass tries again.
       logger.warn({ err, workspaceId: row.workspaceId }, "a lifecycle step failed and will retry");
@@ -312,19 +318,13 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   await clearDeletedBilling(db, billing, logger);
   return claimed.length;
 
-  async function act(row: Claimed) {
-    const step = nextStep(row, now);
-    if (step === "read_only") await makeReadOnly(row);
-    if (step === "delete") await deleteAfterCheck(row);
-  }
-
   async function makeReadOnly(row: Claimed) {
     // A payment whose webhook never came keeps the workspace, even after a cancellation: the
     // owner may have paid again through a new Checkout. After 7 days of failed payments, Dinghy
     // ends the subscription itself, so a late retry never charges for a read-only workspace and
     // paying again is always a new Checkout.
-    if (await keptByPayment(row)) return;
-    if (row.status !== null && !ENDED.has(row.status)) await billing.cancelAll(row.customerId);
+    const ended = row.status === null || ENDED.has(row.status);
+    if (await keptByPayment(row, ended ? "check" : "cancel_unpaid")) return;
     const written = await withWorkspace(db, row.workspaceId, async (tx) => {
       // The guards name the fields that decide the step, not the revision, because the webhook of
       // the worker's own cancel moves it. A payment since the claim clears the failure or makes the
@@ -354,14 +354,11 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   }
 
   /** Stripe is the record: a payment whose webhook never came, or a new subscription, keeps it. */
-  async function keptByPayment(row: Claimed): Promise<boolean> {
-    if (await billing.customerGone(row.customerId)) return false;
-    const live = (await billing.listSubscriptions(row.customerId)).find((one) =>
-      PAID.has(one.status ?? ""),
-    );
-    if (live === undefined) return false;
+  async function keptByPayment(row: Claimed, action: "check" | "cancel_unpaid"): Promise<boolean> {
+    const paidId = await billing.settleSubscriptions(row.customerId, action);
+    if (paidId === undefined) return false;
     logger.warn({ workspaceId: row.workspaceId }, "a paid subscription stopped a lifecycle step");
-    await billing.apply(null, row.workspaceId, live.id);
+    await billing.apply(null, row.workspaceId, paidId);
     await withWorkspace(db, row.workspaceId, (tx) =>
       tx
         .update(subscription)
@@ -372,9 +369,7 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   }
 
   async function deleteAfterCheck(row: Claimed) {
-    if (await keptByPayment(row)) return;
-    // A subscription that still retries a payment would charge for a deleted workspace.
-    await billing.cancelAll(row.customerId);
+    if (await keptByPayment(row, "cancel_unpaid")) return;
     const deleted = await withWorkspace(db, row.workspaceId, async (tx) => {
       const [unchanged] = await tx
         .select({ id: subscription.workspaceId })
@@ -550,11 +545,11 @@ async function sendLifecycleEmails({
       .orderBy(lifecycleEmail.dueAt)
       .limit(batch)
       .for("update", { skipLocked: true });
-    for (const row of rows) {
+    if (rows.length > 0) {
       await tx
         .update(lifecycleEmail)
         .set({ claimedUntil: new Date(now.getTime() + CLAIM_MS) })
-        .where(isEmail(row));
+        .where(or(...rows.map(isEmail)));
     }
     return rows;
   });
@@ -594,7 +589,7 @@ async function sendLifecycleEmails({
         stopUrl: isOnboarding
           ? onboardingStopUrl(publicUrl, secret, email.workspaceId, owner.operatorId)
           : undefined,
-        days: MAIL_DAYS,
+        readOnlyDays: READ_ONLY_DAYS,
         ...emailDates(email, found.state),
       });
       // Each owner signed in with a link to this address, so their own name is safe here.
@@ -705,15 +700,12 @@ function couponTerms(coupon: StripeCoupon): string {
   return `${off} on the first payment`;
 }
 
-/** The numbers of days that the emails name. */
-const MAIL_DAYS = { readOnly: READ_ONLY_DAYS };
-
 /** When service stops: the period's end, or the end of a failed payment's grace if sooner. */
 function serviceEnd(state: EmailState): Date | null {
   const graceEnd = state.paymentFailedAt && addDays(state.paymentFailedAt, GRACE_DAYS);
   if (graceEnd === null) return state.currentPeriodEnd;
   if (state.currentPeriodEnd === null) return graceEnd;
-  return graceEnd < state.currentPeriodEnd ? graceEnd : state.currentPeriodEnd;
+  return new Date(Math.min(graceEnd.getTime(), state.currentPeriodEnd.getTime()));
 }
 
 /** The dates an email names, from its occurrence and the workspace's state. */
@@ -721,7 +713,7 @@ function emailDates(email: ClaimedEmail, state: EmailState) {
   return {
     payUntil: addDays(email.occurrenceAt, GRACE_DAYS),
     deleteOn: addDays(email.occurrenceAt, READ_ONLY_DAYS),
-    endsOn: email.kind === "ending_soon" ? email.occurrenceAt : serviceEnd(state),
+    endsOn: serviceEnd(state),
   };
 }
 
@@ -746,7 +738,7 @@ async function clearDeletedBilling(db: Database, billing: Billing, logger: Logge
   );
   for (const { workspace_id: workspaceId, stripe_customer_id: customerId } of due.rows) {
     try {
-      await billing.cancelAll(customerId);
+      await billing.settleSubscriptions(customerId, "cancel_all");
       await withWorkspace(db, workspaceId, (tx) =>
         tx
           .update(subscription)

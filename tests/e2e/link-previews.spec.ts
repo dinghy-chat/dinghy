@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { answer, visitor } from "./chat.ts";
+import { answer, SNIPPET, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 // The test server answers this name with the host site, which permits it as a fetch target.
 const GUIDE = "http://docs.example/guide";
 
@@ -55,7 +54,6 @@ test("a pasted link shows its card in the composer, and the card goes out with t
     alice.locator(".bubble-row", { hasText: "thanks" }).locator(".link-card"),
   ).toHaveCount(0);
 
-  // The next draft starts over.
   await reply.fill(`Follow ${GUIDE}`);
   await expect(card).toContainText("Reset your password");
   await reply.press("Enter");

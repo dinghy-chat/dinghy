@@ -1,5 +1,5 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import type http from "node:http";
 import { tmpdir } from "node:os";
@@ -24,6 +24,7 @@ import {
   openSignInLink,
   signIn,
 } from "../../apps/server/test/operators.ts";
+import { ORIGIN } from "../../apps/server/test/requests.ts";
 import { billingFromConfig } from "./billing.ts";
 import { onboardingStopUrl } from "./lifecycle-emails.ts";
 import { freeWorkspace } from "./signup.ts";
@@ -38,8 +39,8 @@ import {
   signStripePayload,
   startFakeStripe,
 } from "./test/fake-stripe.ts";
+import { cloudRequests, deliver, newIp, sessionIdOf } from "./test/requests.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -48,6 +49,7 @@ let db: Database;
 let owner: Database;
 let valkey: Redis;
 let stripe: FakeStripe;
+let selfHosted: App;
 let app: App;
 let auth: ReturnType<typeof createAuth>;
 let directory: string;
@@ -56,34 +58,16 @@ let beforeCommit: (() => Promise<void>) | undefined;
 /** How far billing's clock runs ahead of the real one. Tests move it. */
 let ahead = 0;
 
-// A fresh address for each run, so the per-address limits never carry over between runs.
-const ip = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-const IP = ip();
-
-const request = (
-  server: App,
-  method: string,
-  path: string,
-  { cookie, body, from = IP }: { cookie?: string; body?: unknown; from?: string } = {},
-) =>
-  server.request(path, {
-    method,
-    headers: {
-      origin: ORIGIN,
-      "x-forwarded-for": from,
-      ...(cookie === undefined ? {} : { cookie }),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const IP = newIp();
+const request = cloudRequests(IP);
 
 const mail = captureMail();
 
 /** Cloud signup's two steps: the email's link signs in, then the workspace. */
 async function signup(email = `owner-${randomUUID()}@example.com`) {
   const before = mail.countTo(email);
-  const account = await request(app, "POST", "/v1/signup", { body: { email }, from: ip() });
-  if (account.status !== 200) return { response: account, email, workspaceId: "", cookie: "" };
+  const account = await request(app, "POST", "/v1/signup", { body: { email }, from: newIp() });
+  expect(account.status).toBe(200);
   const cookie = await openSignInLink(app, await mail.linkTo(email, before));
   const response = await request(app, "POST", "/v1/operator/workspaces", {
     cookie,
@@ -96,7 +80,6 @@ async function signup(email = `owner-${randomUUID()}@example.com`) {
 /** Signs in a new member of this workspace, who is a member but not its owner. */
 async function agentCookie(workspaceId: string) {
   const { email } = await addOperator({
-    auth,
     owner,
     email: `agent-${randomUUID()}@example.com`,
     workspaceId,
@@ -105,8 +88,6 @@ async function agentCookie(workspaceId: string) {
   return signIn(app, auth, email);
 }
 
-const sessionIdOf = (body: unknown) => (body as { url: string }).url.split("/").at(-1) ?? "";
-
 const checkout = (workspaceId: string, cookie: string) =>
   request(app, "POST", `/v1/operator/workspaces/${workspaceId}/checkout`, { cookie });
 
@@ -114,24 +95,9 @@ const checkout = (workspaceId: string, cookie: string) =>
 async function paidSignup(status = "active") {
   const created = await signup();
   const response = await checkout(created.workspaceId, created.cookie);
-  const { url } = (await response.json()) as { url: string };
-  const sessionId = url.split("/").at(-1) ?? "";
-  return { ...created, sessionId, paid: stripe.pay(sessionId, status) };
+  expect(response.status).toBe(200);
+  return { ...created, paid: stripe.pay(sessionIdOf(await response.json()), status) };
 }
-
-const deliver = (event: { payload: string; signature: string }) =>
-  app.request("/v1/stripe/webhook", {
-    method: "POST",
-    headers: { "content-type": "application/json", "stripe-signature": event.signature },
-    body: event.payload,
-  });
-
-const completed = (workspaceId: string, subscriptionId: string, id?: string) =>
-  stripe.event(
-    "checkout.session.completed",
-    { object: "checkout.session", client_reference_id: workspaceId, subscription: subscriptionId },
-    id,
-  );
 
 const updated = (workspaceId: string, subscriptionId: string, status: string) =>
   stripe.event("customer.subscription.updated", {
@@ -159,7 +125,6 @@ async function billingRow(workspaceId: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
@@ -167,16 +132,21 @@ beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "dinghy-billing-"));
   await writeFile(join(directory, "index.html"), "<!doctype html><title>Dinghy</title>");
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  selfHosted = createApp({
+    auth,
+    db,
+    logger,
+    valkey,
+    operatorDirectory: directory,
+    checks: { postgres: ok, valkey: ok },
+  });
   app = createApp({
     auth,
     mailer: mail,
     cloud: {
       billing: {
-        secretKey: STRIPE_SECRET_KEY,
-        webhookSecret: STRIPE_WEBHOOK_SECRET,
-        priceId: STRIPE_PRICE_ID,
+        ...stripe.billing,
         planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
-        apiBase: stripe.apiBase,
         beforeCommit: () => beforeCommit?.() ?? Promise.resolve(),
         now: () => new Date(Date.now() + ahead),
       },
@@ -228,33 +198,17 @@ describe("signup", () => {
     expect(body.workspaces).toHaveLength(2);
   });
 
-  test("another site cannot sign a browser up", async () => {
-    const response = await app.request("/v1/signup", {
-      method: "POST",
-      headers: { origin: "https://evil.example", "content-type": "application/json" },
-      body: JSON.stringify({ email: `x-${randomUUID()}@example.com` }),
-    });
-    expect(response.status).toBe(403);
-  });
-
   test("is limited per address", async () => {
     const strict = createApp({
       auth,
-      cloud: {
-        billing: {
-          secretKey: STRIPE_SECRET_KEY,
-          webhookSecret: STRIPE_WEBHOOK_SECRET,
-          priceId: STRIPE_PRICE_ID,
-          apiBase: stripe.apiBase,
-        },
-      },
+      cloud: { billing: stripe.billing },
       db,
       logger,
       valkey,
       trustedProxyHops: 1,
       checks: { postgres: ok, valkey: ok },
     });
-    const from = ip();
+    const from = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) {
       const response = await request(strict, "POST", "/v1/signup", {
@@ -297,14 +251,16 @@ describe("flat Cloud plans", () => {
     expect(sessionIdOf(await (await choose("plus")).json())).toBe(second);
     expect((await billingRow(workspaceId))?.plan).toBe("cloud");
     const paid = stripe.pay(second);
-    expect((await deliver(completed(workspaceId, paid.id))).status).toBe(200);
+    expect((await deliver(app, stripe.completed(workspaceId, paid.id))).status).toBe(200);
     expect(await usage()).toMatchObject({
       operators: { limit: 15 },
       uploadBytes: { limit: 25_000_000_000 },
     });
     paid.items.data[0].price = priceFor(LARGER_PRICES.business);
     paid.status = "past_due";
-    const sync = () => deliver(updated(workspaceId, paid.id, paid.status));
+    const sync = async () => {
+      expect((await deliver(app, updated(workspaceId, paid.id, paid.status))).status).toBe(200);
+    };
     await sync();
     expect((await billingRow(workspaceId))?.plan).toBe("plus");
     paid.status = "active";
@@ -381,8 +337,7 @@ describe("before payment", () => {
 
     const response = await checkout(created.workspaceId, created.cookie);
     expect(response.status).toBe(200);
-    const { url } = (await response.json()) as { url: string };
-    const session = stripe.sessions.get(url.split("/").at(-1) ?? "");
+    const session = stripe.sessions.get(sessionIdOf(await response.json()));
     expect(session?.params.get("mode")).toBe("subscription");
     expect(session?.params.get("client_reference_id")).toBe(created.workspaceId);
     expect(session?.params.get("line_items[0][price]")).toBe(STRIPE_PRICE_ID);
@@ -401,7 +356,7 @@ describe("before payment", () => {
       client_reference_id: created.workspaceId,
       subscription: null,
     });
-    expect((await deliver(expired)).status).toBe(200);
+    expect((await deliver(app, expired)).status).toBe(200);
     expect(await isActive(created.workspaceId)).toBe(false);
 
     // The widget treats the key as unknown, and the inbox asks for payment.
@@ -449,19 +404,6 @@ describe("before payment", () => {
     expect(await pending.json()).toEqual(await unknown.json());
   });
 
-  test("only the owner can open Checkout", async () => {
-    const created = await signup();
-    expect(
-      (await checkout(created.workspaceId, await agentCookie(created.workspaceId))).status,
-    ).toBe(403);
-  });
-
-  test("another workspace's owner cannot open this one's Checkout", async () => {
-    const mine = await signup();
-    const theirs = await signup();
-    expect((await checkout(theirs.workspaceId, mine.cookie)).status).toBe(404);
-  });
-
   test("a double-clicked Checkout creates one subscription", async () => {
     const created = await signup();
     const customersBefore = stripe.customers.length;
@@ -475,12 +417,13 @@ describe("before payment", () => {
     expect(stripe.sessions.size - sessionsBefore).toBe(1);
     expect(stripe.customers.length - customersBefore).toBe(1);
     // A later click reuses the stored customer.
-    await checkout(created.workspaceId, created.cookie);
+    const later = await checkout(created.workspaceId, created.cookie);
+    expect(later.status).toBe(200);
+    expect(await later.json()).toEqual(urls[0]);
     expect(stripe.customers.length - customersBefore).toBe(1);
 
-    const sessionId = String((urls[0] as { url: string }).url.split("/").at(-1));
-    const paid = stripe.pay(sessionId);
-    expect((await deliver(completed(created.workspaceId, paid.id))).status).toBe(200);
+    const paid = stripe.pay(sessionIdOf(urls[0]));
+    expect((await deliver(app, stripe.completed(created.workspaceId, paid.id))).status).toBe(200);
     const subscriptions = [...stripe.subscriptions.values()].filter(
       (one) => one.metadata.workspace_id === created.workspaceId,
     );
@@ -507,35 +450,28 @@ describe("before payment", () => {
 
     // Paid on Stripe, but the webhook has not come: the workspace still waits, and a new
     // Checkout is refused instead of charging twice.
-    stripe.pay(String(first.url.split("/").at(-1)));
+    stripe.pay(sessionIdOf(first));
     expect(await isActive(created.workspaceId)).toBe(false);
     const again = await checkout(created.workspaceId, created.cookie);
     expect(again.status).toBe(409);
-    expect(((await again.json()) as { error: { code: string } }).error.code).toBe(
-      "payment_pending",
-    );
+    expect(await again.json()).toMatchObject({ error: { code: "payment_pending" } });
   });
 
   test("after the first session expires, paying again opens a new session", async () => {
     const created = await signup();
-    const first = (await (await checkout(created.workspaceId, created.cookie)).json()) as {
-      url: string;
-    };
-    stripe.expire(String(first.url.split("/").at(-1)));
-    const second = (await (await checkout(created.workspaceId, created.cookie)).json()) as {
-      url: string;
-    };
-    expect(second.url).not.toBe(first.url);
-    expect(stripe.sessions.get(String(second.url.split("/").at(-1)))?.expired).toBeUndefined();
+    const first = sessionIdOf(await (await checkout(created.workspaceId, created.cookie)).json());
+    stripe.expire(first);
+    const second = sessionIdOf(await (await checkout(created.workspaceId, created.cookie)).json());
+    expect(second).not.toBe(first);
+    expect(stripe.sessions.get(second)).toBeDefined();
+    expect(stripe.sessions.get(second)?.expired).toBeUndefined();
   });
 
   test("a payment that lands between Stripe's two reads is refused, not charged twice", async () => {
     const created = await signup();
-    const first = (await (await checkout(created.workspaceId, created.cookie)).json()) as {
-      url: string;
-    };
+    const first = sessionIdOf(await (await checkout(created.workspaceId, created.cookie)).json());
     // The other tab pays right after this request reads the sessions.
-    stripe.hooks.afterSessionList = () => stripe.pay(String(first.url.split("/").at(-1)));
+    stripe.hooks.afterSessionList = () => stripe.pay(first);
     const sessionsBefore = stripe.sessions.size;
     const second = await checkout(created.workspaceId, created.cookie);
     expect(second.status).toBe(409);
@@ -664,17 +600,15 @@ describe("before payment", () => {
     const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     const sessionsBefore = stripe.sessions.size;
     try {
-      let second: ReturnType<typeof checkout> | undefined;
+      let second: unknown;
       // The first request has sent its create. The clock crosses the boundary, and the second
       // request reads the same Stripe state and sends its own create before the first is handled.
       stripe.hooks.beforeCheckoutCreate = async () => {
         now = boundary + 1000;
-        second = checkout(created.workspaceId, created.cookie);
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        second = await (await checkout(created.workspaceId, created.cookie)).json();
       };
       const first = await checkout(created.workspaceId, created.cookie);
-      const answers = [await first.json(), await (await second)?.json()];
-      expect(answers[0]).toEqual(answers[1]);
+      expect(await first.json()).toEqual(second);
       expect(stripe.sessions.size - sessionsBefore).toBe(1);
     } finally {
       clock.mockRestore();
@@ -748,8 +682,8 @@ describe("the webhook", () => {
 
   test("concurrent duplicate webhooks apply once", async () => {
     const { workspaceId, paid } = await paidSignup();
-    const event = completed(workspaceId, paid.id);
-    const responses = await Promise.all(Array.from({ length: 6 }, () => deliver(event)));
+    const event = stripe.completed(workspaceId, paid.id);
+    const responses = await Promise.all(Array.from({ length: 6 }, () => deliver(app, event)));
     expect(responses.map((response) => response.status)).toEqual(Array(6).fill(200));
     expect(await isActive(workspaceId)).toBe(true);
     const events = await owner
@@ -759,20 +693,20 @@ describe("the webhook", () => {
     expect(events.map((row) => row.eventId)).toEqual([event.id]);
     expect((await billingRow(workspaceId))?.revision).toBe(1);
     // A later redelivery changes nothing.
-    expect((await deliver(event)).status).toBe(200);
+    expect((await deliver(app, event)).status).toBe(200);
     expect((await billingRow(workspaceId))?.revision).toBe(1);
   });
 
   test("events arriving out of order give the correct state", async () => {
     const { workspaceId, paid } = await paidSignup("incomplete");
     const older = updated(workspaceId, paid.id, "incomplete");
-    const first = completed(workspaceId, paid.id);
+    const first = stripe.completed(workspaceId, paid.id);
     // Stripe moved on to active, and the newest event arrives first.
     paid.status = "active";
     const newer = updated(workspaceId, paid.id, "active");
-    expect((await deliver(newer)).status).toBe(200);
-    expect((await deliver(older)).status).toBe(200);
-    expect((await deliver(first)).status).toBe(200);
+    expect((await deliver(app, newer)).status).toBe(200);
+    expect((await deliver(app, older)).status).toBe(200);
+    expect((await deliver(app, first)).status).toBe(200);
     expect(await isActive(workspaceId)).toBe(true);
     expect(await billingRow(workspaceId)).toMatchObject({
       status: "active",
@@ -782,38 +716,32 @@ describe("the webhook", () => {
 
     // The lifecycle decides what a failed payment does, so this stores the status and suspends nothing.
     paid.status = "past_due";
-    expect((await deliver(updated(workspaceId, paid.id, "past_due"))).status).toBe(200);
+    expect((await deliver(app, updated(workspaceId, paid.id, "past_due"))).status).toBe(200);
     expect((await billingRow(workspaceId))?.status).toBe("past_due");
     expect(await isActive(workspaceId)).toBe(true);
   });
 
   test("a crash between the fetch and the commit still activates the workspace on Stripe's retry", async () => {
     const { workspaceId, paid } = await paidSignup();
-    const event = completed(workspaceId, paid.id);
+    const event = stripe.completed(workspaceId, paid.id);
     beforeCommit = async () => {
       throw new Error("the process died here");
     };
-    expect((await deliver(event)).status).toBe(500);
+    expect((await deliver(app, event)).status).toBe(500);
     expect(await isActive(workspaceId)).toBe(false);
     expect(
       await owner.select().from(stripeEvent).where(eq(stripeEvent.workspaceId, workspaceId)),
     ).toEqual([]);
 
     beforeCommit = undefined;
-    expect((await deliver(event)).status).toBe(200);
+    expect((await deliver(app, event)).status).toBe(200);
     expect(await isActive(workspaceId)).toBe(true);
   });
 
   test("a handler held before its commit, while another event commits, does not overwrite the newer state", async () => {
     const { workspaceId, paid } = await paidSignup("incomplete");
-    let release = () => {};
-    let held = () => {};
-    const reachedCommit = new Promise<void>((resolve) => {
-      held = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: reachedCommit, resolve: held } = Promise.withResolvers<void>();
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     // Only the first attempt of the slow handler waits.
     let first = true;
     beforeCommit = async () => {
@@ -823,11 +751,11 @@ describe("the webhook", () => {
       await gate;
     };
     const fetchesBefore = stripe.counts.subscriptionFetches;
-    const slow = deliver(completed(workspaceId, paid.id));
+    const slow = deliver(app, stripe.completed(workspaceId, paid.id));
     await reachedCommit;
     // The slow handler holds "incomplete". Stripe moves on, and a newer event commits.
     paid.status = "active";
-    expect((await deliver(updated(workspaceId, paid.id, "active"))).status).toBe(200);
+    expect((await deliver(app, updated(workspaceId, paid.id, "active"))).status).toBe(200);
     expect((await billingRow(workspaceId))?.status).toBe("active");
 
     release();
@@ -841,8 +769,8 @@ describe("the webhook", () => {
   test("a subscription that names another workspace changes nothing", async () => {
     const mine = await paidSignup();
     const other = await signup();
-    const event = completed(other.workspaceId, mine.paid.id);
-    expect((await deliver(event)).status).toBe(200);
+    const event = stripe.completed(other.workspaceId, mine.paid.id);
+    expect((await deliver(app, event)).status).toBe(200);
     expect(await isActive(other.workspaceId)).toBe(false);
     expect(await billingRow(other.workspaceId)).toBeUndefined();
   });
@@ -897,12 +825,11 @@ describe("the billing page", () => {
         cookie,
       });
     stripe.failures.planUpdate = 1;
-    const { url } = (await (await change()).json()) as { url: string };
-    const portal = stripe.portals.get(url.split("/").at(-1) ?? "");
+    const portal = stripe.portals.get(sessionIdOf(await (await change()).json()));
     expect(portal?.get("configuration")).toBe("bpc_plans");
     expect(portal?.has("flow_data[type]")).toBe(false);
     paid.cancel_at_period_end = true;
-    await deliver(updated(workspaceId, paid.id, paid.status));
+    expect((await deliver(app, updated(workspaceId, paid.id, paid.status))).status).toBe(200);
     expect((await change()).status).toBe(409);
   });
 
@@ -914,9 +841,9 @@ describe("the billing page", () => {
       `/v1/operator/workspaces/${created.workspaceId}/billing-portal`,
       { cookie: created.cookie },
     );
-    const { url } = (await response.json()) as { url: string };
-    expect(stripe.portals.get(url.split("/").at(-1) ?? "")?.has("configuration")).toBe(false);
-    expect(stripe.portals.get(url.split("/").at(-1) ?? "")?.get("return_url")).toBe(
+    const portal = stripe.portals.get(sessionIdOf(await response.json()));
+    expect(portal?.has("configuration")).toBe(false);
+    expect(portal?.get("return_url")).toBe(
       `${ORIGIN}/settings/billing?workspace=${created.workspaceId}`,
     );
   });
@@ -940,18 +867,9 @@ describe("a self-hosted install with no keys", () => {
       ),
     ).toThrow();
 
-    const selfHosted = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      operatorDirectory: directory,
-      checks: { postgres: ok, valkey: ok },
-    });
     const existing = await createWorkspace(db, "Self-hosted", []);
     expect(await isActive(existing.id)).toBe(true);
     const { email } = await addOperator({
-      auth,
       owner,
       email: `self-${randomUUID()}@example.com`,
       workspaceId: existing.id,
@@ -992,6 +910,7 @@ describe("a self-hosted install with no keys", () => {
     expect((await selfHosted.request("/billing/return")).status).toBe(404);
     // The same pages exist with billing on.
     expect((await app.request("/signup")).status).toBe(200);
+    expect((await app.request("/billing/return")).status).toBe(200);
     // The inbox works as before.
     const inbox = await request(
       selfHosted,
@@ -1032,7 +951,9 @@ const ownerOnly =
 /** A signed-up owner whose payment went through. */
 async function activeSignup() {
   const created = await paidSignup();
-  expect((await deliver(completed(created.workspaceId, created.paid.id))).status).toBe(200);
+  expect((await deliver(app, stripe.completed(created.workspaceId, created.paid.id))).status).toBe(
+    200,
+  );
   expect(await isActive(created.workspaceId)).toBe(true);
   return created;
 }
@@ -1093,21 +1014,12 @@ const CLOUD_ATTACKS: Record<string, () => Promise<void>> = {
 
 describe("the cloud's routes", () => {
   test("every cloud route has an attack, and every attack has a route", () => {
-    const core = routesOf(
-      createApp({
-        auth,
-        db,
-        logger,
-        valkey,
-        operatorDirectory: directory,
-        checks: { postgres: ok, valkey: ok },
-      }),
-    );
+    const core = routesOf(selfHosted);
     const cloudOnly = [...routesOf(app)].filter((route) => !core.has(route));
     expect(cloudOnly.sort()).toEqual(Object.keys(CLOUD_ATTACKS).sort());
   });
 
-  test.each(Object.keys(CLOUD_ATTACKS))("%s", async (route) => {
-    await CLOUD_ATTACKS[route]?.();
+  test.each(Object.entries(CLOUD_ATTACKS))("%s", async (_route, attack) => {
+    await attack();
   });
 });

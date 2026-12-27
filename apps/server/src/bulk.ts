@@ -1,10 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { BULK_MAX, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { type ConversationRow, findConversations } from "./conversation-rows.ts";
-import { label } from "./db/schema.ts";
+import { conversation, label } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace, writable } from "./db/tenant.ts";
 import {
   errorAnswer,
@@ -16,6 +16,7 @@ import {
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { waitingSince } from "./inbox-queries.ts";
+import { lockVisitors } from "./journey.ts";
 import { addLabelToConversations } from "./labels.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { closedFailure, OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
@@ -86,7 +87,7 @@ const bulkRoute = createRoute({
   path: `${WORKSPACE_PREFIX}/{workspaceId}/conversations/bulk`,
   security: SESSION,
   summary: "Close, assign, hand off, label, mark read or delete several conversations",
-  description: `Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of ${BATCH}, so a failure partway keeps the batches before it. \`mark_read\` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. \`delete\` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. Its optional note is private. There is no bulk reply.`,
+  description: `Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of ${BATCH}, so a failure partway keeps the batches before it. \`mark_read\` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. \`delete\` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. The private note field is required. Send an empty string to omit the note. There is no bulk reply.`,
   request: { params: workspaceParams, body: jsonBody(BulkRequest) },
   responses: {
     200: jsonAnswer("A result for each conversation", BulkResults),
@@ -225,9 +226,16 @@ async function changeFor(
       }
       // As a signed-in assign does, each one gets the assignee and a person handles it from now.
       // The rows were read before the workspace lock, so their assignee may be stale by now.
-      return eachOne(async (tx, row) =>
+      const assign = eachOne(async (tx, row) =>
         okIf(await assignIn(tx, workspaceId, row.id, assignee, true)),
       );
+      return async (tx, found) => {
+        await lockWorkspace(tx, workspaceId);
+        if (assignee !== null && !(await isActiveMember(tx, workspaceId, assignee))) {
+          return found.map(() => "unchanged");
+        }
+        return assign(tx, found);
+      };
     }
     case "label": {
       const { labelId } = request;
@@ -256,8 +264,25 @@ async function changeFor(
       // message does. One delete per conversation would lock a visitor after the workspace, and
       // deadlock with a message.
       return async (tx, found) => {
-        await deleteConversations(tx, workspaceId, found);
-        return found.map(() => "ok");
+        if (found.length === 0) return [];
+        await lockVisitors(
+          tx,
+          workspaceId,
+          found.map((row) => row.visitorId),
+        );
+        // A concurrent delete may have committed while we waited for the visitors.
+        const ids = found.map((row) => row.id);
+        const remaining = await tx
+          .select({ id: conversation.id })
+          .from(conversation)
+          .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, ids)));
+        const deleted = new Set(remaining.map((row) => row.id));
+        await deleteConversations(
+          tx,
+          workspaceId,
+          found.filter((row) => deleted.has(row.id)),
+        );
+        return found.map((row) => (deleted.has(row.id) ? "ok" : "not_found"));
       };
   }
 }

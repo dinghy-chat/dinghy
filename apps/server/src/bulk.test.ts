@@ -5,6 +5,7 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
@@ -19,9 +20,12 @@ import {
   subscription,
   webhook,
   workspace,
+  workspaceMember,
 } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { lockVisitors } from "./journey.ts";
 import { noLive, OPERATORS } from "./live.ts";
+import { lockWorkspace } from "./messages.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -56,26 +60,33 @@ async function team(count: number) {
   const bulk = (cookie: string, body: Record<string, unknown>) =>
     asOperator(app, cookie, "POST", inSpace(space.id, "/conversations/bulk"), body);
   /** The results of a bulk call that answered 200, in order. */
-  const results = async (cookie: string, body: Record<string, unknown>) => {
+  const results = async (
+    cookie: string,
+    body: Record<string, unknown> & { conversationIds: string[] },
+  ) => {
     const response = await bulk(cookie, body);
     expect(response.status).toBe(200);
     const answer = (await response.json()) as {
       results: { conversationId: string; result: Result }[];
     };
+    expect(answer.results.map((one) => one.conversationId)).toEqual([
+      ...new Set(body.conversationIds),
+    ]);
     return answer.results.map((one) => one.result);
   };
   return { space, boss, member, visitors, ids, bulk, results };
 }
 
-const eventsOf = (workspaceId: string, kind: EventKind) =>
-  owner
+const eventsOf = async (workspaceId: string, kind: EventKind) => {
+  const rows = await owner
     .select({ payload: event.payload })
     .from(event)
     .where(and(eq(event.workspaceId, workspaceId), eq(event.kind, kind)));
+  return rows.map(({ payload }) => (payload as { conversationId: string }).conversationId).sort();
+};
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const db = drizzle(database.connect("app", 20).pool, {
     schema,
     logger: {
@@ -100,9 +111,7 @@ beforeAll(async () => {
   app = createApp({ db, logger, auth, live, checks: { postgres: ok, valkey: ok } });
 }, 30_000);
 
-afterAll(async () => {
-  await database.drop();
-});
+afterAll(() => database.drop());
 
 describe("bulk actions", () => {
   test("close writes lines and events in request order, leaving gaps for unchanged chats", async () => {
@@ -149,7 +158,7 @@ describe("bulk actions", () => {
     expect(events).toHaveLength(lines.length);
     for (const [index, line] of lines.entries()) {
       expect(line.authorOperatorId).toBe(member.id);
-      expect(line.clientId).toBe(`status-${line.seq}`);
+      expect(line.clientId).toBe(`status:${line.seq}`);
       expect(events[index]).toMatchObject({
         seq: line.seq,
         payload: { conversationId: line.conversationId, messageId: line.id },
@@ -175,7 +184,7 @@ describe("bulk actions", () => {
     expect(writes).toEqual(['update "workspace"', 'update "conversation"']);
     expect(visitorWakes.length - before).toBe(ids.length);
     expect(operatorWakes.slice(operators)).toEqual([space.id]);
-    expect(await eventsOf(space.id, "conversation.closed")).toHaveLength(ids.length);
+    expect(await eventsOf(space.id, "conversation.closed")).toEqual(ids.toSorted());
   });
 
   test("handoff rechecks ownership and waiting status and adds one private note on retry", async () => {
@@ -209,6 +218,32 @@ describe("bulk actions", () => {
       }),
     ).toEqual(["ok", "unchanged", "unchanged"]);
   });
+  test("an assignment skips a member removed while the request waited", async () => {
+    const { space, boss, member, ids, results } = await team(2);
+    const assigning = await withWorkspace(owner, space.id, async (tx) => {
+      await lockWorkspace(tx, space.id);
+      await tx
+        .update(workspaceMember)
+        .set({ removedAt: new Date() })
+        .where(
+          and(eq(workspaceMember.workspaceId, space.id), eq(workspaceMember.operatorId, member.id)),
+        );
+      const pending = results(boss.cookie, {
+        action: "assign",
+        operatorId: member.id,
+        conversationIds: ids,
+      });
+      await untilWaiting(owner);
+      return { pending };
+    });
+    expect(await assigning.pending).toEqual(["unchanged", "unchanged"]);
+    const rows = await owner
+      .select({ assignee: conversation.assigneeOperatorId })
+      .from(conversation)
+      .where(eq(conversation.workspaceId, space.id));
+    expect(rows).toEqual([{ assignee: null }, { assignee: null }]);
+  });
+
   test("assign sets a member, and refuses someone who is not one", async () => {
     const { space, boss, member, ids, bulk, results } = await team(2);
     const assign = (operatorId: string | null) =>
@@ -254,7 +289,7 @@ describe("bulk actions", () => {
     expect(
       await results(member.cookie, { action: "label", conversationIds: ids, labelId }),
     ).toEqual(["unchanged", "ok"]);
-    expect(await eventsOf(space.id, "conversation.labeled")).toHaveLength(2);
+    expect(await eventsOf(space.id, "conversation.labeled")).toEqual(ids.toSorted());
     const missing = await bulk(member.cookie, {
       action: "label",
       conversationIds: ids,
@@ -359,7 +394,7 @@ describe("bulk actions", () => {
     expect(await eventsOf(space.id, "conversation.deleted")).toHaveLength(0);
     expect(new Set(await deleteAll(boss.cookie))).toEqual(new Set(["ok"]));
     expect(await deleteAll(boss.cookie)).toEqual(Array(30).fill("not_found"));
-    expect(await eventsOf(space.id, "conversation.deleted")).toHaveLength(30);
+    expect(await eventsOf(space.id, "conversation.deleted")).toEqual(ids.toSorted());
     const left = await owner
       .select({ id: conversation.id })
       .from(conversation)
@@ -367,16 +402,34 @@ describe("bulk actions", () => {
     expect(left).toEqual([]);
   });
 
+  test("overlapping deletes report and announce each conversation only once", async () => {
+    const { space, boss, visitors, ids, results } = await team(2);
+    const requests = await withWorkspace(owner, space.id, async (tx) => {
+      await lockVisitors(
+        tx,
+        space.id,
+        visitors.map((v) => v.visitorId),
+      );
+      const remove = () => results(boss.cookie, { action: "delete", conversationIds: ids });
+      const pending = [remove(), remove()];
+      await untilWaiting(owner, 2);
+      return pending;
+    });
+    expect((await Promise.all(requests)).sort()).toEqual([
+      ["not_found", "not_found"],
+      ["ok", "ok"],
+    ]);
+    expect(await eventsOf(space.id, "conversation.deleted")).toEqual(ids.toSorted());
+  });
+
   test("a delete and the visitors' messages at the same time all finish", async () => {
     const { boss, visitors, ids, space, results } = await team(30);
     // The delete locks the visitors in ID order before the workspace, as each send does, so the
     // sends wait or go to a new conversation, and nothing deadlocks.
-    const [deleted, ...sends] = await Promise.allSettled([
+    await Promise.all([
       results(boss.cookie, { action: "delete", conversationIds: ids }),
       ...visitors.map((one) => visitorSays(app, space.publicKey, one.token, "Still there?")),
     ]);
-    expect(deleted?.status).toBe("fulfilled");
-    expect(sends.every((one) => one.status === "fulfilled")).toBe(true);
   });
 
   test("two reads of the same conversations in another order both finish", async () => {

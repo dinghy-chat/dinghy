@@ -3,7 +3,8 @@ import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-or
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { ConditionSchema, conversationCount, hasChatted, toSql } from "./conditions.ts";
-import { upsertContactAndRecheck } from "./contact-checks.ts";
+import { contactChanged, upsertContactAndRecheck } from "./contact-checks.ts";
+import { revokeEmailedAccess } from "./contact-fields.ts";
 import { CHAT_KINDS, conversation, outboundMessage, visitor, welcomeLink } from "./db/schema.ts";
 import { type Database, readSlowly, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
@@ -11,6 +12,8 @@ import {
   FORBIDDEN,
   failure,
   INVALID,
+  jsonAnswer,
+  jsonBody,
   KEY_LIMITED,
   MEMBER_ERRORS,
   MEMBER_WRITE_ERRORS,
@@ -21,7 +24,7 @@ import {
 import { listImportedContacts } from "./imports/history.ts";
 import { deleteMatchedImported } from "./imports/index.ts";
 import type { FounderPicture } from "./inbox.ts";
-import { ContactFields, UserId, VisitorEmail } from "./inputs.ts";
+import { ContactFields, UserId, VisitorEmail, VisitorName } from "./inputs.ts";
 import {
   forgetVisitor,
   PageContextSchema,
@@ -37,8 +40,9 @@ import type { VisitorPresence } from "./presence.ts";
 import { allowed } from "./team.ts";
 import { isEmailOnly } from "./visitor-email.ts";
 
-/** The attribute a host site signs for a person's company, which the list shows. */
-const COMPANY_ATTRIBUTE = "company";
+// Keep the indexed expression separate from the type check for company searches.
+const company = sql`"visitor"."attributes"->>'company'`;
+const companyIsText = sql`jsonb_typeof("visitor"."attributes"->'company') = 'string'`;
 const PAGE_SIZE_MAX = 100;
 /** Rows read for each part of a CSV export, so a large export never holds them all at once. */
 const EXPORT_BATCH = 500;
@@ -103,7 +107,7 @@ const ContactDetailSchema = ContactSchema.extend({
   // A widget stream of the visitor's is open now. Null when the server cannot tell.
   online: z.boolean().nullable(),
   attributes: z.record(z.string(), z.unknown()).nullable(),
-  pageContext: PageContextSchema.nullable(),
+  pageContext: z.union([PageContextSchema, z.null()]),
   // Private to the team.
   note: z.string().nullable(),
   conversations: z.array(ContactConversationSchema),
@@ -183,25 +187,21 @@ const listRoute = createRoute({
   summary: "List contacts, newest first",
   request: { params: workspaceParams, query: ContactListParams },
   responses: {
-    200: {
-      description: "A page of contacts",
-      content: {
-        "application/json": {
-          schema: z.object({
-            contacts: z.array(ContactSchema),
-            next: z.string().nullable(),
-            total: z.number().int().optional().openapi({
-              description: "Matching contacts on all pages. Included on the first page.",
-            }),
-            chattedTotal: z
-              .number()
-              .int()
-              .optional()
-              .openapi({ description: "All contacts who chatted. Included on the first page." }),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "A page of contacts",
+      z.object({
+        contacts: z.array(ContactSchema),
+        next: z.string().nullable(),
+        total: z.number().int().optional().openapi({
+          description: "Matching contacts on all pages. Included on the first page.",
+        }),
+        chattedTotal: z
+          .number()
+          .int()
+          .optional()
+          .openapi({ description: "All contacts who chatted. Included on the first page." }),
+      }),
+    ),
     ...MEMBER_ERRORS,
     ...INVALID,
   },
@@ -239,21 +239,8 @@ const readRoute = createRoute({
   description:
     "`sameEmail` holds the conversations of other visitors in the workspace with the same email, ignoring case: often the same person, who chatted signed out before signing in. Nothing is merged, and a visitor never sees them.",
   request: { params: contactParams },
-  responses: {
-    200: {
-      description: "The contact",
-      content: { "application/json": { schema: ContactDetailSchema } },
-    },
-    ...MEMBER_ERRORS,
-  },
+  responses: { ...INVALID, 200: jsonAnswer("The contact", ContactDetailSchema), ...MEMBER_ERRORS },
 });
-
-/** One line, as a name is everywhere else. */
-const oneLine = z
-  .string()
-  .trim()
-  .max(100)
-  .regex(/^[^\p{Cc}]*$/u);
 
 const changeRoute = createRoute({
   method: "patch",
@@ -262,29 +249,21 @@ const changeRoute = createRoute({
   summary: "Change a contact's note, or a signed-out contact's name and email",
   request: {
     params: contactParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            note: z
-              .string()
-              .max(NOTE_MAX)
-              .regex(/^[^\0]*$/)
-              .nullable()
-              .optional(),
-            name: oneLine.nullable().optional(),
-            email: VisitorEmail.nullable().optional(),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        note: z
+          .string()
+          .max(NOTE_MAX)
+          .regex(/^[^\0]*$/)
+          .nullable()
+          .optional(),
+        name: VisitorName.or(z.string().trim().length(0)).nullable().optional(),
+        email: VisitorEmail.nullable().optional(),
+      }),
+    ),
   },
   responses: {
-    200: {
-      description: "The contact after the change",
-      content: { "application/json": { schema: ContactDetailSchema } },
-    },
+    200: jsonAnswer("The contact after the change", ContactDetailSchema),
     ...MEMBER_WRITE_ERRORS,
     409: errorAnswer(
       "signed_in: the host site sets this person's name and email. email_only: this person writes by email, so their address cannot change",
@@ -301,18 +280,12 @@ const upsertRoute = createRoute({
     "Sets the name and email, and merges the attributes key by key. Each write carries its time, from this route or from a host token, and the later write wins for each field and each attribute. A change cancels the person's scheduled outbound messages whose `unless` now matches.",
   request: {
     params: workspaceParams.extend({ userId: UserId }),
-    body: { required: true, content: { "application/json": { schema: ContactFields } } },
+    body: jsonBody(ContactFields),
   },
   responses: {
     ...KEY_LIMITED,
-    200: {
-      description: "The contact after the change",
-      content: { "application/json": { schema: ContactDetailSchema } },
-    },
-    201: {
-      description: "The new contact",
-      content: { "application/json": { schema: ContactDetailSchema } },
-    },
+    200: jsonAnswer("The contact after the change", ContactDetailSchema),
+    201: jsonAnswer("The new contact", ContactDetailSchema),
     ...MEMBER_WRITE_ERRORS,
   },
 });
@@ -332,7 +305,7 @@ const contactColumns = {
   email: visitor.email,
   userId: visitor.userId,
   emailOnly: sql<boolean>`coalesce(${isEmailOnly()}, false)`,
-  company: sql<string | null>`"visitor"."attributes"->>${COMPANY_ATTRIBUTE}`,
+  company: sql<string | null>`case when ${companyIsText} then ${company} end`,
   country: visitor.country,
   timeZone: visitor.timeZone,
   device: visitor.device,
@@ -387,7 +360,7 @@ function contactPage(tx: Transaction, workspaceId: string, options: ContactQuery
     options.filter === undefined ? undefined : toSql(options.filter),
     pattern === null
       ? undefined
-      : sql`(${visitor.name} ilike ${pattern} or ${visitor.email} ilike ${pattern} or ${visitor.userId} ilike ${pattern} or ${contactColumns.company} ilike ${pattern})`,
+      : sql`(${visitor.name} ilike ${pattern} or ${visitor.email} ilike ${pattern} or ${visitor.userId} ilike ${pattern} or (${companyIsText} and ${company} ilike ${pattern}))`,
   );
   const rows = tx
     .select({
@@ -702,15 +675,13 @@ export function registerContactRoutes(
       : CSV_COLUMNS;
     const encoder = new TextEncoder();
     let before: string | undefined;
-    let started = false;
     // A page at a time, each in its own short transaction, so a large export holds no connection
     // between pages.
     const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`${columns.join(",")}\r\n`));
+      },
       async pull(controller) {
-        if (!started) {
-          started = true;
-          controller.enqueue(encoder.encode(`${columns.join(",")}\r\n`));
-        }
         const page = await readSlowly(
           db,
           id,
@@ -766,33 +737,40 @@ export function registerContactRoutes(
     const { visitorId } = c.req.valid("param");
     const { note, name, email } = c.req.valid("json");
     const result = await withWorkspace(db, id, async (tx) => {
+      const one = and(eq(visitor.workspaceId, id), eq(visitor.id, visitorId));
       const [row] = await tx
         .select({
           userId: visitor.userId,
+          name: visitor.name,
           email: visitor.email,
           emailOnly: contactColumns.emailOnly,
         })
         .from(visitor)
-        .where(and(eq(visitor.workspaceId, id), eq(visitor.id, visitorId)));
-      if (row === undefined) return "missing" as const;
+        .where(one)
+        .for("no key update");
+      if (row === undefined) return null;
       const identity = name !== undefined || email !== undefined;
       if (identity && row.userId !== null) return "signed_in" as const;
       // The form sends both fields, so an unchanged email passes.
-      if (row.emailOnly && email !== undefined && email !== row.email) return "email_only" as const;
-      const change = {
-        ...(note !== undefined && { note: note?.trim() === "" ? null : note }),
-        ...(name !== undefined && { name: name === "" ? null : name }),
-        ...(email !== undefined && { email }),
-      };
-      if (Object.keys(change).length > 0) {
+      const emailChanged = email !== undefined && email !== row.email;
+      if (row.emailOnly && emailChanged) return "email_only" as const;
+      const nextName = name === "" ? null : name;
+      const fields: string[] = [];
+      if (nextName !== undefined && nextName !== row.name) fields.push("name", "firstName");
+      if (emailChanged) fields.push("email");
+      if (note !== undefined || fields.length > 0) {
         await tx
           .update(visitor)
-          .set(change)
-          .where(and(eq(visitor.workspaceId, id), eq(visitor.id, visitorId)));
+          .set({ name: nextName, email, note: note?.trim() === "" ? null : note })
+          .where(one);
       }
+      if (emailChanged) {
+        await revokeEmailedAccess(tx, id, visitorId, row.email, email);
+      }
+      if (fields.length > 0) await contactChanged(tx, id, visitorId, fields);
       return readShown(tx, id, visitorId);
     });
-    if (result === "missing" || result === null) return c.json(NOT_FOUND, 404);
+    if (result === null) return c.json(NOT_FOUND, 404);
     if (result === "signed_in") return c.json(SIGNED_IN, 409);
     if (result === "email_only") return c.json(EMAIL_ONLY, 409);
     return c.json(await withPresence(id, result), 200);

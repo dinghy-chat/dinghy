@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { expect, test } from "vitest";
+import { contentHash } from "../../../packages/widget/content-hash.ts";
 import type { App } from "./app.ts";
 import { registerOperatorApp } from "./operator-app.ts";
 
@@ -10,9 +11,9 @@ import { registerOperatorApp } from "./operator-app.ts";
 const PUBLIC = fileURLToPath(new URL("../../operator/public/", import.meta.url));
 const FONT = "fonts/gabarito-latin-wght-normal.woff2";
 
-function operatorApp(): App {
+function operatorApp(analyticsHost?: string): App {
   const app: App = new OpenAPIHono();
-  registerOperatorApp(app, PUBLIC);
+  registerOperatorApp(app, PUBLIC, { analyticsHost });
   return app;
 }
 
@@ -33,11 +34,8 @@ test("the page's CSP allows fonts from this server and no inline style", async (
 });
 
 test("the page sends to PostHog, and takes no script from it, only when the server names a host", async () => {
-  const csp = async (analyticsHost?: string) => {
-    const app: App = new OpenAPIHono();
-    registerOperatorApp(app, PUBLIC, { analyticsHost });
-    return (await app.request("/")).headers.get("content-security-policy");
-  };
+  const csp = async (analyticsHost?: string) =>
+    (await operatorApp(analyticsHost).request("/")).headers.get("content-security-policy");
   const off = await csp();
   expect(off).toContain("script-src 'self';");
   expect(off).toContain("connect-src 'self';");
@@ -143,6 +141,9 @@ test("the page names the stylesheet by its hash, which alone is kept for a year"
   const href = page.match(/href="(\/assets\/app\.css\?v=[\w-]+)"/)?.[1];
   expect(href).toBeDefined();
   const versioned = await operatorApp().request(href ?? "");
+  expect(versioned.status).toBe(200);
+  const css = Buffer.from(await versioned.arrayBuffer());
+  expect(href).toBe(`/assets/app.css?v=${contentHash(css)}`);
   expect(versioned.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
   for (const stale of ["/assets/app.css", "/assets/app.css?v=old"]) {
     const response = await operatorApp().request(stale);

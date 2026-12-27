@@ -30,7 +30,6 @@ function fakeFetch(answer: () => Promise<Response>) {
   return { calls, send: send as typeof fetch };
 }
 
-/** A logger whose lines the test reads. */
 function capturedLogger() {
   const lines: string[] = [];
   return { lines, logger: pino({ level: "warn" }, { write: (line: string) => lines.push(line) }) };

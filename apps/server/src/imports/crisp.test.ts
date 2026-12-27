@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { crispSource } from "./crisp.ts";
 import { sourceHttp } from "./http.ts";
 import { RetryLater, SourceError } from "./source.ts";
@@ -163,6 +163,21 @@ describe("the Crisp source", () => {
     }
   });
 
+  test("a full sample cannot give label totals", async () => {
+    const tool = fakeTool(
+      routes().set(
+        `${SITE}/conversations/1?per_page=20`,
+        ok(Array(20).fill({ ...conversation, meta: {} })),
+      ),
+    );
+    const http = await sourceHttp(crispSource, credential, tool.transport);
+    expect((await crispSource.check(credential, http)).counts).toEqual({
+      contacts: 1,
+      conversations: null,
+      labels: null,
+    });
+  });
+
   test("a refused key shows Crisp's own reason", async () => {
     const tool = fakeTool(
       new Map([
@@ -217,7 +232,7 @@ describe("the Crisp source", () => {
 
   test("authors map to sides, notes stay notes, files come as references, and events stay out", async () => {
     const { items } = await readAll(["conversations"]);
-    const found = items.flatMap((item) => (item.kind === "message" ? [item] : []));
+    const found = messagesOf(items);
     expect(
       found.map((one) => [one.sourceId, one.side, one.teammateSourceId, one.note, one.body]),
     ).toEqual([
@@ -263,6 +278,22 @@ describe("the Crisp source", () => {
     ]);
   });
 
+  test("short recent replies stay visible and timestamps can span worker pages", async () => {
+    const timestamp = Date.now();
+    const tied = Array.from({ length: 201 }, (_, fingerprint) =>
+      message({ timestamp, fingerprint, content: fingerprint % 2 ? "x" : "xx" }),
+    );
+    const url = `${SITE}/conversation/session_aa/messages`;
+    const tool = fakeTool(
+      routes().set(url, ok(tied)).set(`${url}?timestamp_before=${timestamp}`, ok([])),
+    );
+    const { pages, items } = await readAll(["conversations"], tool);
+    expect(pages.map((page) => messagesOf(page).length)).toEqual([0, 100, 100, 1, 0]);
+    expect(messagesOf(items).map((item) => item.sourceId)).toEqual(
+      tied.map((_, index) => `session_aa/${200 - index}`),
+    );
+  });
+
   test("a long thread comes in pages of at most 100 messages, each read before the last", async () => {
     const long = Array.from({ length: 150 }, (_, index) =>
       message({ content: `m${index}`, timestamp: 1_000 + index, fingerprint: index }),
@@ -275,7 +306,8 @@ describe("the Crisp source", () => {
         [`${SITE}/conversation/session_aa/messages?timestamp_before=1000`, ok([])],
       ]),
     );
-    const { items, seen } = await readAll(["conversations"], tool);
+    const { items, pages, seen } = await readAll(["conversations"], tool);
+    expect(pages.map((page) => messagesOf(page).length)).toEqual([0, 100, 50, 0]);
     const positions = items.flatMap((item) => (item.kind === "message" ? [item.position] : []));
     expect(positions).toHaveLength(150);
     expect(new Set(positions).size).toBe(150);

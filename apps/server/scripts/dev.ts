@@ -18,11 +18,11 @@ import pg from "pg";
 import { buildWidget } from "../../../packages/widget/build.ts";
 import { buildOperator } from "../../operator/build.ts";
 import { ensureRoles, ROLES } from "../src/db/roles.ts";
+import { devOwnerCommand, devWidgetKey } from "./dev-workspace.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const dev = join(root, ".dev");
 const NAME = "dinghy_dev";
-// DINGHY_PORT moves both, when 3000 or 3001 is taken.
 const PORT = Number(process.env.DINGHY_PORT ?? 3000);
 const HOST_PORT = PORT + 1;
 // compose.dev.yaml listens on 127.0.0.1 only, with no password.
@@ -80,21 +80,23 @@ const env = {
   LOG_LEVEL: process.env.LOG_LEVEL ?? "info",
 };
 
-// The first run creates the owner. Every run prints a new link for it.
+const OWNER_EMAIL = "owner@example.com";
 const owner = new pg.Client({ connectionString: postgres("postgres", NAME) });
 await owner.connect();
-const operators = await owner.query("SELECT 1 FROM operator LIMIT 1");
-if (operators.rowCount === 0) {
-  console.log("==> Creating the owner");
+const command = await devOwnerCommand(owner, OWNER_EMAIL);
+if (command === "sign-in-link") {
+  console.log("==> Signing in");
+  run("node", ["apps/server/src/cli.ts", command, OWNER_EMAIL], env);
+} else {
+  console.log("==> Creating the owner and a Dev workspace");
+  const account =
+    command === "setup" ? ["--email", OWNER_EMAIL, "--name", "Owner"] : [OWNER_EMAIL, "Owner"];
   run(
     "node",
     [
       "apps/server/src/cli.ts",
-      "setup",
-      "--email",
-      "owner@example.com",
-      "--name",
-      "Owner",
+      command,
+      ...account,
       "--workspace",
       "Dev",
       "--origin",
@@ -102,21 +104,15 @@ if (operators.rowCount === 0) {
     ],
     env,
   );
-} else {
-  console.log("==> Signing in");
-  run("node", ["apps/server/src/cli.ts", "sign-in-link", "owner@example.com"], env);
 }
-const workspace = await owner.query<{ public_key: string }>(
-  "SELECT public_key FROM workspace ORDER BY created_at LIMIT 1",
-);
+const publicKey = await devWidgetKey(owner, OWNER_EMAIL);
 // The test site's origin follows DINGHY_PORT, so the workspace must allow the current one.
 await owner.query(
   `UPDATE workspace SET allowed_origins = array_append(allowed_origins, $1)
    WHERE public_key = $2 AND NOT ($1 = ANY (allowed_origins))`,
-  [`http://localhost:${HOST_PORT}`, workspace.rows[0]?.public_key ?? ""],
+  [`http://localhost:${HOST_PORT}`, publicKey],
 );
 await owner.end();
-const publicKey = workspace.rows[0]?.public_key ?? "";
 
 // A host site on another origin, as a customer's site would be.
 const page = `<!doctype html>
@@ -134,7 +130,7 @@ const host = http.createServer((_, response) => {
 });
 host.listen(HOST_PORT, "127.0.0.1");
 
-console.log(`\n==> Operator app: http://localhost:${PORT} (owner@example.com)`);
+console.log(`\n==> Operator app: http://localhost:${PORT} (${OWNER_EMAIL})`);
 console.log(`==> Test site with the widget: http://localhost:${HOST_PORT}\n`);
 
 const server = spawn("node", ["apps/server/src/main.ts", "all"], {

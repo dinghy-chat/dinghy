@@ -1,4 +1,4 @@
-import { type Browser, expect, type Page } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page } from "@playwright/test";
 
 /** Opens an emailed link, whose page has one button that uses it, and selects the button. */
 export async function openLink(page: Page, url: string, button = "Sign in") {
@@ -37,4 +37,19 @@ export async function signedIn(
   const page = await context.newPage();
   await signInOn(page, server, email);
   return page;
+}
+
+export async function conversationId(row: Locator) {
+  const id = await row.getAttribute("data-conversation");
+  if (!id) throw new Error("Missing conversation ID");
+  return id;
+}
+
+export async function exchangeCode(origin: string, fields: Record<string, string>) {
+  const response = await fetch(`${origin}/v1/oauth/token`, {
+    method: "POST",
+    body: new URLSearchParams({ grant_type: "authorization_code", ...fields }),
+  });
+  expect(response.status).toBe(200);
+  return (await response.json()) as { access_token: string; scope: string };
 }

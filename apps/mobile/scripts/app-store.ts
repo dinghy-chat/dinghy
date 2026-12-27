@@ -452,6 +452,22 @@ async function push(api: Api, options: Options) {
   console.log(api.isDryRun ? "\nDry run: nothing was written." : "\nDone. Run check to confirm.");
 }
 
+async function patchChanges(
+  api: Api,
+  type: string,
+  current: Resource,
+  attributes: Record<string, unknown>,
+) {
+  const changed = Object.entries(attributes).filter(
+    ([name, value]) => attr(current, name) !== value,
+  );
+  if (changed.length > 0) {
+    await api.send("PATCH", `/v1/${type}/${current.id}`, {
+      data: { type, id: current.id, attributes: Object.fromEntries(changed) },
+    });
+  }
+}
+
 async function pushVersion(api: Api, version: Resource | undefined) {
   const attributes = {
     versionString: appConfig.version,
@@ -469,17 +485,10 @@ async function pushVersion(api: Api, version: Resource | undefined) {
     });
     return created?.id ?? DRY_ID;
   }
-  const changed = Object.entries(attributes).filter(
-    ([name, value]) => attr(version, name) !== value,
-  );
   console.log(
     `Version ${String(attr(version, "versionString"))} (${String(attr(version, "appStoreState"))}).`,
   );
-  if (changed.length > 0) {
-    await api.send("PATCH", `/v1/appStoreVersions/${version.id}`, {
-      data: { type: "appStoreVersions", id: version.id, attributes: Object.fromEntries(changed) },
-    });
-  }
+  await patchChanges(api, "appStoreVersions", version, attributes);
   return version.id;
 }
 
@@ -530,14 +539,7 @@ async function upsertLocalization(
     });
     return created?.id ?? DRY_ID;
   }
-  const changed = Object.entries(attributes).filter(
-    ([name, value]) => attr(current, name) !== value,
-  );
-  if (changed.length > 0) {
-    await api.send("PATCH", `/v1/${type}/${current.id}`, {
-      data: { type, id: current.id, attributes: Object.fromEntries(changed) },
-    });
-  }
+  await patchChanges(api, type, current, attributes);
   return current.id;
 }
 
@@ -552,17 +554,7 @@ async function pushAgeRating(api: Api, appInfoId: string) {
   if (unknown.length > 0) {
     console.log(`Age rating: left unanswered, answer by hand: ${unknown.join(", ")}.`);
   }
-  const changed = Object.entries(answers).filter(
-    ([name, value]) => attr(declaration, name) !== value,
-  );
-  if (changed.length === 0) return;
-  await api.send("PATCH", `/v1/ageRatingDeclarations/${declaration.id}`, {
-    data: {
-      type: "ageRatingDeclarations",
-      id: declaration.id,
-      attributes: Object.fromEntries(changed),
-    },
-  });
+  await patchChanges(api, "ageRatingDeclarations", declaration, answers);
 }
 
 async function pushVersionLocalization(api: Api, versionId: string) {
@@ -606,17 +598,7 @@ async function pushReviewDetail(api: Api, versionId: string, contact: Record<str
     });
     return;
   }
-  const changed = Object.entries(attributes).filter(
-    ([name, value]) => attr(current, name) !== value,
-  );
-  if (changed.length === 0) return;
-  await api.send("PATCH", `/v1/appStoreReviewDetails/${current.id}`, {
-    data: {
-      type: "appStoreReviewDetails",
-      id: current.id,
-      attributes: Object.fromEntries(changed),
-    },
-  });
+  await patchChanges(api, "appStoreReviewDetails", current, attributes);
 }
 
 async function pushBuild(api: Api, versionId: string, buildNumber: string) {
@@ -674,10 +656,7 @@ async function pushScreenshots(
   const orderedIds: string[] = [];
   for (const step of plan.order) {
     if ("keep" in step) orderedIds.push(step.keep);
-    else {
-      const file = screenshots.find((shot) => shot.fileName === step.upload.fileName);
-      if (file) orderedIds.push(await uploadScreenshot(api, setId, file));
-    }
+    else orderedIds.push(await uploadScreenshot(api, setId, step.upload));
   }
   await api.send("PATCH", `/v1/appScreenshotSets/${setId}/relationships/appScreenshots`, {
     data: orderedIds.map((id) => ({ type: "appScreenshots", id })),

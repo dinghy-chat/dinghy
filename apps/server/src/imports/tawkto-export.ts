@@ -66,7 +66,7 @@ const PUBLIC_TYPES = new Set(["msg", "file"]);
 function chatsIn(value: unknown): unknown[] {
   if (Array.isArray(value)) return value.flatMap(chatsIn);
   if (typeof value !== "object" || value === null) return [];
-  if (Array.isArray((value as { messages?: unknown }).messages)) return [value];
+  if ("messages" in value || ("id" in value && "createdOn" in value)) return [value];
   const { data, chats } = value as { data?: unknown; chats?: unknown };
   return [...chatsIn(data), ...chatsIn(chats)];
 }
@@ -90,6 +90,7 @@ function jsonFiles(exports: string): Uint8Array[] {
 /** Every chat in the exports, once each. A chat in two exports keeps its longer copy. */
 export function readChats(credential: TawkCredential): TawkChat[] {
   const byId = new Map<string, TawkChat>();
+  let invalid = 0;
   for (const file of jsonFiles(credential.exports)) {
     let parsed: unknown;
     try {
@@ -99,13 +100,20 @@ export function readChats(credential: TawkCredential): TawkChat[] {
     }
     for (const raw of chatsIn(parsed)) {
       const chat = Chat.safeParse(raw);
-      if (!chat.success) continue;
+      if (!chat.success) {
+        invalid += 1;
+        continue;
+      }
       const known = byId.get(chat.data.id);
       if (known === undefined || known.messages.length < chat.data.messages.length) {
         byId.set(chat.data.id, chat.data);
       }
     }
   }
+  if (invalid > 0)
+    throw new SourceError(
+      `Dinghy could not read ${invalid} of the chats in this export. Check the chat and message fields.`,
+    );
   if (byId.size === 0)
     throw new SourceError("These files hold no tawk.to chats that Dinghy reads.");
   return [...byId.values()];
@@ -187,7 +195,6 @@ function teammatesIn(chats: TawkChat[]): Teammate[] {
 
 const TawkAt = z.object({ chat: z.number().int().min(0), message: z.number().int().min(0) });
 
-/** What Check shows for these chats. */
 export function checkExport(chats: TawkChat[]): Preview {
   return {
     counts: {
@@ -200,7 +207,6 @@ export function checkExport(chats: TawkChat[]): Preview {
   };
 }
 
-/** The page of these chats at `cursor`. */
 export function exportPage(
   chats: TawkChat[],
   { cursor, bring }: { cursor: SourceCursor | null; bring: ReadonlySet<ImportKind> },

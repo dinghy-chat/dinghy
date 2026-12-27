@@ -4,6 +4,10 @@ import type { Server } from "./requests.ts";
 /** The site that the test workspaces allow, where the widget runs. */
 export const SITE = "https://app.example.com";
 
+export function widgetHeaders(origin: string, token: string) {
+  return { origin, authorization: `Bearer ${token}`, "content-type": "application/json" };
+}
+
 interface Visitor {
   visitorId: string;
   token: string;
@@ -15,6 +19,7 @@ export async function newVisitor(server: Server, publicKey: string): Promise<Vis
     method: "POST",
     headers: { origin: SITE },
   });
+  if (created.status !== 201) throw new Error(`Creating a visitor got ${created.status}`);
   return (await created.json()) as Visitor;
 }
 
@@ -34,7 +39,7 @@ export async function visitorSays(
 ): Promise<SentMessage> {
   const sent = await server.request(`/v1/widget/${publicKey}/messages`, {
     method: "POST",
-    headers: { origin: SITE, authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: widgetHeaders(SITE, token),
     body: JSON.stringify({ clientId: randomUUID(), body, ...extra }),
   });
   if (sent.status !== 201) throw new Error(`The visitor's message got ${sent.status}`);

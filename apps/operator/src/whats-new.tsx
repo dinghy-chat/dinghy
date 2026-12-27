@@ -36,7 +36,7 @@ const openText = (place: UpdatePlace) =>
       t("updatesOpen", { page: t(place.view) });
 
 /** The updates in runs of one day, newest first. */
-function byDay(): { date: string; updates: (Update & { index: number })[] }[] {
+function byDay() {
   const days: { date: string; updates: (Update & { index: number })[] }[] = [];
   UPDATES.forEach((update, index) => {
     const last = days.at(-1);
@@ -46,7 +46,6 @@ function byDay(): { date: string; updates: (Update & { index: number })[] }[] {
   return days;
 }
 
-/** The pages an operator can open, and a way to open one. */
 interface Places {
   settingsPages: readonly SettingsPage[];
   onOpen(place: UpdatePlace): void;
@@ -133,10 +132,6 @@ function UpdatesSheet({
   );
 }
 
-/**
- * What's new, above Help, with a red dot until the operator opens the newest updates. An update
- * with a page has a button that opens it, so the operator tries the change where it lives.
- */
 export function WhatsNew({ operatorId, ...places }: { operatorId: string } & Places) {
   const [unseen, setUnseen] = useState(() => unseenCount(operatorId));
   // Null while closed. An operator who never opened it sees no New tags, as all would have one.

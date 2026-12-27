@@ -96,7 +96,6 @@ function madeLine(key: ApiKey): string {
     : t(app ? "grantApprovedBy" : "apiKeyMadeBy", { name: key.createdByName, date });
 }
 
-/** A key's or an app's row: its mark, name, access, who made it and when it was last used. */
 function KeyItem({
   apiKey,
   paused,
@@ -149,7 +148,6 @@ function KeyItem({
   );
 }
 
-/** A part of the page: a heading, one line on what it is for, an action, and its rows. */
 function Section({
   title,
   help,
@@ -175,7 +173,6 @@ function Section({
   );
 }
 
-/** A key's permissions, each with its switch's label and hint. */
 const PERMISSIONS: { permission: ApiKeyPermission; label: TextId; hint: TextId }[] = [
   {
     permission: "send_as_member",
@@ -217,14 +214,9 @@ function AccessFields({
   return (
     <>
       {hasLevel && (
-        <LevelChoice
-          className="key-level"
-          value={access.level}
-          onChange={(level) => onChange({ ...access, level })}
-        />
+        <LevelChoice value={access.level} onChange={(level) => onChange({ ...access, level })} />
       )}
       <ReplyModeChoice
-        className="key-level"
         value={access.replyMode}
         onChange={(replyMode) => onChange({ ...access, replyMode })}
       />
@@ -255,7 +247,6 @@ function AccessFields({
   );
 }
 
-/** A key's or an app's permissions, in one dialog that saves them together. */
 function PermissionsDialog({
   api,
   apiKey,
@@ -269,7 +260,7 @@ function PermissionsDialog({
 }) {
   const app = apiKey.source === "oauth";
   const [access, setAccess] = useState<KeyAccess>(apiKey);
-  const { busy, failure, run } = useAction(async () => {});
+  const { busy, failure, run } = useAction();
   return (
     <FormDialog
       title={t("apiKeyPermissionsTitle", { name: apiKey.name })}
@@ -314,7 +305,7 @@ function NewKeyDialog({
 }) {
   const [name, setName] = useState("");
   const [access, setAccess] = useState<KeyAccess>(NEW_KEY_ACCESS);
-  const { busy, failure, run } = useAction(() => {});
+  const { busy, failure, run } = useAction();
   return (
     <FormDialog
       title={t("apiKeyNew")}
@@ -323,8 +314,7 @@ function NewKeyDialog({
       submitDisabled={busy || name.trim() === ""}
       onSubmit={(close) =>
         void run(async () => {
-          const key = await api.createApiKey(name.trim(), access);
-          onCreated({ id: key.id, name: key.name, token: key.token });
+          onCreated(await api.createApiKey(name.trim(), access));
           close();
         })
       }
@@ -350,7 +340,6 @@ function NewKeyDialog({
 
 type LoadedKeys = Loaded<{ apiKeys: ApiKey[] }>;
 
-/** A key's or an app's Permissions, and its Revoke or Disconnect, which asks first. */
 function KeyTools({
   apiKey,
   onEdit,
@@ -396,17 +385,17 @@ function KeysSection({
   source: ApiKey["source"];
 }) {
   const app = source === "oauth";
-  // The new key's token, shown once in the key's own row.
+  // Keep the one-time token available even if refreshing the list fails.
   const [made, setMade] = useState<CreatedKey | null>(null);
-  const { busy, failure, run: act } = useAction(keys.reload);
+  const { busy, failure, setFailure, run: act } = useAction(keys.reload);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
-  // The new key's form shows only once the owner asks for it.
   const [adding, setAdding] = useState(false);
 
   const revoke = (key: ApiKey) =>
     act(async () => {
       await api.revokeApiKey(key.id);
+      if (made?.id === key.id) setMade(null);
       setRevoking(null);
     });
   const saved = (changed: ApiKey) =>
@@ -418,6 +407,13 @@ function KeysSection({
     );
 
   const list = (keys.data?.apiKeys ?? []).filter((key) => key.source === source);
+  const copy = made && (
+    <CopyField
+      hint={t("shownOnce")}
+      label={t("apiKeyCopy", { name: made.name })}
+      value={made.token}
+    />
+  );
   const newKey = (
     <button
       type="button"
@@ -438,7 +434,8 @@ function KeysSection({
       help={t(app ? "appsHelp" : "apiKeysHelp")}
       action={app ? undefined : newKey}
     >
-      {list.length === 0 && keys.data !== null ? (
+      {made && !list.some((key) => key.id === made.id) && copy}
+      {list.length === 0 && keys.data !== null && !made ? (
         <p className="sec-empty">{t(app ? "appsNone" : "apiKeysNone")}</p>
       ) : (
         <ul className="items">
@@ -451,17 +448,14 @@ function KeysSection({
                 <KeyTools
                   apiKey={key}
                   onEdit={() => setEditing(key)}
-                  onRevoke={() => setRevoking(key)}
+                  onRevoke={() => {
+                    setFailure(null);
+                    setRevoking(key);
+                  }}
                 />
               }
             >
-              {made?.id === key.id && (
-                <CopyField
-                  hint={t("shownOnce")}
-                  label={t("apiKeyCopy", { name: made.name })}
-                  value={made.token}
-                />
-              )}
+              {made?.id === key.id && copy}
             </KeyItem>
           ))}
         </ul>
@@ -476,7 +470,6 @@ function KeysSection({
           onClose={() => setAdding(false)}
         />
       )}
-      <ErrorNote text={failure ?? keys.failure} />
       {editing !== null && (
         <PermissionsDialog
           api={api}
@@ -493,7 +486,9 @@ function KeysSection({
           disabled={busy}
           onConfirm={() => void revoke(revoking)}
           onCancel={() => setRevoking(null)}
-        />
+        >
+          <ErrorNote text={failure} />
+        </Confirm>
       )}
     </Section>
   );
@@ -592,7 +587,6 @@ function EventsSummary({ events }: { events: WebhookEvent[] }) {
   return <span className="hook-events">{events.join(", ")}</span>;
 }
 
-/** The text for a test send's result. */
 function testResultText(result: WebhookTest): { ok: boolean; text: string } {
   if (result.delivered) return { ok: true, text: t("webhookTestOk", { status: result.status }) };
   if (result.status !== null) {
@@ -613,7 +607,8 @@ function deliveryLine(row: WebhookDelivery): string {
     .join(" · ");
 }
 
-function DeliveryItem({ row, onReplay }: { row: WebhookDelivery; onReplay(): void }) {
+function DeliveryItem({ row, onReplay }: { row: WebhookDelivery; onReplay(): Promise<void> }) {
+  const { busy, failure, run } = useAction();
   return (
     <li className="delivery">
       <span className={`chip${row.status === "failed" ? " warn" : ""}`}>
@@ -631,11 +626,13 @@ function DeliveryItem({ row, onReplay }: { row: WebhookDelivery; onReplay(): voi
             type: row.type,
             date: when(row.replayedAt ?? row.createdAt),
           })}
-          onClick={onReplay}
+          disabled={busy}
+          onClick={() => void run(onReplay)}
         >
           {t("deliveryReplay")}
         </button>
       )}
+      <ErrorNote text={failure} />
       {row.responseExcerpt !== null && (
         <details className="excerpt">
           <summary>{t("deliveryExcerpt")}</summary>
@@ -656,31 +653,22 @@ function Deliveries({
   onReplay(): void;
 }) {
   const deliveries = useLoad(() => api.webhookDeliveries(webhookId), [api, webhookId]);
-  const [failure, setFailure] = useState<TextId | null>(null);
   const rows = deliveries.data?.deliveries ?? null;
-  const replay = (deliveryId: string) => {
-    setFailure(null);
-    api.replayDelivery(webhookId, deliveryId).then(
-      () => {
-        toast("deliveryReplayDone");
-        deliveries.reload();
-        onReplay();
-      },
-      (error: unknown) => setFailure(failureText(error, {})),
-    );
+  const replay = async (deliveryId: string) => {
+    await api.replayDelivery(webhookId, deliveryId);
+    toast("deliveryReplayDone");
+    deliveries.reload();
+    onReplay();
   };
   if (deliveries.failure !== null) return <ErrorNote text={deliveries.failure} />;
   if (rows === null) return <ListSkeleton />;
   if (rows.length === 0) return <p className="quiet">{t("deliveriesNone")}</p>;
   return (
-    <>
-      <ul className="deliveries" aria-label={t("deliveriesTitle")}>
-        {rows.map((row) => (
-          <DeliveryItem key={row.id} row={row} onReplay={() => replay(row.id)} />
-        ))}
-      </ul>
-      <ErrorNote text={failure} />
-    </>
+    <ul className="deliveries" aria-label={t("deliveriesTitle")}>
+      {rows.map((row) => (
+        <DeliveryItem key={row.id} row={row} onReplay={() => replay(row.id)} />
+      ))}
+    </ul>
   );
 }
 
@@ -699,17 +687,8 @@ function WebhookActions({
   onAsk(asking: Asking): void;
 }) {
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const [failure, setFailure] = useState<TextId | null>(null);
   const [showing, setShowing] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const run = async (work: () => Promise<void>) => {
-    setFailure(null);
-    try {
-      await work();
-    } catch (error) {
-      setFailure(failureText(error, { 400: "webhookBadUrl" }));
-    }
-  };
+  const { busy: testing, failure, run } = useAction(undefined, { 400: "webhookBadUrl" });
   return (
     <>
       <div className="hook-actions">
@@ -718,11 +697,8 @@ function WebhookActions({
           className="pill small"
           disabled={testing}
           onClick={() => {
-            setTesting(true);
             setResult(null);
-            void run(async () => setResult(testResultText(await api.testWebhook(hook.id)))).finally(
-              () => setTesting(false),
-            );
+            void run(async () => setResult(testResultText(await api.testWebhook(hook.id))));
           }}
         >
           {testing ? t("webhookTesting") : t("webhookTest")}
@@ -780,7 +756,10 @@ function WebhookDialog({
 }) {
   const [url, setUrl] = useState(hook?.url ?? "");
   const [events, setEvents] = useState<WebhookEvent[]>(hook?.events ?? [...WEBHOOK_EVENTS]);
-  const { busy, failure, run } = useAction(() => {}, { 400: "webhookBadUrl", 409: "webhookLimit" });
+  const { busy, failure, run } = useAction(undefined, {
+    400: "webhookBadUrl",
+    409: "webhookLimit",
+  });
   return (
     <FormDialog
       title={t(hook === null ? "webhookNew" : "webhookEditTitle")}
@@ -829,7 +808,6 @@ function WebhookDialog({
   );
 }
 
-/** A webhook's row: its address, events and who added it, its switch, and Edit. */
 function WebhookItem({
   api,
   hook,
@@ -1104,7 +1082,6 @@ export function DevelopersPage({
 }: {
   api: WorkspaceApi;
   botsPaused: boolean;
-  /** Who paused the bots, or null. */
   botsPausedBy: string | null;
   /** Pauses or resumes every bot. Null for a member. */
   onBotsPaused: ((paused: boolean) => void) | null;
@@ -1122,6 +1099,7 @@ export function DevelopersPage({
   return (
     <Page title={t("pageDevelopers")} context={t("developersContext")}>
       {!setupFirst && status}
+      <ErrorNote text={keys.failure} />
       <KeysSection api={api} keys={keys} paused={botsPaused} source="static" />
       <KeysSection api={api} keys={keys} paused={botsPaused} source="oauth" />
       {setupFirst && status}

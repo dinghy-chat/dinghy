@@ -13,7 +13,6 @@ const listeners = new Set<() => void>();
 /** The choice applied on this page, which a full storage that refuses the write cannot undo. */
 let current: Theme | undefined;
 
-/** Without a saved choice, or without storage, the device decides. */
 export function savedTheme(): Theme {
   const saved = readStored(KEY);
   return saved === "light" || saved === "dark" ? saved : "system";
@@ -36,13 +35,11 @@ export function subscribeTheme(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The theme on the page: the last choice, or the saved one. */
 export function currentTheme(): Theme {
   current ??= savedTheme();
   return current;
 }
 
-/** The theme on the page, which redraws the component when it changes. */
 export function useTheme(): Theme {
   return useSyncExternalStore(subscribeTheme, currentTheme);
 }

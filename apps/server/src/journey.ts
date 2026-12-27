@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Locale } from "../../../packages/widget/src/shared.ts";
 import { conversation, outboundMessage, pageView, visitor } from "./db/schema.ts";
 import type { Database, Transaction } from "./db/tenant.ts";
+import { textWithoutNul } from "./inputs.ts";
 import { lockWorkspace } from "./messages.ts";
 
 /** The newest rows a visitor keeps, so a long visit cannot grow without end. */
@@ -26,8 +27,8 @@ const LAST_SEEN_STEP_SECONDS = 60;
  */
 export const PageContextSchema = z
   .record(
-    z.string().min(1).max(40),
-    z.union([z.string().max(200), z.number(), z.boolean(), z.null()]),
+    textWithoutNul.min(1).max(40),
+    z.union([textWithoutNul.max(200), z.number(), z.boolean(), z.null()]),
   )
   .refine((value) => Object.keys(value).length <= 20)
   .openapi("PageContext", { example: { plan: "pro", seats: 4, trial: false } });
@@ -52,21 +53,21 @@ export function pageTitle(title: string | undefined): string | null {
       ?.replace(/[\s\p{Cc}]+/gu, " ")
       .trim()
       .slice(0, PAGE_TITLE_MAX)
+      .replace(/[\uD800-\uDBFF]$/, "")
       .trim() ?? "";
   return line === "" ? null : line;
 }
 
 /**
  * Notes the page a visitor is on: the visitor's last page and time, and a row of their journey.
- * Only a visitor who has chatted gets anything, so a widget report alone stores nothing. Returns
- * false when nothing was stored.
+ * Only a visitor who has chatted gets anything, so a widget report alone stores nothing.
  */
 export async function recordPage(
   tx: Transaction,
   workspaceId: string,
   visitorId: string,
   page: { path: string | null; title: string | null; device: string },
-): Promise<boolean> {
+): Promise<void> {
   const isVisitor = and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId));
   // The visitor row's lock makes this take turns with another report and with the delete of the
   // visitor's last conversation, so a delete can never leave a page behind.
@@ -76,7 +77,7 @@ export async function recordPage(
     .from(conversation)
     .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
     .limit(1);
-  if (chatted.length === 0) return false;
+  if (chatted.length === 0) return;
   const seenLately = sql`${visitor.lastSeenAt} > now() - make_interval(secs => ${LAST_SEEN_STEP_SECONDS})`;
   // A report that changes nothing writes nothing.
   await tx
@@ -96,7 +97,7 @@ export async function recordPage(
         ),
       ),
     );
-  if (page.path === null) return true;
+  if (page.path === null) return;
   const path = page.path;
   const ofVisitor = and(eq(pageView.workspaceId, workspaceId), eq(pageView.visitorId, visitorId));
   const [newest] = await tx
@@ -113,14 +114,13 @@ export async function recordPage(
         .set({ title: page.title })
         .where(and(eq(pageView.workspaceId, workspaceId), eq(pageView.id, newest.id)));
     }
-    return true;
+    return;
   }
   await tx.insert(pageView).values({ workspaceId, visitorId, path, title: page.title });
   await tx.execute(sql`
     DELETE FROM page_view WHERE workspace_id = ${workspaceId} AND id IN (
       SELECT id FROM page_view WHERE workspace_id = ${workspaceId} AND visitor_id = ${visitorId}
       ORDER BY viewed_at DESC OFFSET ${PAGES_KEPT})`);
-  return true;
 }
 
 /**
@@ -183,14 +183,13 @@ export function visitorPages(
   tx: Transaction,
   workspaceId: string,
   visitorId: string,
-  limit = PAGES_SHOWN,
 ): Promise<PageSeen[]> {
   return tx
     .select({ path: pageView.path, title: pageView.title, viewedAt: pageView.viewedAt })
     .from(pageView)
     .where(and(eq(pageView.workspaceId, workspaceId), eq(pageView.visitorId, visitorId)))
     .orderBy(desc(pageView.viewedAt))
-    .limit(limit);
+    .limit(PAGES_SHOWN);
 }
 
 /**
@@ -211,7 +210,6 @@ export async function forgetPagesWithoutChat(
     DELETE FROM page_view AS p WHERE p.workspace_id = ${workspaceId} AND p.visitor_id IN (${ids})
       AND NOT EXISTS (SELECT 1 FROM conversation AS c
         WHERE c.workspace_id = p.workspace_id AND c.visitor_id = p.visitor_id)`);
-  // What the page sent goes with the journey.
   await tx.execute(sql`
     UPDATE visitor AS v SET page_context = NULL WHERE v.workspace_id = ${workspaceId} AND v.id IN (${ids})
       AND v.page_context IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversation AS c
@@ -227,7 +225,6 @@ export async function forgetVisitor(
   workspaceId: string,
   visitorIds: string[],
 ): Promise<void> {
-  if (visitorIds.length === 0) return;
   await tx
     .delete(pageView)
     .where(and(eq(pageView.workspaceId, workspaceId), inArray(pageView.visitorId, visitorIds)));

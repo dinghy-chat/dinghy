@@ -326,13 +326,11 @@ textarea {
   border-radius: 10px;
   font-size: 14px;
 }
-.primary,
-.navy {
+.primary {
   background: var(--fill);
   color: var(--on-fill);
 }
-.primary:hover,
-.navy:hover {
+.primary:hover {
   background: var(--fill-hover);
 }
 .outline {
@@ -342,13 +340,6 @@ textarea {
 }
 .outline:hover {
   box-shadow: inset 0 0 0 1.5px var(--navy);
-}
-.danger {
-  background: var(--red);
-  color: #fff;
-}
-.danger:hover {
-  background: var(--red-deep);
 }
 .link {
   padding-inline: 6px;
@@ -563,7 +554,6 @@ textarea {
   opacity: 0.8;
 }
 .logo-home:focus-visible {
-  outline: 2px solid var(--focus);
   outline-offset: 4px;
 }
 .avatar {
@@ -619,13 +609,10 @@ textarea {
 .copy-text {
   position: relative;
   padding: 0 4px;
-  border: 0;
   border-radius: 4px;
   background: var(--soft);
   color: var(--navy);
-  font: inherit;
   font-weight: 800;
-  cursor: pointer;
 }
 .copy-text:hover {
   background: var(--soft-hover);
@@ -917,14 +904,10 @@ textarea {
 /* On a phone: the workspace and the operator in the top bar, the sections in the tab bar. */
 @media (max-width: 760px) {
   .side-skeleton {
-    flex-direction: row;
-    align-items: center;
     justify-content: space-between;
   }
   .bone-workspace {
     width: 112px;
-    height: 40px;
-    margin: 0;
   }
   .bone-nav {
     flex-direction: column;
@@ -938,12 +921,7 @@ textarea {
     max-width: 70%;
   }
   .bone-me {
-    width: 40px;
-    height: 40px;
     margin: 0;
-  }
-  .bone-me > .bone {
-    border-radius: 50%;
   }
 }
 /* No light passes over the bones. They still fade in, which moves nothing. */
@@ -985,8 +963,11 @@ textarea {
   inset: 0;
   pointer-events: none;
 }
+/* Clouds pass in front of the sun, which rises behind them. At night they are faint, and the sun
+   is the moon. */
 .cloud {
   position: absolute;
+  z-index: 1;
   width: 120px;
   height: 56px;
   background:
@@ -1002,11 +983,6 @@ textarea {
 .cloud-b {
   top: 22%;
   right: 9%;
-}
-/* Clouds pass in front of the sun, which rises behind them. At night they are faint, and the sun
-   is the moon. */
-.cloud {
-  z-index: 1;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .cloud {
@@ -1078,12 +1054,8 @@ textarea {
     0 2px 4px rgb(11 34 57 / 0.06),
     0 24px 60px light-dark(rgb(11 34 57 / 0.16), rgb(0 0 0 / 0.35));
 }
-.card .note {
-  text-wrap: pretty;
-}
 .card h1 {
   margin-top: 6px;
-  text-wrap: balance;
   font-size: 32px;
   line-height: 1.08;
 }
@@ -1146,7 +1118,6 @@ textarea {
   background: var(--surface);
   color: var(--navy);
 }
-/* The operator closes it. */
 .deleted-banner {
   display: flex;
   align-items: center;
@@ -1208,10 +1179,7 @@ textarea {
   color: var(--warn-ink);
 }
 .pill.bots-resume {
-  min-height: 32px;
   margin-left: 6px;
-  padding: 0 14px;
-  font-size: 13.5px;
 }
 .bots-banner-short {
   display: none;
@@ -1280,7 +1248,6 @@ textarea {
 .brand {
   padding: 2px 8px 12px;
 }
-/* In the sidebar, a focus ring in navy, like its labels. */
 .workspace,
 .me {
   display: flex;
@@ -2013,9 +1980,7 @@ button.workspace[aria-expanded="true"],
   flex: none;
   color: var(--navy);
 }
-/* .danger alone is the red button, so the menu item clears its fill. */
 .item.danger {
-  background: none;
   color: var(--bad);
 }
 .item.danger.active {
@@ -2448,7 +2413,6 @@ img.ws-tile {
   font-size: 14.5px;
 }
 .list-empty .btn {
-  gap: 8px;
   margin-top: 12px;
   border-radius: 999px;
 }
@@ -2635,14 +2599,12 @@ img.ws-tile {
 .gull-board input {
   flex: 1;
   min-width: 0;
-  height: 42px;
   padding: 0 12px;
   border: 0;
   border-radius: 0;
   outline: 0;
   background: var(--cream);
   color: #0b2239;
-  font: inherit;
   font-size: 15px;
 }
 .gull-board input::placeholder {
@@ -2976,16 +2938,10 @@ img.ws-tile {
 .copy-text-button {
   display: block;
   max-width: 100%;
-  padding: 0;
   overflow: hidden;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
   text-align: left;
   text-overflow: ellipsis;
   white-space: inherit;
-  cursor: pointer;
 }
 /* An email as the name never cuts: the heading measures it to shrink it to fit. */
 .panel-email .copy-text-button {
@@ -3283,8 +3239,6 @@ img.ws-tile {
 .conversation-links {
   display: grid;
   gap: 2px;
-  padding: 0;
-  list-style: none;
 }
 .conversation-links .text-button {
   display: grid;
@@ -3312,10 +3266,8 @@ img.ws-tile {
 /* The team's note, as a sticky note. */
 .note-field {
   min-height: 72px;
-  resize: vertical;
   border-color: color-mix(in srgb, var(--warn-fill) 30%, transparent);
   background: var(--note);
-  color: var(--navy);
   font-size: 14px;
 }
 .note-field::placeholder {
@@ -3497,9 +3449,6 @@ img.ws-tile {
 :is(.msg, .draft-body, .handoff-text, .compose-field, .saved-reply-preview) :where(pre code) {
   display: block;
   padding: 8px 10px;
-}
-:is(.msg, .draft-body, .handoff-text, .compose-field, .saved-reply-preview) :where(a) {
-  color: inherit;
 }
 .msg.visitor {
   align-self: flex-start;
@@ -3915,7 +3864,6 @@ button.quote:hover {
 .message-info dl {
   display: grid;
   gap: 6px;
-  margin: 0;
 }
 .message-info dt {
   margin-top: 4px;
@@ -3923,7 +3871,6 @@ button.quote:hover {
   font-size: 12px;
 }
 .message-info dd {
-  margin: 0;
   color: var(--text);
 }
 .message-info .info-time {
@@ -4005,7 +3952,6 @@ button.quote:hover {
   min-height: 36px;
 }
 .link-field .pill {
-  flex: none;
   min-height: 34px;
   padding: 0 14px;
 }
@@ -4031,10 +3977,6 @@ button.quote:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 .tools-divider {
   flex: none;
@@ -4271,16 +4213,6 @@ button.quote:hover {
 .settings-back {
   display: none;
 }
-/* A narrow page puts each row's controls under its title, as on a phone. */
-@container (max-width: 700px) {
-  .page-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .danger-zone {
-    margin-inline: 0;
-  }
-}
 /* Phone: the list is its own screen, and a page opens over it with a way back. */
 @media (max-width: 760px) {
   .settings {
@@ -4332,6 +4264,16 @@ button.quote:hover {
 .danger-zone h3 {
   color: var(--bad);
 }
+/* A narrow page puts each row's controls under its title, as on a phone. */
+@container (max-width: 700px) {
+  .page-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .danger-zone {
+    margin-inline: 0;
+  }
+}
 /* Analytics: four key numbers in one outlined box, then the charts in cards, two to a row. Bars,
    lines and rings use the brand blue; the hours use the --heat ramp. */
 .analytics {
@@ -4365,8 +4307,6 @@ button.quote:hover {
   place-items: center;
   width: 16px;
   height: 16px;
-  padding: 0;
-  border: 0;
   border-radius: 50%;
   background: var(--soft);
   color: var(--mute);
@@ -4871,11 +4811,6 @@ button.quote:hover {
   display: block;
   margin-top: 8px;
 }
-/* The Role header starts where the text inside the role pills starts. */
-.members th:nth-child(3) {
-  padding-left: 26px;
-}
-.copy-field .pill,
 .inline-field .pill {
   min-height: 44px;
 }
@@ -4921,9 +4856,6 @@ button.quote:hover {
 .site-add .pill {
   min-height: 44px;
 }
-.actions.spread {
-  justify-content: space-between;
-}
 
 /* Radio buttons drawn as pills, such as the theme on the Profile page. */
 .choices {
@@ -4943,10 +4875,16 @@ button.quote:hover {
   font-weight: 600;
   cursor: pointer;
 }
-/* The radio stays in the page for the keys and screen readers, under its pill. */
-.choices input {
+/* Keep native keyboard controls and confine each radio to its label. */
+.choices input,
+input.label-swatch-input,
+input.option-radio {
   position: absolute;
   inset: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
   margin: 0;
   opacity: 0;
   cursor: pointer;
@@ -4954,10 +4892,6 @@ button.quote:hover {
 .choices label:hover {
   color: var(--navy);
   background: var(--row-hover);
-}
-.choices label:has(:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .choices label:has(:checked) {
   background: var(--soft);
@@ -4985,7 +4919,6 @@ button.quote:hover {
 }
 /* Tabs: a row of words over a line, the chosen one underlined. */
 .choices.tabs {
-  gap: 4px;
   border-bottom: 1px solid var(--line);
 }
 .choices.tabs label {
@@ -5228,9 +5161,7 @@ button.quote:hover {
   display: grid;
   gap: 12px;
 }
-/* A page behind the widget, in the widget's own scheme and not the app's: the light sky behind a
-   light widget and the night behind a dark one, so the tokens inside follow it too. It clips the
-   widget on a narrow phone rather than widen the page. */
+/* Clip the widget on narrow phones to keep the page within the screen. */
 .preview-stage {
   display: grid;
   gap: 12px;
@@ -5321,7 +5252,6 @@ button.quote:hover {
   gap: 8px;
 }
 .contact-name h2 {
-  margin: 0;
   overflow-wrap: anywhere;
   color: var(--navy);
   font: 700 32px / 1.1 var(--display);
@@ -5517,12 +5447,10 @@ button.quote:hover {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn-fill) 30%, transparent);
 }
 .contact-note .note-field {
-  width: 100%;
   min-height: 96px;
   padding: 0;
   border: 0;
   background: none;
-  box-shadow: none;
 }
 .contact-note small {
   color: var(--mute);
@@ -5534,6 +5462,10 @@ button.quote:hover {
   font-size: 13.5px;
   font-weight: 600;
   text-align: left;
+}
+/* The Role header starts where the text inside the role pills starts. */
+.members th.email-cell + th {
+  padding-left: 26px;
 }
 .members td {
   padding: 14px 12px;
@@ -5582,9 +5514,6 @@ button.quote:hover {
   display: grid;
   grid-template-columns: repeat(2, max-content);
   gap: 6px 24px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
   font-size: 15px;
 }
 .page-body > .bad {
@@ -5625,7 +5554,6 @@ button.quote:hover {
   color: var(--green);
 }
 .success p {
-  margin: 0;
   color: var(--mute);
   font-size: 15px;
   line-height: 1.45;
@@ -5834,8 +5762,6 @@ button.quote:hover {
   color: var(--mute);
   font: 12.5px / 1.4 var(--mono);
 }
-/* The address on one line, cut with an ellipsis. Pointing at it, or moving into its row with the
-   keyboard, shows it in full. */
 .hook-events {
   font-family: var(--mono);
   font-size: 12.5px;
@@ -5863,7 +5789,6 @@ button.quote:hover {
   width: max-content;
   color: var(--navy);
   font-weight: 600;
-  cursor: pointer;
 }
 .excerpt pre {
   max-height: 220px;
@@ -6028,15 +5953,6 @@ button.quote:hover {
   border-radius: 50%;
   background: var(--label-ink);
 }
-.label-find {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--field-line);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text-strong);
-  font: inherit;
-}
 .label-choices {
   display: grid;
   max-height: 240px;
@@ -6180,7 +6096,6 @@ button.quote:hover {
     gap: 7px;
     width: auto;
     min-height: 40px;
-    padding: 0 12px;
     font-size: 14.5px;
     white-space: nowrap;
   }
@@ -6349,19 +6264,11 @@ button.quote:hover {
     min-width: 0;
     max-width: none;
   }
-  .get-started,
-  .get-started + .me-menu {
-    margin: 0;
-  }
-  .get-started {
-    margin-left: auto;
-  }
   /* The steps drop under the top bar as a card, inside the screen's edges. */
   .get-started-panel {
     position: fixed;
     top: calc(max(8px, env(safe-area-inset-top)) + 52px);
     right: 12px;
-    bottom: auto;
     left: 12px;
     width: auto;
     max-height: calc(100dvh - max(8px, env(safe-area-inset-top)) - 64px);
@@ -6389,11 +6296,9 @@ button.quote:hover {
     background: var(--surface);
   }
   .nav button {
-    position: relative;
     flex-direction: column;
     justify-content: center;
     gap: 2px;
-    width: auto;
     min-width: 0;
     height: calc(var(--tab-bar-height) - 9px);
     min-height: 0;
@@ -6418,7 +6323,7 @@ button.quote:hover {
     line-height: 16px;
     box-shadow: 0 0 0 2px var(--surface);
   }
-  .toasts {
+  body:has(.app:not(.showing) .nav) .toasts {
     bottom: calc(var(--tab-bar-height) + env(safe-area-inset-bottom) + 12px);
   }
   .panel {
@@ -6496,7 +6401,6 @@ button.quote:hover {
     padding: 6px 8px 8px;
   }
   .compose .box {
-    position: relative;
     padding: 4px;
   }
   /* The emoji grid opens over the whole box, as the button sits too far right for its width. */
@@ -6610,8 +6514,11 @@ button.quote:hover {
     ) {
     font-size: 16px;
   }
-  .members thead {
+  .members.contacts thead {
     display: none;
+  }
+  .members th {
+    padding-inline: 4px;
   }
   .members td {
     padding: 12px 4px;
@@ -6623,7 +6530,6 @@ button.quote:hover {
     border-top: 0;
   }
   .who-lines > .chip {
-    margin-top: 4px;
     white-space: normal;
   }
   .who-lines strong {
@@ -6674,13 +6580,11 @@ button.quote:hover {
   .check input,
   .check input::after,
   .get-started-button,
-  .fold-chevron,
-  .sugg-caret {
+  .fold-chevron {
     transition: none;
   }
 }
 
-/* Toasts: one short message at the bottom center, over everything, which goes by itself. */
 /* The name of an icon, or a title, under the pointer or the focus. Its script places it. It is a
    popover, so it shows over an open dialog too, and these lines undo the popover's default box. */
 .tooltip {
@@ -6886,9 +6790,6 @@ button.quote:hover {
 }
 .consent-field {
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 .field-label {
   display: block;
@@ -6917,12 +6818,8 @@ button.quote:hover {
 }
 .select.consent-workspace .select-value {
   flex: 1;
-  text-align: left;
 }
 .select.consent-workspace .select-button .ws-tile {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
   font-size: 10.5px;
 }
 /* Access and Replies: two cards side by side, each a radio button. */
@@ -6946,10 +6843,6 @@ button.quote:hover {
 .opt:has(:checked) {
   background: light-dark(#fbfaf7, #172331);
   box-shadow: inset 0 0 0 2px var(--navy);
-}
-.opt:has(:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .opt-top {
   display: flex;
@@ -7196,7 +7089,6 @@ button.quote:hover {
   font-size: 13.5px;
 }
 .sec-head .pill {
-  flex: none;
   min-height: 36px;
   padding: 0 14px;
   font-size: 14px;
@@ -7305,7 +7197,6 @@ button.quote:hover {
 }
 /* Settings has room for the whole name, which the inbox cuts at 14em. */
 .label-row > .label-pill {
-  justify-self: start;
   max-width: 100%;
 }
 .label-colors {
@@ -7336,24 +7227,11 @@ button.quote:hover {
   font-size: 14px;
   font-weight: 600;
 }
-.label-swatch-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  cursor: pointer;
-  opacity: 0;
-}
 .label-swatch:hover {
   box-shadow: inset 0 0 0 1px currentColor;
 }
 .label-swatch:has(:checked) {
   box-shadow: inset 0 0 0 2px currentColor;
-}
-.label-swatch:has(:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .label-preview {
   display: flex;
@@ -7569,11 +7447,8 @@ button.quote:hover {
 }
 .draft-more {
   margin-top: 4px;
-  padding: 0;
-  background: none;
   color: var(--bot-ink);
   font: 600 13px / 1.4 var(--body);
-  cursor: pointer;
 }
 .draft-more:hover {
   text-decoration: underline;
@@ -7620,7 +7495,11 @@ button.quote:hover {
 .sugg-caret {
   display: inline-flex;
   color: var(--mute);
-  transition: transform 0.15s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sugg-caret {
+    transition: transform 0.15s;
+  }
 }
 .sugg-stack[aria-expanded="true"] .sugg-caret {
   transform: rotate(180deg);
@@ -7792,7 +7671,11 @@ button.quote:hover {
   transition-delay: 0.4s;
 }
 @media (hover: hover) and (min-width: 1001px) {
-  :root:not([data-shortcuts="off"]) .nav button:is(:hover, :focus-visible) .count {
+  :root:not([data-shortcuts="off"])
+    .app:not([data-compact="true"])
+    .nav
+    button:is(:hover, :focus-visible)
+    .count {
     opacity: 0;
     transition-delay: 0.4s;
   }
@@ -7916,12 +7799,15 @@ button.quote:hover {
 }
 .updates-head {
   top: 0;
+}
+.updates-head,
+.sheet-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 24px 28px 4px;
 }
-.updates-head .icon-button {
+:is(.updates-head, .sheet-head) .icon-button {
   width: 36px;
   height: 36px;
   margin-right: -8px;
@@ -7937,11 +7823,6 @@ button.quote:hover {
   color: var(--mute);
   font: 600 13px / 18px var(--body);
   font-variant-numeric: tabular-nums;
-}
-.updates-day ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 /* A line between the updates of one day. */
 .update {
@@ -8010,13 +7891,14 @@ button.quote:hover {
 }
 /* On a phone, the sheet fills the screen. */
 @media (max-width: 480px) {
-  .dialog.updates {
+  .dialog:is(.updates, .sheet) {
     width: 100vw;
     height: 100dvh;
     margin: 0;
     border-radius: 0;
   }
-  .updates-head {
+  .updates-head,
+  .sheet-head {
     padding: max(18px, env(safe-area-inset-top)) 20px 4px;
   }
   .updates-days {
@@ -8031,7 +7913,7 @@ button.quote:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dialog.updates {
+  .dialog:is(.updates, .sheet) {
     animation: none;
   }
 }
@@ -8071,7 +7953,6 @@ button.quote:hover {
   font-size: 14px;
 }
 .shortcuts-head .icon-button {
-  flex: none;
   width: 36px;
   height: 36px;
   margin-right: -6px;
@@ -8136,7 +8017,6 @@ button.quote:hover {
   flex: none;
   align-items: center;
   gap: 5px;
-  margin: 0;
   color: var(--mute);
   font-size: 13px;
 }
@@ -8241,9 +8121,6 @@ button.quote:hover {
 
 /* The top bar, on a tablet and a phone: Help shrinks to its icon, and its menu opens down. */
 @media (max-width: 1000px) {
-  .nav .keys {
-    display: none;
-  }
   .help-menu,
   .help-menu + .get-started,
   .help-menu + .me-menu {
@@ -8291,10 +8168,7 @@ button.quote:hover {
   gap: 16px;
 }
 .campaign-rows {
-  margin: 0;
-  padding: 0;
   border-top: 1px solid var(--line);
-  list-style: none;
 }
 /* The row opens the campaign, and its menu sits on its right, outside the button. */
 .campaign-item {
@@ -8306,7 +8180,6 @@ button.quote:hover {
   background: var(--row-hover);
 }
 .campaign-item .row-menu {
-  flex: none;
   margin-right: 8px;
 }
 .campaign-row {
@@ -8329,7 +8202,6 @@ button.quote:hover {
   justify-self: start;
 }
 .campaign-row:focus-visible {
-  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .campaign-tile {
@@ -8594,10 +8466,6 @@ button.quote:hover {
   gap: 4px 14px;
   margin-left: auto;
 }
-.step-aside .text-button {
-  color: var(--navy);
-  font-weight: 600;
-}
 .step-body {
   display: grid;
   gap: 14px;
@@ -8687,19 +8555,15 @@ button.quote:hover {
   background: var(--cream-soft);
   box-shadow: inset 0 0 0 1.5px var(--navy);
 }
+.choices label:has(:focus-visible),
+.opt:has(:focus-visible),
+.label-swatch:has(:focus-visible),
 .option-card:has(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-/* The radio stays for the keys and screen readers, over the whole card. */
 .option-radio {
-  position: absolute;
   z-index: 1;
-  inset: 0;
-  min-height: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
 }
 .option-art {
   display: flex;
@@ -8790,17 +8654,10 @@ input[list]::-webkit-calendar-picker-indicator {
 .condition-adds {
   gap: 4px 16px;
 }
-.condition-adds .text-button {
-  color: var(--navy);
-  font-weight: 600;
-}
 .condition-items,
 .variants {
   display: grid;
   gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .condition-rule {
   display: flex;
@@ -8854,8 +8711,6 @@ input[list]::-webkit-calendar-picker-indicator {
   height: 28px;
   margin-left: auto;
 }
-/* The composer: who it is from, the text with its variables marked, its buttons, and the
-   variables to add. The marks sit under the transparent box, at the same place as its text. */
 .composer {
   display: grid;
   border-radius: 14px;
@@ -8968,11 +8823,9 @@ input[list]::-webkit-calendar-picker-indicator {
 .field-problems {
   display: grid;
   gap: 2px;
-  margin: 0;
   padding: 0 14px 12px;
   color: var(--bad);
   font-size: 14px;
-  list-style: none;
 }
 .variants-test {
   display: grid;
@@ -9151,11 +9004,16 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 @media (max-width: 1000px) {
   /* The editor has several actions, so they take their own row under the title. */
+  .campaign-head {
+    grid-template-rows: auto auto;
+  }
   .campaign-head .campaign-title {
     grid-column: 1 / -1;
   }
   .campaign-head .page-actions {
-    width: 100%;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin-top: 12px;
   }
 }
 @media (max-width: 760px) {
@@ -9274,8 +9132,6 @@ input[list]::-webkit-calendar-picker-indicator {
   font-weight: 600;
 }
 .invoices .text-button {
-  display: inline-flex;
-  align-items: center;
   gap: 3px;
 }
 
@@ -9289,21 +9145,11 @@ input[list]::-webkit-calendar-picker-indicator {
 
 /* An imported conversation, read-only, in the same sheet as What's new. */
 .sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 24px 28px 4px;
 }
 .sheet-head h2 {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.sheet-head .icon-button {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin-right: -8px;
 }
 .sheet-line {
   padding: 0 28px 12px;
@@ -9322,25 +9168,11 @@ input[list]::-webkit-calendar-picker-indicator {
   max-width: 85%;
 }
 @media (max-width: 480px) {
-  .dialog.sheet {
-    width: 100vw;
-    height: 100dvh;
-    margin: 0;
-    border-radius: 0;
-  }
-  .sheet-head {
-    padding: max(18px, env(safe-area-inset-top)) 20px 4px;
-  }
   .sheet-line {
     padding: 0 20px 12px;
   }
   .imported-log {
     padding: 16px 20px max(16px, env(safe-area-inset-bottom));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dialog.sheet {
-    animation: none;
   }
 }
 /* Inbox search: the imported conversations under their own heading, below the live ones. */
@@ -9514,7 +9346,6 @@ input[list]::-webkit-calendar-picker-indicator {
   align-items: center;
   width: fit-content;
   gap: 6px;
-  cursor: pointer;
   color: var(--navy);
   font-weight: 600;
   font-size: 14px;
@@ -9560,7 +9391,6 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 .report-table summary,
 .outcomes .text-button {
-  cursor: pointer;
   color: var(--navy);
   font-size: 14px;
   text-align: left;
@@ -9574,9 +9404,6 @@ input[list]::-webkit-calendar-picker-indicator {
   gap: 8px;
   font-size: 14px;
   overflow-wrap: anywhere;
-}
-.campaign-head .page-actions {
-  flex-wrap: wrap;
 }
 .campaign-editor .widget-preview,
 .campaign-editor .preview-body,
@@ -9757,9 +9584,6 @@ input[list]::-webkit-calendar-picker-indicator {
     min-width: 19px;
     padding: 2px 4px;
   }
-  .app[data-compact="true"] .nav button:hover .count {
-    opacity: 1;
-  }
   .app[data-compact="true"] .side :is(.me, .workspace, .help, .get-started-button) {
     --icon-only: 1;
     display: flex;
@@ -9882,17 +9706,12 @@ input[list]::-webkit-calendar-picker-indicator {
 /* The same plan names, capacity and monthly prices at signup and in Billing. */
 .cloud-choices {
   min-width: 0;
-  padding: 0;
-  border: 0;
   font-size: 14px;
 }
 .cloud-choices legend,
 .cloud-choices summary {
   padding: 0;
   font-weight: 650;
-}
-.cloud-choices summary {
-  cursor: pointer;
 }
 .cloud-choice {
   display: flex;

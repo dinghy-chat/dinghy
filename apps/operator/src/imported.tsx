@@ -6,10 +6,10 @@ import type { ImportedConversation, ImportedMessage, WorkspaceApi } from "./api.
 import { clockTime, shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { importTool } from "./import-tools.ts";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { plural, t } from "./text.ts";
 import { dayLabel } from "./thread-line.tsx";
-import { Loading, Modal } from "./ui.tsx";
+import { ErrorNote, Loading, Modal } from "./ui.tsx";
 
 /** "Crisp" or "a CSV file", inside a sentence. An unknown tool shows its ID. */
 export const toolInSentence = (source: string) => {
@@ -92,7 +92,6 @@ function ImportedLine({
   );
 }
 
-/** One imported conversation, read-only: who wrote each message and when, its notes and files. */
 export function ImportedThread({
   api,
   conversationId,
@@ -106,6 +105,7 @@ export function ImportedThread({
   const loaded = useLoad(() => api.importedConversation(conversationId), [api, conversationId]);
   const conversation = loaded.data?.conversation;
   const next = loaded.data?.next ?? null;
+  const { busy, failure, run } = useAction();
   const more = async () => {
     if (next === null) return;
     const page = await api.importedConversation(conversationId, next);
@@ -148,8 +148,14 @@ export function ImportedThread({
                   );
                 })}
               </div>
+              <ErrorNote text={failure} />
               {next !== null && (
-                <button type="button" className="text-button" onClick={() => void more()}>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => void run(more)}
+                >
                   {t("loadMore")}
                 </button>
               )}
@@ -161,7 +167,6 @@ export function ImportedThread({
   );
 }
 
-/** Each tool's conversations as cards, under "Earlier conversations from Crisp". */
 export function EarlierCards({
   conversations,
   onOpen,

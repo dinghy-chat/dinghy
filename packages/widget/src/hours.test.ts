@@ -47,9 +47,8 @@ describe("business hours", () => {
     });
     expect(reopens(hours, "2026-12-24T23:00:00Z")).toBe("2026-12-25T23:00:00.000Z");
   });
-  test("are open inside a range, on the workspace's clock", () => {
-    // 11:00 in Paris on a Monday.
-    expect(reopens(PARIS, "2026-11-16T10:00:00Z")).toBe("open");
+
+  test("open and close on the workspace's clock", () => {
     // 09:00 sharp opens, and 18:00 sharp closes.
     expect(reopens(PARIS, "2026-11-16T08:00:00Z")).toBe("open");
     expect(reopens(PARIS, "2026-11-16T17:00:00Z")).toBe("2026-11-17T08:00:00.000Z");

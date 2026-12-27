@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { setReplyMode } from "../test/keys.ts";
+import { captureWakes } from "../test/live.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool, fromOwnAddress, withKey } from "../test/requests.ts";
 import { readStream } from "../test/sse.ts";
@@ -25,7 +27,7 @@ import {
   workspace,
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
-import { noLive } from "./live.ts";
+import { noLive, OPERATORS } from "./live.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
 import { materializeOutbound } from "./outbound-delivery.ts";
 import { decide } from "./outbound-rules.ts";
@@ -40,7 +42,7 @@ let workerDb: Database;
 let owner: Database;
 let app: App;
 let space: NewWorkspace;
-let boss: { id: string; email: string; cookie: string };
+let boss: { id: string; cookie: string };
 let bot: { id: string; token: string };
 
 const inSpace = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
@@ -48,18 +50,13 @@ const inSpace = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
 interface View {
   id: string;
   status: string;
-  statusReason: string | null;
   visitorId: string;
   conversationId: string | null;
-  messageId: string | null;
-  readAt: string | null;
-  button: { value: string | null; label: string } | null;
-  sender: unknown;
 }
 
-/** A send with a fresh client ID, as the key or a member. */
-async function send(body: Record<string, unknown>, token = bot.token) {
-  const response = await withKey(app, token, "POST", inSpace("/outbound-messages"), {
+/** A send as the key, with a fresh client ID unless the test supplies one. */
+async function send(body: Record<string, unknown>) {
+  const response = await withKey(app, bot.token, "POST", inSpace("/outbound-messages"), {
     clientId: randomUUID(),
     ...body,
   });
@@ -108,12 +105,13 @@ const userId = () => `user-${randomUUID()}`;
 async function whileLocked<T>(
   change: (tx: Transaction) => Promise<unknown>,
   waiter: () => Promise<T>,
+  count = 1,
 ) {
   const { started } = await owner.transaction(async (tx) => {
     await tx.execute(sql`select id from workspace where id = ${space.id} for no key update`);
     await change(tx);
     const started = waiter();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await untilWaiting(owner, count);
     return { started };
   });
   return started;
@@ -121,7 +119,6 @@ async function whileLocked<T>(
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 5).db;
   owner = database.connect("migrator").db;
@@ -190,15 +187,69 @@ describe("a send", () => {
   test("a retry with the same client ID answers the first result", async () => {
     const clientId = randomUUID();
     const body = { clientId, visitor: { userId: userId() }, body: "Hello" };
-    const first = await withKey(app, bot.token, "POST", inSpace("/outbound-messages"), body);
-    const second = await withKey(app, bot.token, "POST", inSpace("/outbound-messages"), body);
+    const first = await send(body);
+    const second = await send(body);
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
-    const ids = [first, second].map(
-      async (one) => ((await one.json()) as { outboundMessage: View }).outboundMessage.id,
-    );
-    const [a, b] = await Promise.all(ids);
-    expect(a).toBe(b);
+    expect(second.outboundMessage.id).toBe(first.outboundMessage.id);
+  });
+
+  test("a retry after the absolute expiry still returns the first message", async () => {
+    const expiry = Date.now() + 60_000;
+    const body = {
+      clientId: randomUUID(),
+      visitor: { userId: userId() },
+      body: "Short",
+      expiresAt: new Date(expiry).toISOString(),
+    };
+    const first = await send(body);
+    expect(first.status).toBe(201);
+    vi.useFakeTimers({ toFake: ["Date"], now: expiry + 1 });
+    try {
+      const retry = await send(body);
+      expect(retry.status).toBe(200);
+      expect(retry.outboundMessage.id).toBe(first.outboundMessage.id);
+      expect((await send({ ...body, clientId: randomUUID() })).status).toBe(400);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a removal immediately after commit cannot take away the send response", async () => {
+    // One connection puts the removal ahead of any query the send makes after the wake.
+    const single = database.connect("app", 1).db;
+    let removal: Promise<unknown> | undefined;
+    const server = createApp({
+      db: single,
+      logger,
+      auth: createAuth({ db: single, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+      checks: { postgres: async () => {}, valkey: async () => {} },
+      live: {
+        ...noLive,
+        tellVisitor(workspaceId, visitorId) {
+          removal = withWorkspace(single, workspaceId, (tx) =>
+            tx
+              .delete(outboundMessage)
+              .where(
+                and(
+                  eq(outboundMessage.workspaceId, workspaceId),
+                  eq(outboundMessage.visitorId, visitorId),
+                ),
+              )
+              .returning({ id: outboundMessage.id }),
+          );
+        },
+      },
+    });
+    const result = await withKey(server, bot.token, "POST", inSpace("/outbound-messages"), {
+      clientId: randomUUID(),
+      visitor: { userId: userId() },
+      body: "Before removal",
+    });
+    const removed = await removal;
+    expect(result.status).toBe(201);
+    const { outboundMessage: sent } = (await result.json()) as { outboundMessage: View };
+    expect(removed).toEqual([{ id: sent.id }]);
   });
 
   test("names what to change when it cannot go", async () => {
@@ -243,12 +294,23 @@ describe("a send", () => {
     // All three pass the first lookup while the lock is held, then take turns.
     const answers = await whileLocked(
       async () => {},
-      () =>
-        Promise.all(
-          [1, 2, 3].map(() => withKey(app, bot.token, "POST", inSpace("/outbound-messages"), body)),
-        ),
+      () => Promise.all([send(body), send(body), send(body)]),
+      3,
     );
+    expect(new Set(answers.map((one) => one.outboundMessage.id)).size).toBe(1);
     expect(answers.map((one) => one.status).sort()).toEqual([200, 200, 201]);
+  });
+
+  test("a page cursor must have a year Postgres accepts", async () => {
+    const page = (year: string) =>
+      withKey(
+        app,
+        bot.token,
+        "GET",
+        inSpace(`/outbound-messages?cursor=${year}-01-01T00:00:00.000000Z,${randomUUID()}`),
+      );
+    expect((await page("0000")).status).toBe(400);
+    expect((await page("0001")).status).toBe(200);
   });
 
   test("the list's next page keeps rows that share a millisecond", async () => {
@@ -344,6 +406,21 @@ describe("the widget", () => {
     ]);
   });
 
+  test("the first read clears the unread email deadline", async () => {
+    const user = userId();
+    const sent = await send({ visitor: { userId: user }, body: "Email if unread" });
+    const { id } = sent.outboundMessage;
+    const deadline = new Date(Date.now() + 60_000);
+    await owner
+      .update(outboundMessage)
+      .set({ emailIfUnreadAt: deadline, dueAt: deadline })
+      .where(eq(outboundMessage.id, id));
+    const token = await hostToken(space, user);
+    await waiting(token);
+    expect((await widget(token, "POST", `/outbound-messages/${id}/read`)).status).toBe(200);
+    expect(await rowOf(id)).toMatchObject({ status: "read", dueAt: null });
+  });
+
   test("an answer that names a message whose read failed still puts it first", async () => {
     const user = userId();
     const sent = await send({ visitor: { userId: user }, body: "Shown, read lost" });
@@ -382,12 +459,11 @@ describe("the widget", () => {
     const user = userId();
     const token = await hostToken(space, user);
     const ids: string[] = [];
-    for (const round of [5, 1]) {
-      for (let i = 0; i < round; i += 1) {
-        const sent = await send({ visitor: { userId: user }, body: `Message ${ids.length + 1}` });
-        ids.push(sent.outboundMessage.id);
-      }
-      for (const id of ids) await widget(token, "POST", `/outbound-messages/${id}/read`);
+    for (let i = 0; i < 6; i++) {
+      const sent = await send({ visitor: { userId: user }, body: `Message ${i + 1}` });
+      const { id } = sent.outboundMessage;
+      ids.push(id);
+      expect((await widget(token, "POST", `/outbound-messages/${id}/read`)).status).toBe(200);
     }
     const replied = await answer(token, "Hello", ids);
     expect(replied.status).toBe(201);
@@ -420,7 +496,7 @@ describe("the widget", () => {
       `/outbound-messages/${sent.outboundMessage.id}/read`,
     );
     expect(read.status).toBe(404);
-    await answer(stranger, "Mine?", [sent.outboundMessage.id]);
+    expect((await answer(stranger, "Mine?", [sent.outboundMessage.id])).status).toBe(201);
     expect((await rowOf(sent.outboundMessage.id))?.conversationId).toBeNull();
   });
 
@@ -430,10 +506,11 @@ describe("the widget", () => {
     const id = sent.outboundMessage.id;
     const token = await hostToken(space, user);
     await waiting(token);
-    await Promise.all([
+    const readsFromTabs = await Promise.all([
       widget(token, "POST", `/outbound-messages/${id}/read`),
       widget(token, "POST", `/outbound-messages/${id}/read`),
     ]);
+    expect(readsFromTabs.map((one) => one.status)).toEqual([200, 200]);
     const [first, second, read] = await Promise.all([
       answer(token, "From the first tab", [id]),
       answer(token, "From the second tab", [id]),
@@ -861,11 +938,13 @@ describe("when a conversation is open", () => {
 });
 
 describe("the worker", () => {
-  const due = (id: string) =>
-    owner
+  const due = (id: string) => {
+    const past = new Date(Date.now() - 1000);
+    return owner
       .update(outboundMessage)
-      .set({ dueAt: new Date(Date.now() - 1000) })
+      .set({ sendAt: past, dueAt: past })
       .where(eq(outboundMessage.id, id));
+  };
 
   test("sends at sendAt, and `now` starts a conversation that the team started", async () => {
     const user = userId();
@@ -876,6 +955,14 @@ describe("the worker", () => {
       startConversation: "now",
     });
     expect(sent.outboundMessage.status).toBe("scheduled");
+    const scheduled = await rowOf(sent.outboundMessage.id);
+    expect(scheduled?.sendAt.getTime()).toBeGreaterThan(Date.now());
+    expect(scheduled?.dueAt).toEqual(scheduled?.sendAt);
+    await runDueOutbound(workerDb, db, noLive, 10);
+    expect(await rowOf(sent.outboundMessage.id)).toMatchObject({
+      status: "scheduled",
+      conversationId: null,
+    });
     await due(sent.outboundMessage.id);
     expect(await runDueOutbound(workerDb, db, noLive, 10)).toBe(true);
     const row = await rowOf(sent.outboundMessage.id);
@@ -931,6 +1018,23 @@ describe("the worker", () => {
     expect(third.status).toBe(201);
   });
 
+  test("a stale email deadline cannot cancel a read message after the key is revoked", async () => {
+    const sent = await send({ visitor: { userId: userId() }, body: "Already read" });
+    const { id } = sent.outboundMessage;
+    const past = new Date(Date.now() - 1000);
+    await owner
+      .update(outboundMessage)
+      .set({ status: "read", readAt: past, deliveredAt: past, emailIfUnreadAt: past, dueAt: past })
+      .where(eq(outboundMessage.id, id));
+    await owner.update(apiKey).set({ revokedAt: new Date() }).where(eq(apiKey.id, bot.id));
+    try {
+      await runDueOutbound(workerDb, db, noLive, 10);
+      expect(await rowOf(id)).toMatchObject({ status: "read", dueAt: null, conversationId: null });
+    } finally {
+      await owner.update(apiKey).set({ revokedAt: null }).where(eq(apiKey.id, bot.id));
+    }
+  });
+
   test("a paused bot's scheduled message waits, and an unread one expires", async () => {
     const sent = await send({ visitor: { userId: userId() }, body: "Later", delay: "1h" });
     await owner
@@ -961,6 +1065,25 @@ describe("an expired message", () => {
       .set({ expiresAt: new Date(Date.now() - 1000), dueAt: new Date(Date.now() - 1000) })
       .where(eq(outboundMessage.id, id));
 
+  test("wakes operators only when the worker claims it", async () => {
+    const { live, wakes } = captureWakes();
+    const sent = await send({ visitor: { userId: userId() }, body: "Locked" });
+    const { id } = sent.outboundMessage;
+    await expire(id);
+    await withWorkspace(owner, space.id, async (tx) => {
+      await tx
+        .select({ id: outboundMessage.id })
+        .from(outboundMessage)
+        .where(and(eq(outboundMessage.workspaceId, space.id), eq(outboundMessage.id, id)))
+        .for("update");
+      expect(await expireOutbound(workerDb, db, live, 10)).toBe(true);
+      expect(wakes).toEqual([]);
+    });
+    expect(await expireOutbound(workerDb, db, live, 10)).toBe(true);
+    expect(wakes).toEqual([OPERATORS]);
+    expect((await rowOf(id))?.status).toBe("expired");
+  });
+
   test("that the worker reaches late never goes in a conversation", async () => {
     const sent = await send({
       visitor: { userId: userId() },
@@ -977,6 +1100,38 @@ describe("an expired message", () => {
     expect(await conversationsOf(sent.outboundMessage.visitorId)).toEqual([]);
   });
 
+  test.each(["read", "dismiss", "reply"])(
+    "cannot be revived by a late %s before the worker runs",
+    async (action) => {
+      const user = userId();
+      const sent = await send({
+        visitor: { userId: user },
+        body: "Already shown",
+        buttons: [{ label: "No thanks", dismiss: true }],
+      });
+      const { id } = sent.outboundMessage;
+      const token = await hostToken(space, user);
+      expect(await waiting(token)).toMatchObject([{ id }]);
+      await expire(id);
+      if (action === "reply") {
+        expect((await answer(token, "Too late", [id])).status).toBe(201);
+      } else {
+        const response = await widget(
+          token,
+          "POST",
+          `/outbound-messages/${id}/${action}`,
+          action === "dismiss" ? { button: 0 } : undefined,
+        );
+        expect(response.status).toBe(404);
+      }
+      expect(await rowOf(id)).toMatchObject({
+        status: "expired",
+        readAt: null,
+        conversationId: null,
+      });
+    },
+  );
+
   test("that the worker has not ended yet never shows", async () => {
     const user = userId();
     const sent = await send({ visitor: { userId: user }, body: "Stale" });
@@ -991,17 +1146,15 @@ describe("materializeOutbound", () => {
     const sent = await send({
       visitor: { userId: userId() },
       body: "Once",
-      startConversation: "now",
     });
     const { id, visitorId } = sent.outboundMessage;
-    const again = await withWorkspace(db, space.id, (tx) =>
-      materializeOutbound(tx, space.id, id, visitorId, { answer: false }),
-    );
-    expect(again).toBeNull();
-    const stranger = await withWorkspace(db, space.id, (tx) =>
-      materializeOutbound(tx, space.id, id, randomUUID(), { answer: false }),
-    );
-    expect(stranger).toBeNull();
+    const put = (visitor: string) =>
+      withWorkspace(db, space.id, (tx) =>
+        materializeOutbound(tx, space.id, id, visitor, { answer: false }),
+      );
+    expect(await put(randomUUID())).toBeNull();
+    expect(await put(visitorId)).not.toBeNull();
+    expect(await put(visitorId)).toBeNull();
   });
 });
 
@@ -1025,11 +1178,10 @@ describe("decide", () => {
   };
 
   test("follows the reply gate for a key, and joins for a member", () => {
-    const handled = { ...calm, open: { id: "c", humanSince: new Date() } };
+    const handled = { ...calm, open: { humanSince: new Date() } };
     expect(decide(keyMessage, handled)).toEqual({ kind: "wait", reason: "human_handling" });
     expect(decide({ ...keyMessage, authorApiKeyId: null }, { ...handled, key: null })).toEqual({
       kind: "join",
-      conversationId: "c",
     });
     expect(decide(keyMessage, { ...calm, botsPaused: true })).toEqual({
       kind: "wait",
@@ -1058,7 +1210,7 @@ describe("decide", () => {
 describe("an AI agent through MCP", () => {
   test("starts a conversation now, and wait_for_events picks up the answer", async () => {
     const user = userId();
-    const now = await callTool(app, bot.token, "wait_for_events", {});
+    const now = await callTool(app, bot.token, "wait_for_events");
     const cursor = now.structuredContent.cursor as string;
     const sent = await callTool(app, bot.token, "send_outbound_message", {
       clientId: randomUUID(),
@@ -1165,7 +1317,7 @@ describe("an AI agent through MCP", () => {
 });
 
 describe("the event stream and webhooks", () => {
-  test("carry each change of an outbound message, with the message", async () => {
+  test("carry outbound_message.sent with the message", async () => {
     const [current] = await owner
       .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
       .from(workspace)

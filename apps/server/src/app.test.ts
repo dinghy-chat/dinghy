@@ -9,7 +9,6 @@ import { createTestDatabase } from "../test/database.ts";
 import { DATABASE_URL } from "../test/env.ts";
 import { type AppOptions, createApp, openApiDocument } from "./app.ts";
 import * as schema from "./db/schema.ts";
-import { workerHeartbeat } from "./db/schema.ts";
 import { inTurn, WORKSPACE_TURNS } from "./db/workspace-turns.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { SCOPES } from "./oauth-authorize.ts";
@@ -125,7 +124,9 @@ describe("health", () => {
       expect(await metrics.text()).toMatch(/^dinghy_worker_last_pass_timestamp_seconds \d/m);
 
       const { db: owner } = database.connect("migrator");
-      await owner.update(workerHeartbeat).set({ passedAt: new Date(Date.now() - 10 * 60_000) });
+      await owner
+        .update(schema.workerHeartbeat)
+        .set({ passedAt: new Date(Date.now() - 10 * 60_000) });
       expect(await worker()).toBe("stale");
       // A stalled worker is not this instance's fault, so it stays ready.
       expect((await instance.request("/readyz")).status).toBe(200);
@@ -168,6 +169,26 @@ describe("/v1", () => {
     const body = (await response.json()) as { error: { code: string; requestId: string } };
     expect(body.error.code).toBe("invalid_request");
     expect(body.error.requestId).toEqual(expect.any(String));
+  });
+
+  test("unsupported media types use the same error envelope as invalid JSON", async () => {
+    const instance = app();
+    instance.openapi(
+      createRoute({
+        method: "post",
+        path: "/v1/test",
+        request: {
+          body: { required: true, content: { "application/json": { schema: z.object({}) } } },
+        },
+        responses: { 200: { description: "ok" } },
+      }),
+      (c) => c.body(null, 200),
+    );
+    const response = await instance.request("/v1/test", { method: "POST", body: "{}" });
+    expect(response.status).toBe(415);
+    expect(await response.json()).toMatchObject({
+      error: { code: "unsupported_media_type", requestId: expect.any(String) },
+    });
   });
 
   test("an unknown route gets a 404 in the standard error shape", async () => {
@@ -215,10 +236,7 @@ describe("/v1", () => {
     instance.get("/v1/turn", async (c) =>
       c.json(await inTurn(pool, workspaceId, "write", async () => "ran")),
     );
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const running = Array.from({ length: WORKSPACE_TURNS.write }, () =>
       inTurn(pool, workspaceId, "write", () => held),
     );
@@ -313,9 +331,40 @@ describe("/v1", () => {
     }
   });
 
+  test("the published schemas accept real names and distinguish absent settings from null", async () => {
+    const {
+      components: { schemas },
+      paths,
+    } = (await openApiDocument()) as {
+      components: { schemas: Record<string, unknown> };
+      paths: object;
+    };
+    const selector = schemas.VisitorSelector as {
+      anyOf: { properties: { name: { pattern: string } } }[];
+    };
+    const pattern = new RegExp(selector.anyOf[0]?.properties.name.pattern ?? "", "u");
+    expect("João 李").toMatch(pattern);
+    expect("João\n李").not.toMatch(pattern);
+    expect(schemas.Conversation).toMatchObject({
+      properties: { pageContext: { anyOf: expect.arrayContaining([{ type: "null" }]) } },
+    });
+    expect(schemas.Automations).toMatchObject({
+      properties: { waitAlertMinutes: { anyOf: expect.arrayContaining([{ type: "null" }]) } },
+    });
+    expect(schemas.BusinessHours).toMatchObject({ type: "object" });
+    const byKey = Object.keys(paths).filter((path) => /\/campaigns\/by-key\/[^/]+$/.test(path));
+    expect(byKey).toEqual(["/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}"]);
+  });
+
   test("the OpenAPI spec lists the answers that the middleware gives", async () => {
     const document = (await openApiDocument()) as {
-      paths: Record<string, Record<string, { responses: object; security?: object[] }>>;
+      paths: Record<
+        string,
+        Record<
+          string,
+          { responses: object; security?: object[]; requestBody?: { content: object } }
+        >
+      >;
       components: {
         securitySchemes?: Record<string, unknown>;
         schemas: Record<string, { properties: { error: { properties: { code: object } } } }>;
@@ -345,8 +394,17 @@ describe("/v1", () => {
       "/conversations/{conversationId}/read",
     ];
     for (const [path, operations] of Object.entries(document.paths)) {
-      for (const [method, { responses, security }] of Object.entries(operations)) {
+      for (const [method, { responses, security, requestBody }] of Object.entries(operations)) {
         const operation = `${method.toUpperCase()} ${path}`;
+        if (requestBody) {
+          expectAnswers(operation, [413], responses);
+          if (
+            "application/json" in requestBody.content &&
+            path !== "/v1/inbound-email/shipmail" &&
+            path !== "/v1/mcp"
+          )
+            expectAnswers(operation, [415], responses);
+        }
         const read = method === "get";
         // The logo answers an <img>, which sends no Origin, and the appearance answers any site,
         // so both run before the widget's checks.
@@ -355,19 +413,23 @@ describe("/v1", () => {
         if (path.startsWith("/v1/widget/{key}/") && !beforeChecks) {
           expectAnswers(operation, [403, 429], responses);
         }
-        if (path.startsWith("/v1/operator/")) {
+        const operatorRoute = path.startsWith("/v1/operator/");
+        if (operatorRoute) {
           expectAnswers(operation, read ? [401] : [401, 403], responses);
           if (security === undefined) missing.push(`${operation} security`);
         }
         // A key has a rate limit of its own.
         if (security?.some((scheme) => "apiKey" in scheme || "setupKey" in scheme)) {
-          expectAnswers(operation, [401, 429], responses);
+          expectAnswers(operation, operatorRoute ? [429] : [401, 429], responses);
         }
         if (path.startsWith(workspace)) {
-          expectAnswers(operation, [402, 404], responses);
+          if (path === workspace && method === "delete") {
+            expect(responses).not.toHaveProperty("402");
+            expectAnswers(operation, [404], responses);
+          } else expectAnswers(operation, [402, 404], responses);
           const rest = path.slice(workspace.length);
           if (!read && !allowedWhileReadOnly.includes(rest)) {
-            expectAnswers(operation, [400, 403, 503], responses);
+            expectAnswers(operation, [400, 503], responses);
           }
         }
       }

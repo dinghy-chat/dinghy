@@ -6,7 +6,6 @@ const encoder = new TextEncoder();
 const event = (name: string, data: unknown, id = "1") =>
   `event: ${name}\nid: ${id}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** A stream that the test writes to and ends. */
 function stream() {
   let controller: ReadableStreamDefaultController<Uint8Array>;
   const response = new Response(

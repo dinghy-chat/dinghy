@@ -68,28 +68,12 @@
 
 /* Tables on content pages: a white card, Dinghy's column or rows in yellow, prices in bold. */
 .story-doc .doc-table {
-  border: 1.5px solid var(--line);
   border-radius: var(--card-radius);
   background: #fff;
 }
 
 .story-doc table {
-  font-size: 15.5px;
   font-variant-numeric: tabular-nums;
-}
-
-.story-doc th {
-  padding: 14px 18px;
-  background: var(--fog);
-  color: var(--mute);
-  font: 700 12.5px/1.3 var(--body);
-  letter-spacing: .05em;
-  text-transform: uppercase;
-  vertical-align: bottom;
-}
-
-.story-doc td {
-  padding: 15px 18px;
 }
 
 .story-doc td:first-child {
@@ -138,18 +122,6 @@
     overflow: visible;
     border: 0;
     background: none;
-  }
-
-  .story-doc tr {
-    padding: 16px 18px;
-    border-radius: 16px;
-    background: #fff;
-    box-shadow: inset 0 0 0 1.5px var(--line);
-  }
-
-  .story-doc tr + tr {
-    margin-top: 10px;
-    border-top: 0;
   }
 
   .story-doc tbody tr:not(.is-us):hover td:not(.is-us) {
@@ -400,9 +372,6 @@
   .card-go {
     display: none;
   }
-}
-
-@media (max-width: 640px) {
   .story-cta { padding: 20px; }
   .story-cta .btn { width: 100%; }
 }

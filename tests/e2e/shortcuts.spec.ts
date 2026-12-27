@@ -1,9 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { visitor } from "./chat.ts";
+import { SNIPPET, visitor } from "./chat.ts";
 import { signedIn, signInOn } from "./links.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -30,45 +28,47 @@ test("the keyboard moves through the Inbox, replies, and closes a chat to open t
   const rows = operator.locator(".row");
   await expect(rows).toHaveCount(2);
 
-  // J opens the first row, then the next; K goes back.
   await operator.keyboard.press("j");
   await expect(current(operator)).toHaveCount(1);
-  const first = (await current(operator).textContent()) ?? "";
+  const id = "data-conversation";
+  const first = (await current(operator).getAttribute(id)) ?? "";
+  expect(first).not.toBe("");
+  const other = operator.locator(`.row:not([${id}="${first}"])`);
+  const second = (await other.getAttribute(id)) ?? "";
+  expect(second).not.toBe("");
   await operator.keyboard.press("j");
-  await expect(current(operator)).not.toHaveText(first);
+  await expect(current(operator)).toHaveAttribute(id, second);
   await operator.keyboard.press("k");
-  await expect(current(operator)).toHaveText(first);
+  await expect(current(operator)).toHaveAttribute(id, first);
   // J and K leave the caret out of the reply, so the next key moves on.
   const reply = operator.getByRole("textbox", { name: "Your reply" });
   await expect(reply).toBeVisible();
   await expect(reply).not.toBeFocused();
 
-  // A click on a row opens the chat with the caret in the reply.
-  await rows.filter({ hasNotText: first }).click();
-  await expect(current(operator)).not.toHaveText(first);
+  await other.click();
+  await expect(current(operator)).toHaveAttribute(id, second);
   await expect(reply).toBeFocused();
   await operator.keyboard.press("Escape");
   await expect(reply).not.toBeFocused();
-  // A second click on the open chat puts the caret back.
   await current(operator).click();
   await expect(reply).toBeFocused();
   await operator.keyboard.press("Escape");
   await expect(reply).not.toBeFocused();
   await operator.keyboard.press("k");
-  await expect(current(operator)).toHaveText(first);
+  await expect(current(operator)).toHaveAttribute(id, first);
 
-  // R puts the caret in the reply, Escape leaves it, and the keys work again.
   // The conversation K opened has loaded.
   await expect(reply).toBeVisible();
   await operator.keyboard.press("r");
   await expect(reply).toBeFocused();
   await operator.keyboard.type("On it");
   await operator.keyboard.press("Enter");
+  await expect(operator.locator(".thread .msg", { hasText: "On it" })).toBeVisible();
   await expect(operator.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  await expect(operator.locator(".thread .retry")).toHaveCount(0);
   await operator.keyboard.press("Escape");
   await expect(reply).not.toBeFocused();
 
-  // A click on Note or Reply puts the caret in the box, as N and R do.
   const box = operator.locator(".compose .ProseMirror");
   await operator.getByRole("radio", { name: "Note" }).check();
   await expect(box).toBeFocused();
@@ -82,23 +82,33 @@ test("the keyboard moves through the Inbox, replies, and closes a chat to open t
   await operator.keyboard.press("Escape");
   await expect(reply).not.toBeFocused();
 
-  // Shift+E closes this chat and opens the one left.
   await operator.keyboard.press("Shift+E");
   await expect(rows).toHaveCount(1);
   await expect(current(operator)).toHaveCount(1);
-  await expect(current(operator)).not.toHaveText(first);
+  await expect(current(operator)).toHaveAttribute(id, second);
 
   // A second Shift+E while the first saves does not skip past the chat the first opened.
   await visitor(browser, server, "/", "Third question");
   await expect(rows).toHaveCount(2);
-  const left = (await current(operator).textContent()) ?? "";
+  const third = (await rows.filter({ hasText: "Third question" }).getAttribute(id)) ?? "";
+  expect(third).not.toBe("");
+  const close = `**/conversations/${second}`;
+  const release = Promise.withResolvers<void>();
+  await operator.route(close, async (route) => {
+    if (route.request().method() === "PATCH") await release.promise;
+    await route.continue();
+  });
+  const closing = operator.waitForRequest(
+    (request) => request.method() === "PATCH" && request.url().endsWith(`/conversations/${second}`),
+  );
   await operator.keyboard.press("Shift+E");
+  const request = await closing;
   await operator.keyboard.press("Shift+E");
+  release.resolve();
+  expect((await request.response())?.ok()).toBe(true);
   await expect(rows).toHaveCount(1);
-  await expect(current(operator)).toHaveCount(1);
-  await expect(current(operator)).not.toHaveText(left);
+  await expect(current(operator)).toHaveAttribute(id, third);
 
-  // G then S opens Settings, and G then I comes back.
   await operator.keyboard.press("g");
   await operator.keyboard.press("s");
   await expect(operator.getByRole("button", { name: "Settings" })).toHaveAttribute(
@@ -161,7 +171,6 @@ test("Help opens the shortcuts, which the operator can turn off", async ({ brows
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
 
-  // Off, J does nothing, and the choice outlives a reload.
   await operator.keyboard.press("j");
   await expect(current(operator)).toHaveCount(0);
   await operator.reload();
@@ -169,7 +178,6 @@ test("Help opens the shortcuts, which the operator can turn off", async ({ brows
   await operator.keyboard.press("j");
   await expect(current(operator)).toHaveCount(0);
 
-  // ? still works through Help, and turning the keys on brings J back.
   await operator.getByRole("button", { name: "Help" }).click();
   await operator.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
   await sheet.getByRole("checkbox", { name: /Single-key shortcuts/ }).check();
@@ -264,8 +272,9 @@ test("a view's keys never cover its label in the sidebar", async ({ browser }) =
       };
     });
     const keysBox = await keys.boundingBox();
-    expect(label.cut, await item.innerText()).toBe(false);
-    expect(label.right, await item.innerText()).toBeLessThanOrEqual(keysBox?.x ?? 0);
+    const name = (await item.textContent()) ?? "";
+    expect(label.cut, name).toBe(false);
+    expect(label.right, name).toBeLessThanOrEqual(keysBox?.x ?? 0);
   }
 });
 

@@ -49,7 +49,7 @@ function useZoom(screen: Size) {
   size.current = screen;
   const handlers = useMemo(() => {
     let start: { zoom: Zoom; touches: Touches } | null = null;
-    let lastTap: { at: number; point: Point } | null = null;
+    let lastTap: number | null = null;
     let moved = false;
     const show = (next: Zoom) => {
       zoom.current = next;
@@ -75,15 +75,15 @@ function useZoom(screen: Size) {
       },
       onPanResponderRelease({ nativeEvent }) {
         if (moved) return;
+        if (lastTap === null || nativeEvent.timestamp - lastTap > DOUBLE_TAP_MS) {
+          lastTap = nativeEvent.timestamp;
+          return;
+        }
+        lastTap = null;
         const point = {
           x: nativeEvent.pageX - size.current.width / 2,
           y: nativeEvent.pageY - size.current.height / 2,
         };
-        if (lastTap === null || nativeEvent.timestamp - lastTap.at > DOUBLE_TAP_MS) {
-          lastTap = { at: nativeEvent.timestamp, point };
-          return;
-        }
-        lastTap = null;
         show(tapZoom(zoom.current, point, size.current));
       },
     }).panHandlers;

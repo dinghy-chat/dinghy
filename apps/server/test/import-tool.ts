@@ -1,4 +1,4 @@
-import { sourceHttp, type Transport, type WireAnswer } from "../src/imports/http.ts";
+import { sourceHttp, type Transport } from "../src/imports/http.ts";
 import type { Imported, ImportSource } from "../src/imports/source.ts";
 import type { ImportKind, SourceCursor } from "../src/imports/types.ts";
 
@@ -44,13 +44,12 @@ export function fakeTool(routes: ToolRoutes) {
     const body =
       answer.bytes ??
       (answer.json === undefined ? new Uint8Array() : Buffer.from(JSON.stringify(answer.json)));
-    const wire: WireAnswer = {
+    return {
       status: answer.status ?? 200,
       location: answer.location,
       retryAfter: answer.retryAfter,
       read: async (maxBytes) => (body.byteLength > maxBytes ? null : body),
     };
-    return wire;
   };
   return { transport, seen };
 }
@@ -66,14 +65,13 @@ export async function readAllPages<Credential>(
   tool: ReturnType<typeof fakeTool>,
 ) {
   const http = await sourceHttp(source, credential, tool.transport);
-  const items: Imported[] = [];
   const pages: Imported[][] = [];
   let cursor: SourceCursor | null = null;
   for (let count = 0; count < MAX_PAGES; count += 1) {
     const page = await source.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
     pages.push(page.items);
-    if (page.next === null) return { items, pages, seen: tool.seen.map((one) => one.url) };
+    if (page.next === null)
+      return { items: pages.flat(), pages, seen: tool.seen.map((one) => one.url) };
     cursor = page.next;
   }
   throw new Error("The import did not end");

@@ -74,7 +74,8 @@ export const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * M
 
 /** A local time of day, `days` days before the seed runs. */
 export function daysAgo(days: number, hour: number, minute = 0): Date {
-  const at = new Date(Date.now() - days * DAY_MS);
+  const at = new Date();
+  at.setDate(at.getDate() - days);
   at.setHours(hour, minute, 0, 0);
   return at;
 }

@@ -6,11 +6,9 @@ import {
   importedMessage,
 } from "../../apps/server/src/db/schema.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { hostToken } from "../../apps/server/test/host-tokens.ts";
-import { say } from "./chat.ts";
+import { SNIPPET, say } from "./chat.ts";
 import { signedIn } from "./links.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const USER_ID = "imported-user";
 const EMAIL = "anna@example.com";
 const SOURCE = { source: "crisp", sourceAccount: "website-1" };
@@ -75,23 +73,22 @@ test.afterAll(async () => {
 test("a signed-in visitor never sees imported chats, and the operator sees them beside the chat", async ({
   browser,
 }) => {
-  const token = await hostToken(server.workspace, USER_ID);
+  const token = await server.hostToken(USER_ID);
   const page = await (await browser.newContext()).newPage();
   await page.addInitScript((value) => {
     (window as unknown as { Dinghy: unknown }).Dinghy = { q: [["identify", value]] };
   }, token);
-  const answers: string[] = [];
-  page.on("response", (response) => {
-    if (new URL(response.url()).pathname.startsWith("/v1/widget/")) {
-      answers.push(response.url());
-    }
+  const historyRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/v1/widget/") && path.includes("/earlier")) historyRequests.push(path);
   });
   await page.goto(`${server.hostOrigin}/app`);
   await page.getByRole("button", { name: "Open chat" }).click();
   await say(page, "Hello again");
   await expect(page.locator(".history > .entry .msg.mine")).toHaveText(["Hello again"]);
   await expect(page.getByText("Where is my order?")).toHaveCount(0);
-  expect(answers.filter((url) => url.includes("/earlier"))).toEqual([]);
+  expect(historyRequests).toEqual([]);
   const route = await page.request.get(
     `${server.apiOrigin}/v1/widget/${server.workspace.publicKey}/earlier`,
     { headers: { authorization: `Bearer ${token}`, origin: server.hostOrigin } },

@@ -63,11 +63,7 @@ const SavedReply = z
 
 const savedReplyParams = workspaceParams.extend({ savedReplyId: z.uuid() });
 
-const WRITE_ERRORS = {
-  409: errorAnswer(
-    `saved_reply_shortcut_taken: another saved reply has this shortcut. saved_reply_limit: the workspace has ${SAVED_REPLIES_MAX} already`,
-  ),
-};
+const SHORTCUT_CONFLICT = "saved_reply_shortcut_taken: another saved reply has this shortcut";
 
 const listRoute = createRoute({
   method: "get",
@@ -94,7 +90,9 @@ const addRoute = createRoute({
   responses: {
     201: jsonAnswer("The saved reply", SavedReply),
     ...MEMBER_WRITE_ERRORS,
-    ...WRITE_ERRORS,
+    409: errorAnswer(
+      `${SHORTCUT_CONFLICT}. saved_reply_limit: the workspace has ${SAVED_REPLIES_MAX} already`,
+    ),
   },
 });
 
@@ -116,7 +114,7 @@ const changeRoute = createRoute({
   responses: {
     200: jsonAnswer("The saved reply", SavedReply),
     ...MEMBER_WRITE_ERRORS,
-    ...WRITE_ERRORS,
+    409: errorAnswer(SHORTCUT_CONFLICT),
   },
 });
 
@@ -163,10 +161,8 @@ async function refusal(
   savedReplyId: string | null,
 ) {
   await lockWrites(tx, "saved-replies", workspaceId);
-  const shortcutTaken =
-    shortcut === undefined
-      ? sql`false`
-      : sql`${savedReply.shortcut} = ${shortcut}
+  if (shortcut === undefined) return null;
+  const shortcutTaken = sql`${savedReply.shortcut} = ${shortcut}
           and ${savedReplyId === null ? sql`true` : sql`${savedReply.id} <> ${savedReplyId}`}`;
   const [counts] = await tx
     .select({

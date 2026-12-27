@@ -26,7 +26,7 @@ import { flag } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
-import { Avatar, elapsedLabel, readableError } from "./common";
+import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
 import { conversationPreview, countryName, detailRows, pageRuns } from "./contact-logic";
 import { ContactMessageSheet } from "./contact-message";
 import {
@@ -44,36 +44,21 @@ import { useHardwareBack } from "./tab-pane";
 import type { Palette } from "./theme";
 import type { Rect } from "./thread-logic";
 
-// One contact: who they are, the actions, the note, their chats, and short lists of the pages they
-// saw and the details the site sent, each with a way to see all of it.
-
 type Contact = components["schemas"]["Contact"];
 type ContactDetail = components["schemas"]["ContactDetail"];
 type ContactConversation = ContactDetail["conversations"][number];
-/** One of the contact's conversations, or one of another visitor with the same email. */
 type OtherConversation = ContactConversation | ContactDetail["sameEmail"][number];
 export type ContactSort = "lastSeen" | "firstSeen";
 export type ContactPage = { contacts: Contact[]; next: string | null };
 
 export type ContactsApi = Pick<
   DinghyApi,
-  "changeContact" | "contact" | "sendOutbound" | "setBlocked"
-> & {
-  contacts(query: {
-    q: string;
-    sort: ContactSort;
-    before: string | null;
-    hasChatted: boolean;
-  }): Promise<ContactPage>;
-};
+  "changeContact" | "contact" | "contacts" | "sendOutbound" | "setBlocked"
+>;
 
 /** Rows of pages and of details that the contact shows before "Show all". */
 const PAGES_FIRST = 5;
 const DETAILS_FIRST = 4;
-
-export function contactName(contact: Pick<Contact, "email" | "name">): string {
-  return contact.name || contact.email || t("visitorAnonymous");
-}
 
 function shortDate(value: string): string {
   return new Date(value).toLocaleDateString([], {
@@ -228,7 +213,7 @@ function IdentityEditor({
   );
 }
 
-function NoteEditor({
+export function NoteEditor({
   api,
   contact,
   inputRef,
@@ -243,17 +228,21 @@ function NoteEditor({
   palette: Palette;
   readOnly: boolean;
 }) {
-  const [note, setNote] = useState(contact.note ?? "");
+  const saved = contact.note ?? "";
+  const [draft, setDraft] = useState<{ original: string; text: string } | null>(null);
+  const note = draft?.text ?? saved;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const dirty = note !== (contact.note ?? "");
-  useEffect(() => setNote(contact.note ?? ""), [contact.note]);
+  const dirty = note !== saved;
+  const conflict = dirty && draft?.original !== saved;
+  if (draft && !dirty) setDraft(null);
   async function save() {
     if (!dirty || busy) return;
     setBusy(true);
     setError("");
     try {
       onSaved(await api.changeContact(contact.id, { note: note || null }));
+      setDraft(null);
     } catch (failure) {
       setError(readableError(failure));
     } finally {
@@ -268,7 +257,7 @@ function NoteEditor({
         accessibilityState={{ disabled: readOnly }}
         editable={!busy && !readOnly}
         multiline
-        onChangeText={setNote}
+        onChangeText={(text) => setDraft({ original: draft?.original ?? saved, text })}
         placeholder={readOnly ? undefined : t("mobileContactNotePlaceholder")}
         placeholderTextColor={palette.sub}
         ref={inputRef}
@@ -276,8 +265,8 @@ function NoteEditor({
         style={[s.noteField, { backgroundColor: palette.wash, color: palette.ink }]}
       />
       <View style={s.noteFooter}>
-        <Text style={[s.noteHelp, { color: error ? palette.amber : palette.sub }]}>
-          {error || t("contactNoteSaved")}
+        <Text style={[s.noteHelp, { color: error || conflict ? palette.amber : palette.sub }]}>
+          {error || t(conflict ? "mobileContactNoteConflict" : "contactNoteSaved")}
         </Text>
         {dirty && !readOnly && (
           <Pressable
@@ -388,20 +377,16 @@ export function ContactView({
   api,
   contactId,
   onBack,
-  onChanged,
   onOpenConversation,
   palette,
   readOnly,
-  topInset,
 }: {
   api: ContactsApi;
   contactId: string;
   onBack(): void;
-  onChanged(): void;
-  onOpenConversation(id: string, contactId: string): void;
+  onOpenConversation(id: string): void;
   palette: Palette;
   readOnly: boolean;
-  topInset: number;
 }) {
   const [contact, setContact] = useState<ContactDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -454,19 +439,16 @@ export function ContactView({
   function saved(next: ContactDetail) {
     setContact(next);
     setEditing(false);
-    onChanged();
   }
 
   const bar = (title: string, action?: ReactNode) => (
-    <View style={{ paddingTop: topInset }}>
-      <CompactBar
-        action={action}
-        backLabel={t("contacts")}
-        onBack={onBack}
-        palette={palette}
-        title={title}
-      />
-    </View>
+    <CompactBar
+      action={action}
+      backLabel={t("contacts")}
+      onBack={onBack}
+      palette={palette}
+      title={title}
+    />
   );
 
   if (loading && contact === null) {
@@ -494,7 +476,7 @@ export function ContactView({
     );
   }
   if (contact === null) return null;
-  const name = contactName(contact);
+  const name = visitorName(contact);
   const newest =
     contact.conversations.find((item) => item.status === "open") ?? contact.conversations[0];
   const location = contact.country
@@ -508,7 +490,6 @@ export function ContactView({
     try {
       await api.setBlocked(newest.id, blocked);
       setContact((current) => (current === null ? current : { ...current, blocked }));
-      onChanged();
     } catch (failure) {
       setError(readableError(failure));
     } finally {
@@ -695,7 +676,7 @@ export function ContactView({
               {newest !== undefined && (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => onOpenConversation(newest.id, contactId)}
+                  onPress={() => onOpenConversation(newest.id)}
                   style={({ pressed }) => [
                     s.action,
                     { backgroundColor: palette.blue, opacity: pressed ? 0.75 : 1 },
@@ -782,7 +763,7 @@ export function ContactView({
             ) : (
               <ConversationList
                 conversations={contact.conversations}
-                onOpen={(conversation) => onOpenConversation(conversation.id, contactId)}
+                onOpen={(conversation) => onOpenConversation(conversation.id)}
                 palette={palette}
               />
             )}
@@ -792,12 +773,7 @@ export function ContactView({
               <Text style={[s.sectionTitle, { color: palette.ink }]}>{t("contactSameEmail")}</Text>
               <ConversationList
                 conversations={contact.sameEmail}
-                onOpen={(conversation) =>
-                  onOpenConversation(
-                    conversation.id,
-                    "visitorId" in conversation ? conversation.visitorId : contactId,
-                  )
-                }
+                onOpen={(conversation) => onOpenConversation(conversation.id)}
                 palette={palette}
               />
             </View>
@@ -861,15 +837,13 @@ export function ContactView({
         </ScrollView>
       </View>
       {full !== null && (
-        <View style={[StyleSheet.absoluteFill, { paddingTop: topInset }]}>
-          <FullList
-            contact={contact}
-            copy={copy}
-            kind={full}
-            onBack={() => setFull(null)}
-            palette={palette}
-          />
-        </View>
+        <FullList
+          contact={contact}
+          copy={copy}
+          kind={full}
+          onBack={() => setFull(null)}
+          palette={palette}
+        />
       )}
       <AnchoredMenu
         anchor={menuAnchor}

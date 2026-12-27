@@ -1,7 +1,13 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
-import { basicAuth, nextStage, readAs, shortcutOf, subdomainOf } from "./read.ts";
-import type { Imported, ImportHttp, ImportSource, SourcePage } from "./source.ts";
+import { basicAuth, nextStage, readAs, roster, shortcutOf, subdomainOf } from "./read.ts";
+import {
+  type Imported,
+  type ImportHttp,
+  type ImportSource,
+  type SourcePage,
+  UNKNOWN,
+} from "./source.ts";
 import type { SourceCursor } from "./types.ts";
 
 const LIMIT = 100;
@@ -110,7 +116,6 @@ const TicketsAt = z.object({
   /** The bots' user IDs, read once, since a message names its sender but not their role. */
   bots: z.array(z.string()).nullable(),
   list: z.string().nullable(),
-  isListDone: z.boolean(),
   tickets: z.array(z.string()),
   index: z.number().int().min(0),
   messages: z.string().nullable(),
@@ -123,7 +128,7 @@ function contactItem(customer: Customer): Imported {
     sourceId: String(customer.id),
     email: customer.email ?? null,
     name: customer.name ?? null,
-    appUserId: customer.external_id ?? null,
+    appUserId: customer.external_id === undefined ? UNKNOWN : customer.external_id,
     attributes: {},
     createdAt: customer.created_datetime ? utc(customer.created_datetime) : null,
   };
@@ -151,10 +156,9 @@ function messageItem(ticketId: string, message: Message, bots: ReadonlySet<strin
   const createdAt = utc(message.created_datetime);
   const senderId = message.sender ? String(message.sender.id) : null;
   const isBot =
-    message.from_agent &&
-    (AUTOMATED_VIA.has(message.via ?? "") ||
-      message.rule_id != null ||
-      (senderId !== null && bots.has(senderId)));
+    AUTOMATED_VIA.has(message.via ?? "") ||
+    message.rule_id != null ||
+    (senderId !== null && bots.has(senderId));
   const side = !message.from_agent ? "visitor" : isBot ? "bot" : "teammate";
   const html = message.stripped_html || message.body_html;
   return {
@@ -182,10 +186,16 @@ function savedReplyItem(macro: z.infer<typeof Macro>): Imported | null {
   return text.trim() === "" ? null : { kind: "savedReply", shortcut: shortcutOf(macro.name), text };
 }
 
+const allUsers = (http: ImportHttp, url: string) =>
+  roster(async (cursor: string | null) => {
+    const { data, next } = await list(http, url, User, cursor);
+    return { items: data, next };
+  });
+
 async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promise<SourcePage> {
   if (at.bots === null) {
-    const bots = await list(http, `${base}/api/users?roles=bot&limit=${LIMIT}`, User, null);
-    return { items: [], next: { ...at, bots: bots.data.map((bot) => String(bot.id)) } };
+    const bots = await allUsers(http, `${base}/api/users?roles=bot&limit=${LIMIT}`);
+    return { items: [], next: { ...at, bots: bots.map((bot) => String(bot.id)) } };
   }
   if (at.tickets.length === 0) {
     const tickets = await list(
@@ -197,14 +207,13 @@ async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promi
     const next = {
       ...at,
       list: tickets.next,
-      isListDone: tickets.next === null,
       index: 0,
       messages: null,
     };
     const ids = tickets.data.map((ticket) => String(ticket.id));
     const items = tickets.data.flatMap(ticketItems);
     if (ids.length > 0) return { items, next: { ...next, tickets: ids } };
-    return { items, next: next.isListDone ? null : next };
+    return { items, next: next.list === null ? null : next };
   }
   const ticketId = at.tickets[at.index] ?? "";
   const page = await list(
@@ -219,7 +228,10 @@ async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promi
   if (at.index + 1 < at.tickets.length) {
     return { items, next: { ...at, index: at.index + 1, messages: null } };
   }
-  return { items, next: at.isListDone ? null : { ...at, tickets: [], index: 0, messages: null } };
+  return {
+    items,
+    next: at.list === null ? null : { ...at, tickets: [], index: 0, messages: null },
+  };
 }
 
 async function stagePage(
@@ -241,7 +253,7 @@ async function stagePage(
     const page = await list(http, `${base}/api/macros?limit=${LIMIT}`, Macro, cursor);
     return { items: page.data.flatMap((macro) => savedReplyItem(macro) ?? []), after: page.next };
   }
-  // The most used tags come first, and a workspace holds fewer labels than one page.
+  // The most used tags come first.
   const tags = await list(
     http,
     `${base}/api/tags?limit=${LIMIT}&order_by=usage:desc,name:desc`,
@@ -255,7 +267,7 @@ const firstOf = (stage: Stage | null): SourceCursor | null =>
   stage === null
     ? null
     : stage === "conversations"
-      ? { stage, bots: null, list: null, isListDone: false, tickets: [], index: 0, messages: null }
+      ? { stage, bots: null, list: null, tickets: [], index: 0, messages: null }
       : { stage, after: null };
 
 /**
@@ -272,7 +284,7 @@ export const gorgiasSource: ImportSource<GorgiasCredential> = {
   }),
   async check(credential, http) {
     const base = origin(credential);
-    const users = await list(http, `${base}/api/users?limit=${LIMIT}`, User, null);
+    const users = await allUsers(http, `${base}/api/users?limit=${LIMIT}`);
     const customers = await list(
       http,
       `${base}/api/customers?limit=${LIMIT}&order_by=created_datetime:asc`,
@@ -287,7 +299,7 @@ export const gorgiasSource: ImportSource<GorgiasCredential> = {
       sampleAppUserIds: customers.data
         .flatMap((customer) => customer.external_id || [])
         .slice(0, SAMPLE_IDS),
-      teammates: users.data
+      teammates: users
         .filter((user) => user.role?.name !== "bot")
         .map((user) => ({
           sourceId: String(user.id),

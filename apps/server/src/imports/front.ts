@@ -1,7 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
-import { shortcutOf } from "./csv.ts";
-import { fromSeconds, readAs } from "./read.ts";
+import { fromSeconds, nextStage, readAs, roster, shortcutOf } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -246,9 +245,8 @@ function stageAfter(
   stage: (typeof ORDER)[number] | null,
   bring: ReadonlySet<ImportKind>,
 ): At | null {
-  const later = ORDER.slice(stage === null ? 0 : ORDER.indexOf(stage) + 1);
-  const found = later.find((one) => bring.has(one));
-  return found === undefined ? null : (structuredClone(FIRST[found]) as At);
+  const found = nextStage(ORDER, stage, (one) => bring.has(one));
+  return found === null ? null : (structuredClone(FIRST[found]) as At);
 }
 
 async function conversationsPage(
@@ -303,7 +301,9 @@ export const frontSource: ImportSource<FrontCredential> = {
   account: () => "front",
   api: (credential) => ({ origin: API, headers: { authorization: `Bearer ${credential.token}` } }),
   async check(_credential, http) {
-    const teammates = await read(http, "/teammates", list(Teammate));
+    const teammates = await roster((url: string | null) =>
+      read(http, url ?? "/teammates", list(Teammate)),
+    );
     const contacts = await read(http, `/contacts?limit=${LIST_LIMIT}`, list(Contact));
     const tags = await read(
       http,
@@ -323,7 +323,7 @@ export const frontSource: ImportSource<FrontCredential> = {
         .flatMap((contact) => contact.handles.filter((one) => one.source === "custom"))
         .map((one) => one.handle)
         .slice(0, SAMPLE_IDS),
-      teammates: teammates.items.filter(isPerson).map((teammate) => ({
+      teammates: teammates.filter(isPerson).map((teammate) => ({
         sourceId: teammate.id,
         name: nameOf(teammate) ?? "",
         email: teammate.email ?? null,

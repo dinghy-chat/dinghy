@@ -38,7 +38,7 @@ type Row = typeof outboundMessage.$inferSelect;
 type Variant = NonNullable<CampaignDefinition["variants"]>[number];
 
 /** How a contact enters a campaign: what set it off, and what its text's variables read. */
-export interface EntryOptions {
+interface EntryOptions {
   /** The time before it goes, from the trigger. */
   delay?: string | undefined;
   runId?: string | null;
@@ -52,7 +52,7 @@ export interface EntryOptions {
   language?: Locale | null | undefined;
 }
 
-export type Entry =
+type Entry =
   | { kind: "entered"; row: Row }
   // The message that already counts for the campaign's frequency, or that a retry made.
   | { kind: "existing"; id: string }

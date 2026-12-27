@@ -17,6 +17,7 @@ import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
   FORBIDDEN,
   INVALID,
+  jsonAnswer,
   MEMBER_ERRORS,
   MEMBER_WRITE_ERRORS,
   NOT_FOUND,
@@ -115,14 +116,17 @@ async function block(tx: Transaction, workspaceId: string, visitorId: string): P
     });
 }
 
-async function unblock(tx: Transaction, workspaceId: string, visitorId: string): Promise<void> {
-  await tx
+async function unblock(tx: Transaction, workspaceId: string, visitorId: string): Promise<boolean> {
+  const [updated] = await tx
     .update(visitor)
     .set({ blockedAt: null })
-    .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)));
+    .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)))
+    .returning({ id: visitor.id });
+  if (updated === undefined) return false;
   await tx
     .delete(ipBlock)
     .where(and(eq(ipBlock.workspaceId, workspaceId), eq(ipBlock.visitorId, visitorId)));
+  return true;
 }
 
 /**
@@ -208,25 +212,21 @@ const blockedList = createRoute({
     query: z.object({ offset: z.coerce.number().int().min(0).default(0) }),
   },
   responses: {
-    200: {
-      description: "The visitors, newest block first",
-      content: {
-        "application/json": {
-          schema: z.object({
-            hasMore: z.boolean(),
-            visitors: z.array(
-              z.object({
-                id: z.string(),
-                email: z.string().nullable(),
-                userId: z.string().nullable(),
-                name: z.string().nullable(),
-                blockedAt: z.string(),
-              }),
-            ),
+    200: jsonAnswer(
+      "The visitors, newest block first",
+      z.object({
+        hasMore: z.boolean(),
+        visitors: z.array(
+          z.object({
+            id: z.string(),
+            email: z.string().nullable(),
+            userId: z.string().nullable(),
+            name: z.string().nullable(),
+            blockedAt: z.string(),
           }),
-        },
-      },
-    },
+        ),
+      }),
+    ),
     ...MEMBER_ERRORS,
     ...INVALID,
   },
@@ -276,7 +276,9 @@ export function registerModerationRoutes(app: App, db: Database, live: Live): vo
   app.openapi(unblockRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { conversationId } = c.req.valid("param");
-    const visitorId = await onVisitor(id, conversationId, (tx, target) => unblock(tx, id, target));
+    const visitorId = await onVisitor(id, conversationId, async (tx, target) => {
+      await unblock(tx, id, target);
+    });
     if (visitorId === null) return c.json(NOT_FOUND, 404);
     live.wake(id, OPERATORS);
     return c.json({ ok: true as const }, 200);
@@ -316,12 +318,7 @@ export function registerModerationRoutes(app: App, db: Database, live: Live): vo
     const id = c.get("memberWorkspaceId");
     const { visitorId } = c.req.valid("param");
     const found = await withWorkspace(db, id, async (tx) => {
-      const [row] = await tx
-        .select({ id: visitor.id })
-        .from(visitor)
-        .where(and(eq(visitor.workspaceId, id), eq(visitor.id, visitorId)));
-      if (row === undefined) return false;
-      await unblock(tx, id, visitorId);
+      if (!(await unblock(tx, id, visitorId))) return false;
       await recordTeamChange(tx, id);
       return true;
     });

@@ -39,6 +39,14 @@ export function openLocalCache(db: QueueDatabase, scope: ReplyScope) {
         JSON.stringify(value),
         new Date().toISOString(),
       );
+      if (key.startsWith(THREAD_PREFIX)) {
+        db.runSync(
+          `DELETE FROM cached_view WHERE account = ?1 AND key LIKE '${THREAD_PREFIX}%' AND key NOT IN (
+           SELECT key FROM cached_view WHERE account = ?1 AND key LIKE '${THREAD_PREFIX}%'
+           ORDER BY usedAt DESC LIMIT ${CACHED_THREADS})`,
+          account,
+        );
+      }
     } catch {
       // A full disk must not stop the app from showing what it just loaded.
     }
@@ -49,12 +57,6 @@ export function openLocalCache(db: QueueDatabase, scope: ReplyScope) {
     thread: <T>(conversationId: string) => read<T>(THREAD_PREFIX + conversationId),
     saveThread(conversationId: string, thread: unknown) {
       write(THREAD_PREFIX + conversationId, thread);
-      db.runSync(
-        `DELETE FROM cached_view WHERE account = ?1 AND key LIKE '${THREAD_PREFIX}%' AND key NOT IN (
-           SELECT key FROM cached_view WHERE account = ?1 AND key LIKE '${THREAD_PREFIX}%'
-           ORDER BY usedAt DESC LIMIT ${CACHED_THREADS})`,
-        account,
-      );
     },
     dropThread(conversationId: string) {
       db.runSync(

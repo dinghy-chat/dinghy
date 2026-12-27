@@ -95,7 +95,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `BACKUP_HEARTBEAT_URL` | An address that `chat backup` pings after each backup that worked, such as a [healthchecks.io](https://healthchecks.io) check, so a monitor tells you when a night has none. Optional |
 | `INBOUND_EMAIL_DOMAIN`, `INBOUND_EMAIL_SECRET` | Let visitors answer reply emails and transcripts by email. Optional. The domain needs a receiver: this secret, the Shipmail settings, or both. See below |
 | `SHIPMAIL_API_KEY`, `SHIPMAIL_WEBHOOK_SECRET`, `SHIPMAIL_MAILBOX_ID` | Receive those answers through a Shipmail webhook. Optional, and set all three or none. See below |
-| `UPLOADS_ORIGIN` | A separate origin for images and files that visitors and operators send, such as `https://files.example.com`. Optional. See below. `IMAGES_ORIGIN`, its old name, still works until the next release |
+| `UPLOADS_ORIGIN` | A separate origin for images and files that visitors and operators send, such as `https://files.example.com`. Optional. See below. `IMAGES_ORIGIN`, its old name, still works |
 | `TRUSTED_PROXY_HOPS` | See below |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` or `silent` |
 | `GEOIP_COUNTRY_FILE` | The country database for the live view, set by the Docker image to the copy of DB-IP's IP to Country Lite it downloads when it is built. Leave it as it is. Without the file, the live view shows no countries |

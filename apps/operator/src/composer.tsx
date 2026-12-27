@@ -221,7 +221,8 @@ const composerExtension = (latest: RefObject<Latest>, savedReply: boolean) =>
       new Plugin({
         // A change that does not lengthen the Markdown, such as a deletion, always goes through.
         filterTransaction: (transaction, state) => {
-          if (!transaction.docChanged) return true;
+          // The article and saved reply forms show their own limits and disable Save.
+          if (savedReply || !transaction.docChanged) return true;
           const length = markdownOf(transaction.doc).length;
           return length <= MESSAGE_MAX || length <= markdownOf(state.doc).length;
         },
@@ -352,10 +353,9 @@ export function useComposerEditor(mode: "draft" | "edit" | "saved", draft = ""):
   const editor = useEditor(options);
   useEffect(() => {
     // A reload would lose the last keys. The save stores the draft before it returns.
-    const onHide = () => later.flush();
-    addEventListener("pagehide", onHide);
+    addEventListener("pagehide", later.flush);
     return () => {
-      removeEventListener("pagehide", onHide);
+      removeEventListener("pagehide", later.flush);
       later.flush();
     };
   }, [later]);
@@ -384,7 +384,7 @@ function useDraft({ editor, synced, later, used }: ComposerEditor, draft: string
     } else if (synced.current !== draft) replaceText(editor, draft);
     synced.current = draft;
     used.current = true;
-    return () => later.flush();
+    return later.flush;
   }, [editor, later]);
   useEffect(() => {
     if (draft === synced.current) return;
@@ -620,7 +620,10 @@ export function Composer({
   now.picking = { listId: picker.listId, activeId: picker.activeId };
   // The label, the placeholder and the picker's chosen item show once the editor draws again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: isNote and the chosen item change them.
-  useEffect(() => editor.view.dispatch(editor.state.tr), [editor, isNote, picker.activeId]);
+  useEffect(
+    () => editor.view.dispatch(editor.state.tr),
+    [editor, isNote, picker.listId, picker.activeId],
+  );
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: arrows and Space on a radio fire this click too.

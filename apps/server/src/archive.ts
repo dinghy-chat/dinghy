@@ -7,6 +7,8 @@ import { finished } from "node:stream/promises";
 // A small USTAR writer and reader, so an export is one file that standard tools can open too.
 
 const BLOCK = 512;
+// Eleven octal digits and a NUL terminate the USTAR size field.
+const MAX_USTAR_FILE_BYTES = 8 ** 11 - 1;
 /** The most of an archive to hold at once, about the longest text Node can parse. */
 export const MAX_ENTRY_BYTES = 500 * 1024 * 1024;
 /** The largest archive, above the files one server's workspace is likely to hold. */
@@ -35,7 +37,13 @@ function entryName(block: Buffer): string {
   return prefix === "" ? rest : `${prefix}/${rest}`;
 }
 
-function header(name: string, size: number): Uint8Array {
+/** The bytes of a header, for a file whose contents arrive later as a stream. */
+export function tarHeader(name: string, size: number): Uint8Array {
+  if (!Number.isInteger(size) || size < 0 || size > MAX_USTAR_FILE_BYTES) {
+    throw new RangeError(
+      `File size must be between 0 and ${MAX_USTAR_FILE_BYTES} bytes for USTAR: ${name}`,
+    );
+  }
   const block = Buffer.alloc(BLOCK);
   const { prefix, rest } = splitName(name);
   block.write(rest, 0, 100, "utf8");
@@ -56,7 +64,7 @@ function header(name: string, size: number): Uint8Array {
 
 /** One file in the archive, as the pieces to write in order. */
 export const tarEntry = (name: string, bytes: Uint8Array): Uint8Array[] => [
-  header(name, bytes.length),
+  tarHeader(name, bytes.length),
   bytes,
   tarPadding(bytes.length),
 ];
@@ -150,8 +158,6 @@ export async function* readTar(
   }
 }
 
-/** The bytes of a header, for a file whose contents arrive later as a stream. */
-export const tarHeader = (name: string, size: number): Uint8Array => header(name, size);
 export const tarPadding = (size: number): Uint8Array =>
   new Uint8Array((BLOCK - (size % BLOCK)) % BLOCK);
 

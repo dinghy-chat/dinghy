@@ -1,10 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { visitor } from "./chat.ts";
+import { SNIPPET, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
 import { picture } from "./screenshots.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -20,6 +18,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await server.stop();
 });
+
+async function openVisitors(operator: Page) {
+  await operator
+    .getByRole("navigation", { name: "Main menu" })
+    .getByRole("button", { name: /^Visitors/ })
+    .click();
+}
 
 test("the operator sees the visitor's draft, the read receipt and the visitor's panel", async ({
   browser,
@@ -40,10 +45,8 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   await operator.keyboard.press("Escape");
   await expect(steps).toHaveCount(0);
   await operator.locator(".row", { hasText: "yearly" }).click();
-  // The visitor's Markdown shows as formatting.
   await expect(operator.locator(".msg.visitor strong", { hasText: "yearly" })).toBeVisible();
 
-  // The draft shows before it is sent, and goes when the message arrives.
   const box = widget.getByRole("textbox", { name: "Your message" });
   await box.fill("And monthly too");
   const draft = operator.getByRole("status", { name: "The visitor is typing" });
@@ -77,7 +80,6 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   expect(await currentPage.evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
   await picture(operator, "thread");
 
-  // The panel hides, and the header holds the assignee again.
   await operator.getByRole("button", { name: "Hide the visitor's details" }).click();
   await expect(panel).toHaveCount(0);
   await expect(operator.getByRole("button", { name: /^Who answers/ })).toBeVisible();
@@ -91,7 +93,6 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   await expect(operator.getByRole("textbox", { name: "Contact note" })).toHaveValue(
     "Wants an invoice.",
   );
-  // The contact page: the visitor is on the site, and the card has the conversation's numbers.
   const contact = operator.locator(".contact-page");
   await expect(contact.locator(".contact-seen")).toContainText("On your site now");
   const card = contact.locator(".conversation-card");
@@ -107,11 +108,7 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   await expect(operator.locator("table.contacts tbody tr")).toHaveCount(1);
   await picture(operator, "contacts");
 
-  // The visitor's open tab shows in Visitors, chatting.
-  await operator
-    .getByRole("navigation", { name: "Main menu" })
-    .getByRole("button", { name: /^Visitors/ })
-    .click();
+  await openVisitors(operator);
   await expect(operator.locator(".live-row")).toHaveCount(1);
   await expect(operator.locator(".live-row")).toContainText("Chatting");
   await expect(operator.locator(".live-row")).toContainText("Pricing");
@@ -160,10 +157,7 @@ test("the operator filters who is on the site and picks a country on the map", a
     },
   ]);
   const operator = await signedIn(browser, server, "vera@example.com");
-  await operator
-    .getByRole("navigation", { name: "Main menu" })
-    .getByRole("button", { name: /^Visitors/ })
-    .click();
+  await openVisitors(operator);
   const rows = operator.locator(".live-row");
   const claire = rows.filter({ hasText: "Claire Martin" });
   const american = rows.filter({ hasText: "Visitor from United States" });
@@ -194,11 +188,12 @@ test("the operator filters who is on the site and picks a country on the map", a
     const label = row.children[1] as HTMLElement;
     const tile = row.closest(".live-tile")?.getBoundingClientRect();
     return {
+      overflow: getComputedStyle(label).textOverflow,
       isCut: label.scrollWidth > label.clientWidth,
       isInside: tile !== undefined && row.getBoundingClientRect().right <= tile.right,
     };
   });
-  expect(fits).toEqual({ isCut: true, isInside: true });
+  expect(fits).toEqual({ overflow: "ellipsis", isCut: true, isInside: true });
   await picture(operator, "visitors-live");
   await pagesNow.scrollIntoViewIfNeeded();
   await picture(operator, "visitors-tiles");
@@ -221,7 +216,6 @@ test("the operator filters who is on the site and picks a country on the map", a
   await expect(claire).toHaveCount(0);
   await show.getByRole("radio", { name: /^Everyone/ }).check();
 
-  // A dot's card says who is there, and its click keeps only that country.
   const map = operator.getByRole("figure", { name: "Where your visitors are" });
   const france = map.getByRole("button", { name: "France: 2 active tabs" });
   // A single tab has no number inside the dot. Its map card already supplies the tooltip.
@@ -244,13 +238,11 @@ test("the operator filters who is on the site and picks a country on the map", a
     "google.com2",
   );
   // Pages count by address, so two titles of one page make one row.
-  const pages = operator.getByRole("region", { name: "Pages now" });
-  await expect(pages.locator("li")).toHaveCount(1);
+  await expect(pagesNow.locator("li")).toHaveCount(1);
   await map.getByRole("button", { name: "All countries" }).click();
   await expect(american).toBeVisible();
   await expect(map).not.toHaveClass(/zoomed/);
 
-  // The keys work too: Enter on a dot picks it, and Escape shows every country again.
   await us.focus();
   await operator.keyboard.press("Enter");
   await expect(rows).toHaveCount(1);
@@ -262,7 +254,6 @@ test("the operator filters who is on the site and picks a country on the map", a
   await map.getByRole("button", { name: "Zoom out" }).click();
   await expect(map).not.toHaveClass(/zoomed/);
 
-  // On a phone, everything fits the width: nothing scrolls sideways.
   for (const width of [360, 390]) {
     await operator.setViewportSize({ width, height: 844 });
     expect(await show.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -299,10 +290,7 @@ test("the card over the last minute follows the live count while the pointer sta
   };
   await server.openTabs([details]);
   const operator = await signedIn(browser, server, "vera@example.com");
-  await operator
-    .getByRole("navigation", { name: "Main menu" })
-    .getByRole("button", { name: /^Visitors/ })
-    .click();
+  await openVisitors(operator);
   const rows = operator.locator(".live-row");
   await expect(rows.first()).toBeVisible();
   const count = await rows.count();

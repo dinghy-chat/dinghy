@@ -120,7 +120,7 @@ export function startDashboard() {
     chat.box.innerHTML = emptyBox;
     reveal(chat, ...lines);
     preview(id, `You: ${chat.reply}`);
-    rows[id].querySelector(".is-waiting")?.remove();
+    rows[id].querySelector(".is-waiting").remove();
   }
 
   function open(id) {

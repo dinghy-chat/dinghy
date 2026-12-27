@@ -1,7 +1,5 @@
 import { t } from "./text.ts";
 
-// The times and dates the app shows.
-
 export const MINUTE_MS = 60_000;
 
 const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };

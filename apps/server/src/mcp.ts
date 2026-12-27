@@ -6,7 +6,14 @@ import type { App } from "./app.ts";
 import { AttributesFullError } from "./contact-fields.ts";
 import { WEBHOOK_EVENTS } from "./db/schema.ts";
 import { type Database, withWorkspace, writable } from "./db/tenant.ts";
-import { errorAnswer, failure, NOT_FOUND, RATE_LIMITED, WRONG_ORIGIN } from "./errors.ts";
+import {
+  errorAnswer,
+  failure,
+  jsonAnswer,
+  NOT_FOUND,
+  RATE_LIMITED,
+  WRONG_ORIGIN,
+} from "./errors.ts";
 import { type Inbox, parseSnooze, SNOOZE_CLOSED, type SnoozeOutcome } from "./inbox.ts";
 import { conversationId, labelId, UNTRUSTED_TEXT, webhookId } from "./inputs.ts";
 import { labelConversation, listLabels } from "./labels.ts";
@@ -49,13 +56,24 @@ const NEEDS_FULL_ACCESS =
 const NO_SUCH_PROMPT =
   "There is no prompt with this name. prompts/list lists this connection's prompts.";
 
+const RpcId = z.union([z.string(), z.number()]).nullable();
+type RpcId = z.infer<typeof RpcId>;
+const RpcError = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: RpcId,
+  error: z.object({
+    code: z.number().int(),
+    message: z.string(),
+    data: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+
 const RpcMessage = z.object({
   jsonrpc: z.literal("2.0"),
-  id: z.union([z.string(), z.number()]).nullable().optional(),
+  id: RpcId.optional(),
   method: z.string().optional(),
   params: z.record(z.string(), z.unknown()).optional(),
 });
-type RpcId = string | number | null;
 
 const rpcError = (id: RpcId, code: number, message: string, data?: Record<string, unknown>) => ({
   jsonrpc: "2.0" as const,
@@ -97,7 +115,6 @@ function invalidArguments(error: z.ZodError) {
   return failure("invalid_request", `Fix these arguments. ${problems.join(". ")}.`);
 }
 
-/** Formats whose JSON Schema meaning is Zod's check, so its long regex beside them says nothing more. */
 const FORMATS_WITHOUT_PATTERN = new Set(["uuid", "email", "date"]);
 
 /**
@@ -402,13 +419,7 @@ function toolResult(outcome: Outcome): Record<string, unknown> {
 }
 
 interface McpOptions {
-  db: Database;
-  webhooks: Webhooks;
-  live: Live;
   rateLimit: RateLimit;
-  inbox: Inbox;
-  /** The server's own origin. A browser request from any other is refused. */
-  publicOrigin: string;
   version: string;
   setup: SetupToolOptions;
   chat: ChatToolsOptions;
@@ -463,20 +474,10 @@ function challenge(resourceMetadata: string | null, tokenSent: boolean): string 
 
 export function registerMcp(
   app: App,
-  {
-    db,
-    webhooks,
-    live,
-    rateLimit,
-    inbox,
-    publicOrigin,
-    version,
-    setup,
-    chat,
-    campaigns,
-    resourceMetadata,
-  }: McpOptions,
+  { rateLimit, version, setup, chat, campaigns, resourceMetadata }: McpOptions,
 ): void {
+  const { db, live, inbox } = chat;
+  const { webhooks, serverUrl } = setup;
   const forCampaigns = campaignTools(campaigns);
   const everyKey = [...tools(inbox, db, live), ...chatTools(chat), ...forCampaigns.everyKey];
   const install = [...mcpSetupTools(setup), ...setupTools(webhooks)];
@@ -573,7 +574,7 @@ export function registerMcp(
   app.post(PATH, async (c) => {
     // A page on another site must not reach this through a visitor's browser.
     const origin = c.req.header("origin");
-    if (origin !== undefined && origin !== publicOrigin) return c.json(WRONG_ORIGIN, 403);
+    if (origin !== undefined && origin !== serverUrl) return c.json(WRONG_ORIGIN, 403);
     const actor = await authenticateRequest(c, db, rateLimit);
     if (actor instanceof Response) {
       if (actor.status === 401) {
@@ -621,7 +622,6 @@ export function registerMcp(
     return c.json(answer, 200);
   });
 
-  // No event stream and no session, so there is nothing to GET or DELETE.
   app.on(["GET", "DELETE"], PATH, (c) => {
     c.header("allow", "POST");
     return c.json(failure("invalid_request", "Use POST. This server has no event stream."), 405);
@@ -651,18 +651,17 @@ export function registerMcp(
       },
     },
     responses: {
+      413: errorAnswer("too_large: the body is over 64 KiB"),
       200: {
         description: "The JSON-RPC answer",
         content: { "application/json": { schema: z.record(z.string(), z.unknown()) } },
       },
       202: { description: "A notification was accepted" },
-      400: errorAnswer("A JSON-RPC parse error or invalid request, in JSON-RPC form"),
+      400: jsonAnswer("A JSON-RPC parse error or invalid request", RpcError),
       401: errorAnswer(
         "unauthorized: the API key or OAuth access token is not valid, expired or was revoked. With OAuth on, `WWW-Authenticate` names the resource metadata",
       ),
-      404: {
-        description: "A 2026-07-28 request for a method that does not exist, in JSON-RPC form",
-      },
+      404: jsonAnswer("A 2026-07-28 request for a method that does not exist", RpcError),
       403: errorAnswer("origin_not_allowed: a browser on another site sent this"),
       ...RATE_LIMITED,
     },

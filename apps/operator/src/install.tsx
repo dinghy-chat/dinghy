@@ -1,24 +1,15 @@
 /** @jsxImportSource react */
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { type CodeLanguage, highlight } from "../../../packages/widget/src/highlight.ts";
 import { type AgentClient, agentPrompt } from "./agent-prompt.ts";
 import type { WorkspaceApi, WorkspaceSettings } from "./api.ts";
 import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import {
-  Choices,
-  CopyButton,
-  DeleteButton,
-  ErrorNote,
-  failureText,
-  type Option,
-  Page,
-  PageRow,
-} from "./ui.tsx";
+import { Choices, CopyButton, DeleteButton, ErrorNote, type Option, Page, PageRow } from "./ui.tsx";
 
 /** The code's lines as text and colored spans. Each span's key is where it starts in the code. */
 function codeNodes(value: string, language: CodeLanguage): ReactNode[] {
@@ -45,7 +36,6 @@ function codeNodes(value: string, language: CodeLanguage): ReactNode[] {
   return nodes;
 }
 
-/** Code to paste, colored as in the docs. Copy copies the exact text. */
 export function CodeBlock({
   value,
   language,
@@ -100,10 +90,8 @@ function promptNodes(prompt: string, marked: string[]): ReactNode[] {
 }
 
 /** A prompt to paste into a coding agent, in its client's words, which installs the chat through MCP. */
-function AgentRow({ workspace, waiting }: { workspace: string; waiting: boolean }) {
+function AgentRow({ workspace }: { workspace: string }) {
   const [client, setClient] = useState<AgentClient>("claude");
-  // The code row below already says why nothing can be installed yet.
-  if (waiting) return null;
   const prompt = agentPrompt(location.origin, workspace, client);
   const url = `${location.origin}/v1/mcp`;
   const marked = [`claude mcp add --transport http dinghy ${url}`, url, `"${workspace}"`];
@@ -121,7 +109,7 @@ function AgentRow({ workspace, waiting }: { workspace: string; waiting: boolean 
           onChange={setClient}
         />
         <pre className="prompt-text">{promptNodes(prompt, marked)}</pre>
-        <CopyButton value={prompt} label={t("agentCopy")} text={t("agentCopy")} />
+        <CopyButton value={prompt} text={t("agentCopy")} />
       </div>
     </PageRow>
   );
@@ -170,10 +158,6 @@ function isOrigin(value: string): boolean {
   }
 }
 
-/**
- * The sites that may show the chat, as cards. Each add or remove saves at once. The field to add
- * one shows only after "Add a site".
- */
 function OriginsRow({
   api,
   settings,
@@ -186,33 +170,17 @@ function OriginsRow({
   const sites = settings.allowedOrigins;
   const [adding, setAdding] = useState(false);
   const [typed, setTyped] = useState("");
-  const [error, setError] = useState<TextId | null>(null);
-  const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  // The operator asked for the field, so it takes the focus.
-  useEffect(() => {
-    if (adding) field.current?.focus();
-  }, [adding]);
-
-  const save = async (list: string[], done: TextId) => {
-    setBusy(true);
-    setError(null);
-    try {
+  const { busy, failure, setFailure, run } = useAction(undefined, { 400: "originsBad" });
+  const save = (list: string[], done: TextId) =>
+    run(async () => {
       onSaved(await api.setOrigins(list));
       toast(done);
-      return true;
-    } catch (failure) {
-      setError(failureText(failure, { 400: "originsBad" }));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   const add = async (event: FormEvent) => {
     event.preventDefault();
     const site = typed.trim();
     if (!isOrigin(site)) {
-      setError("originsBadRow");
+      setFailure("originsBadRow");
       return;
     }
     if (await save([...sites, site], "originsAdded")) {
@@ -222,7 +190,7 @@ function OriginsRow({
   };
   const close = () => {
     setTyped("");
-    setError(null);
+    setFailure(null);
     setAdding(false);
   };
 
@@ -251,18 +219,20 @@ function OriginsRow({
       {adding ? (
         <form className="site-add" onSubmit={add} noValidate>
           <input
-            ref={field}
+            // biome-ignore lint/a11y/noAutofocus: The operator requested this field.
+            autoFocus
+            disabled={busy}
             type="url"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
             placeholder="https://example.com"
             aria-label={t("originsNew")}
-            aria-invalid={error === "originsBadRow"}
+            aria-invalid={failure === "originsBadRow"}
             value={typed}
             onChange={(event) => {
               setTyped(event.target.value);
-              setError(null);
+              setFailure(null);
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") close();
@@ -272,18 +242,23 @@ function OriginsRow({
             <button type="submit" className="pill dark" disabled={busy || typed.trim() === ""}>
               {t("originsAddButton")}
             </button>
-            <button type="button" className="pill" onClick={close}>
+            <button type="button" className="pill" disabled={busy} onClick={close}>
               {t("cancel")}
             </button>
           </div>
         </form>
       ) : (
-        <button type="button" className="text-button" onClick={() => setAdding(true)}>
+        <button
+          type="button"
+          className="text-button"
+          disabled={busy}
+          onClick={() => setAdding(true)}
+        >
           <Icon name="plusBold" size={14} />
           {t("originsAdd")}
         </button>
       )}
-      <ErrorNote text={error} />
+      <ErrorNote text={failure} />
     </PageRow>
   );
 }
@@ -299,22 +274,14 @@ function SecretRow({
 }) {
   const [shown, setShown] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<TextId | null>(null);
-  const rotate = async () => {
-    setError(null);
-    setBusy(true);
-    try {
+  const { busy, failure, setFailure, run } = useAction();
+  const rotate = () =>
+    run(async () => {
       onSaved(await api.rotateSecret());
       setShown(true);
       toast("secretReplaced");
       setConfirming(false);
-    } catch (failure) {
-      setError(failureText(failure, {}));
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
   return (
     <PageRow
       title={t("secretTitle")}
@@ -346,7 +313,7 @@ function SecretRow({
         type="button"
         className="pill danger-soft"
         onClick={() => {
-          setError(null);
+          setFailure(null);
           setConfirming(true);
         }}
       >
@@ -361,7 +328,7 @@ function SecretRow({
           onConfirm={() => void rotate()}
           onCancel={() => setConfirming(false)}
         >
-          <ErrorNote text={error} />
+          <ErrorNote text={failure} />
         </Confirm>
       )}
     </PageRow>
@@ -446,10 +413,6 @@ function ConnectionRow({ api }: { api: WorkspaceApi }) {
   );
 }
 
-/**
- * Install: a prompt for a coding agent, the code, the sites that may show the chat, and the
- * optional identity secret.
- */
 export function InstallPage({
   api,
   settings,
@@ -483,7 +446,7 @@ export function InstallPage({
         </div>
       )}
       {!waiting && method === "agent" ? (
-        <AgentRow workspace={workspaceName} waiting={waiting} />
+        <AgentRow workspace={workspaceName} />
       ) : (
         <SnippetRow publicKey={settings.publicKey} waiting={waiting} />
       )}

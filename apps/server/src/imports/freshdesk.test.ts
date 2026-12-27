@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { freshdeskSource } from "./freshdesk.ts";
 import { sourceHttp } from "./http.ts";
-import { RetryLater, SourceError } from "./source.ts";
+import { SourceError } from "./source.ts";
+import { expectRetryAfter, ok } from "./test-answers.ts";
 import type { ImportKind } from "./types.ts";
 
 const API = "https://acme.freshdesk.com/api/v2";
@@ -10,8 +11,6 @@ const credential = freshdeskSource.credential.parse({
   domain: "acme.freshdesk.com",
   apiKey: "abcdefghij1234567890",
 });
-
-const ok = (json: unknown): ToolAnswer => ({ json });
 
 const agent = {
   available: true,
@@ -149,6 +148,17 @@ const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
   readAllPages(freshdeskSource, credential, bring, tool);
 
 describe("the Freshdesk source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/agents?per_page=100`;
+    const map = routes()
+      .set(url, ok(Array.from({ length: 100 }, (_, id) => ({ ...agent, id }))))
+      .set(`${url}&page=2`, ok([{ ...agent, id: 101 }]));
+    const http = await sourceHttp(freshdeskSource, credential, fakeTool(map).transport);
+    const { teammates } = await freshdeskSource.check(credential, http);
+    expect(teammates).toHaveLength(101);
+    expect(teammates.at(-1)?.sourceId).toBe("101");
+  });
+
   test("Check reads agents, a contact sample and the canned response count, with the key", async () => {
     expect(freshdeskSource.credential.parse(credential)).toEqual({ ...credential, domain: "acme" });
     const tool = fakeTool(routes());
@@ -257,7 +267,9 @@ describe("the Freshdesk source", () => {
     const map = routes();
     map.set(`${API}/tickets/18/conversations?per_page=100&page=1`, ok(many.slice(0, 100)));
     map.set(`${API}/tickets/18/conversations?per_page=100&page=2`, ok(many.slice(100)));
-    const { items } = await readAll(["conversations"], fakeTool(map));
+    const { items, pages } = await readAll(["conversations"], fakeTool(map));
+    expect(pages.map((page) => messagesOf(page).length).filter(Boolean)).toEqual([1, 100, 50]);
+    expect(messagesOf(items)).toHaveLength(151);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(151);
   });
 
@@ -273,6 +285,7 @@ describe("the Freshdesk source", () => {
     const { items, seen } = await readAll(["labels"], fakeTool(map));
     expect(seen.at(-2)).toBe(ticketsUrl(FIRST, 300));
     expect(seen.at(-1)).toBe(ticketsUrl(lastUpdate, 1));
+    expect(items).toHaveLength(30_001);
     expect(items.every((item) => item.kind === "label")).toBe(true);
   });
 
@@ -280,6 +293,6 @@ describe("the Freshdesk source", () => {
     const tool = fakeTool(
       new Map([[`${API}/contacts?per_page=100&page=1`, { status: 429, retryAfter: "34" }]]),
     );
-    await expect(readAll(["contacts"], tool)).rejects.toBeInstanceOf(RetryLater);
+    await expectRetryAfter(34, () => readAll(["contacts"], tool));
   });
 });

@@ -37,13 +37,13 @@ export function registerSecuritySchemes(registry: OpenAPIHono["openAPIRegistry"]
     type: "http",
     scheme: "bearer",
     description:
-      "A workspace API key, `dk_...`, that an owner or admin creates in Settings. It works only in its own workspace, with a member's permissions: read, search, reply, close, reopen, snooze and assign conversations. It needs no Origin.",
+      "A workspace API key, `dk_...`, that an owner or admin creates in Settings. An OAuth access token with the same permissions also works. The token grants access only to its own workspace. It needs no Origin.",
   });
   registry.registerComponent("securitySchemes", "setupKey", {
     type: "http",
     scheme: "bearer",
     description:
-      "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, and the webhooks: list, add, change, delete, rotate a secret, test and read deliveries. It never reaches keys, members, billing, export or the workspace's deletion.",
+      "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, plus webhooks, installation, sites, test visitors, widget settings, business hours and campaign management. An OAuth access token with Full access also works. It never reaches keys, members, billing, export or the workspace's deletion.",
   });
   registry.registerComponent("securitySchemes", "oauth", {
     type: "oauth2",

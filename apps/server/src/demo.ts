@@ -286,10 +286,10 @@ async function addConversation(
 }
 
 const lastAuthor = (seed: ConversationSeed) =>
-  seed.lines.filter(([author]) => !author.startsWith("note:")).at(-1)?.[0];
+  seed.lines.findLast(([author]) => !author.startsWith("note:"))?.[0];
 
 function lastTeammate(seed: ConversationSeed): string | undefined {
-  const author = seed.lines.map(([one]) => one).findLast((one) => one !== "visitor");
+  const author = seed.lines.findLast(([one]) => one !== "visitor")?.[0];
   return author?.replace("note:", "");
 }
 

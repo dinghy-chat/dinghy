@@ -82,6 +82,9 @@ ask() {
   printf -v "$1" '%s' "$answer"
 }
 
+if [ "$local_only" = 1 ] && [ -n "$domain" ]; then
+  stop "Choose either --local or --domain."
+fi
 if [ "$(uname -s)" != "Linux" ]; then
   stop "This installer is for a Linux server. On another system, follow docs/self-hosting.md."
 fi
@@ -145,7 +148,7 @@ fi
 
 if [ "$fresh" = 1 ] && [ -n "$domain" ]; then
   case "$domain" in
-  http://* | https://* | */* | *" "*) stop "Give only the domain, such as chat.example.com." ;;
+  */* | *" "*) stop "Give only the domain, such as chat.example.com." ;;
   esac
   addresses="$(getent ahostsv4 "$domain" 2>/dev/null | awk '{print $1}' | sort -u || true)"
   [ -n "$addresses" ] || [ "$assume_yes" = 1 ] ||
@@ -185,12 +188,6 @@ if [ "$fresh" = 1 ]; then
 fi
 # With sudo, the person who ran it still needs to read this.
 if [ -n "${SUDO_USER:-}" ]; then chown "$SUDO_USER" .env; fi
-domain="$(sed -n 's/^CHAT_DOMAIN=//p' .env | tail -1)"
-if [ -n "$domain" ]; then
-  address="https://$domain"
-else
-  address="http://localhost:${DINGHY_PORT:-$(sed -n 's/^DINGHY_PORT=//p' .env | tail -1 | tr -d "\"'" | grep . || echo 3000)}"
-fi
 
 # ---- Start it.
 say "Starting Dinghy. The first start downloads a few hundred MB."
@@ -246,10 +243,20 @@ fi
 [ -z "$backup_skipped" ] || warn "No nightly backup was added, because $backup_skipped. Read docs/self-hosting.md to add one."
 
 # ---- Check it from outside the containers.
+# Read the app's settings after Compose has applied environment overrides and parsed .env.
+address="$(docker compose exec -T app sh -c '
+  if [ -n "$PUBLIC_URL" ]; then
+    printf "%s" "${PUBLIC_URL%/}"
+  elif [ -n "$CHAT_DOMAIN" ]; then
+    printf "https://%s" "$CHAT_DOMAIN"
+  else
+    printf "http://localhost:%s" "${DINGHY_PORT:-3000}"
+  fi
+')"
 say "Checking $address"
 ready=0
 for _ in $(seq 1 30); do
-  if curl -fsS -o /dev/null --max-time 5 "$address/readyz" 2>/dev/null; then
+  if status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$address/readyz")" && [ "$status" = 200 ]; then
     ready=1
     break
   fi
@@ -261,9 +268,9 @@ if [ "$ready" = 1 ]; then
   echo "Dinghy is running at $address"
 else
   echo "Dinghy started, but $address/readyz does not answer yet."
-  if [ -n "$domain" ]; then
-    echo "Check that $domain points at this server, and that a cloud firewall allows ports 80 and 443."
-    echo "To read the certificate logs, run: cd $directory && docker compose logs caddy"
+  if [[ "$address" == https://* ]]; then
+    echo "Check the domain's DNS record and the firewall settings."
+    echo "If you use the included Caddy proxy, check ports 80 and 443 and run: cd $directory && docker compose logs caddy"
   fi
 fi
 if [ "$created" = 1 ]; then

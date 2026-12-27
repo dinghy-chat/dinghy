@@ -11,7 +11,7 @@ import { LabelPicker, type LabelPicks } from "./labels.tsx";
 import { countryName, flag, languageName, localTime } from "./place.ts";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
-import { toast } from "./toast.tsx";
+import { copy, toast } from "./toast.tsx";
 import { Avatar, CopyIcon, CopyId, DocLink, ErrorNote, failureText, StatusNote } from "./ui.tsx";
 import {
   ago,
@@ -37,7 +37,6 @@ function Section({
 }: {
   id: string;
   title: string;
-  /** How many items the fold holds, shown beside its title. */
   count?: number;
   children: ReactNode;
 }) {
@@ -66,7 +65,6 @@ function Section({
   );
 }
 
-/** The time now, kept current to the minute. */
 export function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -76,20 +74,12 @@ export function useNow(): Date {
   return now;
 }
 
-/** The time where the visitor is, kept current. */
 function LocalTime({ timeZone }: { timeZone: string }) {
   return <>{localTime(timeZone, useNow())}</>;
 }
 
 type Place = Pick<Conversation["visitor"], "country" | "timeZone" | "device" | "locale">;
 
-const hasPlace = (visitor: Place) =>
-  visitor.country !== null ||
-  (visitor.timeZone !== null && localTime(visitor.timeZone) !== null) ||
-  visitor.device !== null ||
-  visitor.locale !== null;
-
-/** The visitor's name or email, which copies itself when clicked, and says so. */
 function CopyButton({
   value,
   what,
@@ -100,13 +90,13 @@ function CopyButton({
   children: ReactNode;
 }) {
   const label = t("copyValue", { name: t(what === "name" ? "nameLabel" : "emailLabel") });
-  const copy = () =>
-    navigator.clipboard
-      ?.writeText(value)
-      .then(() => toast(what === "name" ? "nameCopied" : "emailCopied"))
-      .catch(() => {});
   return (
-    <button type="button" className="copy-text-button" title={label} onClick={copy}>
+    <button
+      type="button"
+      className="copy-text-button"
+      title={label}
+      onClick={() => void copy(value, what === "name" ? "nameCopied" : "emailCopied")}
+    >
       {children}
     </button>
   );
@@ -161,7 +151,6 @@ function PanelName({ name }: { name: string }) {
   );
 }
 
-/** One fact about the visitor, as a tile: an icon, a label, the value and a line under it. */
 export function Tile({
   icon,
   label,
@@ -185,13 +174,11 @@ export function Tile({
   );
 }
 
-/**
- * Where the visitor is and what with: country and local time, device, and the widget's language.
- * The pages come below.
- */
 function PlaceTiles({ visitor }: { visitor: Place }) {
   const { country, timeZone } = visitor;
   const zone = timeZone !== null && localTime(timeZone) !== null ? timeZone : null;
+  if (country === null && zone === null && visitor.device === null && visitor.locale === null)
+    return null;
   return (
     <div className="place-tiles">
       {(country !== null || zone !== null) && (
@@ -261,7 +248,6 @@ function DetailRows({
 /** A name such as "id", "orgId" or "account_id", whose value someone may paste elsewhere. */
 const ID_NAME = /(^|_)(id|ID)$|[a-z0-9](Id|ID)$/;
 
-/** Signed attributes, and the page's unsigned context. */
 interface Details {
   /** The site's ID for a signed-in visitor, with a copy button. */
   userId: string | null;
@@ -373,7 +359,6 @@ export function PageJourney({ pages, online }: { pages: PageView[]; online: bool
   );
 }
 
-/** A visitor's conversations, as links that open each one. */
 function ConversationLinks({
   conversations,
   onOpen,
@@ -398,7 +383,6 @@ function ConversationLinks({
   );
 }
 
-/** Conversations from another tool, as links that open each one read-only. */
 function EarlierLinks({
   conversations,
   onOpen,
@@ -430,24 +414,34 @@ export function NoteField({
   note: string | null;
   onSave(note: string | null): Promise<unknown>;
 }) {
-  const [draft, setDraft] = useState(note ?? "");
+  const [edit, setEdit] = useState<string | null>(null);
+  const draft = edit ?? note ?? "";
   const [failure, setFailure] = useState<TextId | null>(null);
-  // A save elsewhere, or another operator's, shows here while this field is not being changed.
-  const [saved, setSaved] = useState(note);
-  if (saved !== note) {
-    setSaved(note);
-    setDraft(note ?? "");
-  }
-  const save = async () => {
+  // A second blur can arrive before the first save. Write in order and leave any new edit alone.
+  const saving = useRef<Promise<void> | null>(null);
+  const save = () => {
+    if (edit === null) return;
     const next = draft.trim() === "" ? null : draft;
-    if (next === note) return;
-    setFailure(null);
-    try {
-      await onSave(next);
-      toast("saved");
-    } catch (error) {
-      setFailure(failureText(error, {}, "actionFailed"));
+    if (saving.current === null && next === note) {
+      setEdit(null);
+      setFailure(null);
+      return;
     }
+    const write = async () => {
+      setFailure(null);
+      try {
+        await onSave(next);
+        setEdit((current) => (current === draft ? null : current));
+        toast("saved");
+      } catch (error) {
+        setFailure(failureText(error, {}, "actionFailed"));
+      }
+    };
+    const pending = saving.current?.then(write) ?? write();
+    saving.current = pending;
+    void pending.then(() => {
+      if (saving.current === pending) saving.current = null;
+    });
   };
   return (
     <>
@@ -457,15 +451,14 @@ export function NoteField({
         placeholder={t("notePlaceholder")}
         maxLength={5000}
         value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => void save()}
+        onChange={(event) => setEdit(event.target.value)}
+        onBlur={save}
       />
       <ErrorNote text={failure} />
     </>
   );
 }
 
-/** What the team knows about the visitor, each section hidden when it has nothing to show. */
 function ContactFolds({
   contact,
   visitor,
@@ -485,7 +478,6 @@ function ContactFolds({
   pages: PageView[];
   /** The conversation on screen, left out of the list. */
   conversationId: string;
-  /** The person's conversations from another tool. */
   earlier: ImportedConversation[];
   onOpenConversation(id: string, status: "open" | "closed"): void;
   onOpenEarlier(id: string): void;
@@ -525,14 +517,13 @@ function ContactFolds({
       ))}
       {contact !== null && (
         <Section id="note" title={t("panelNote")}>
-          <NoteField note={contact.note} onSave={onNote} />
+          <NoteField key={contact.id} note={contact.note} onSave={onNote} />
         </Section>
       )}
     </>
   );
 }
 
-/** The right side of a conversation: who the visitor is, and everything the team knows. */
 export function VisitorPanel({
   conversation,
   contact,
@@ -564,7 +555,6 @@ export function VisitorPanel({
   overlay: boolean;
   /** Slides in or out after a toggle. Null when it is still. */
   motion: PanelMotion;
-  /** The slide ended. */
   onMoved(): void;
   meId: string;
   onAssign(operatorId: string | null): void;
@@ -626,7 +616,6 @@ export function VisitorPanel({
             type="button"
             className="icon-button"
             aria-label={t("viewContact")}
-            title={t("viewContact")}
             onClick={onOpenContact}
           >
             <Icon name="contacts" size={18} />
@@ -636,14 +625,13 @@ export function VisitorPanel({
               type="button"
               className="icon-button"
               aria-label={t("hidePanel")}
-              title={t("hidePanel")}
               onClick={onClose}
             >
               <Icon name="close" size={18} />
             </button>
           )}
         </div>
-        {hasPlace(visitor) && <PlaceTiles visitor={visitor} />}
+        <PlaceTiles visitor={visitor} />
       </header>
       {conversation.handler && conversation.handler.kind !== "person" && (
         <p className="handler-owner">

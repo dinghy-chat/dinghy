@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -35,15 +35,15 @@ const valkey = new Redis(VALKEY_URL, { lazyConnect: true });
 
 /** One workspace per test, with its owner, a member and a key of each level. */
 let space: NewWorkspace;
-let boss: { id: string; cookie: string };
+let boss: { cookie: string };
 let member: { cookie: string };
 let setupKey: string;
 let chatKey: string;
 
-const inSpace = (path = "", id = space.id) => `/v1/operator/workspaces/${id}${path}`;
+const inSpace = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
 /** A beat from a page of `site`, as the loader sends it. */
-const beat = (site: string, key = space.publicKey) =>
-  app.request(`/v1/widget/${key}/beat`, {
+const beat = (site: string) =>
+  app.request(`/v1/widget/${space.publicKey}/beat`, {
     method: "POST",
     headers: { origin: site, "content-type": "application/json" },
     body: JSON.stringify({
@@ -63,7 +63,6 @@ async function makeKey(level: "conversations" | "setup") {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -220,7 +219,10 @@ describe("the install snippet and identity help", () => {
       expect(identity.structuredContent.serverCode).toContain("DINGHY_SIGNING_SECRET");
     }
     const route = await withKey(app, setupKey, "GET", inSpace("/install/identity?language=php"));
-    expect(await route.text()).not.toContain(space.signingSecret);
+    expect(route.status).toBe(200);
+    const sample = await route.json();
+    expect(sample).toMatchObject({ language: "php", serverCode: expect.stringContaining("<?php") });
+    expect(JSON.stringify(sample)).not.toContain(space.signingSecret);
     const hook = await callTool(app, setupKey, "get_webhook_verification", { language: "go" });
     expect(hook.structuredContent.code).toContain("hmac.Equal");
   });
@@ -335,12 +337,27 @@ describe("verify_install", () => {
       .update(widgetSiteSeen)
       .set({ lastSeenAt: new Date("2026-01-01T00:00:00Z") })
       .where(eq(widgetSiteSeen.workspaceId, space.id));
-    await beat(SITE);
+    expect((await beat(SITE)).status).toBe(200);
     const [after] = await owner
       .select()
       .from(widgetSiteSeen)
       .where(eq(widgetSiteSeen.workspaceId, space.id));
     expect(after?.lastSeenAt.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  test("the next beat retries a failed installation record", async () => {
+    await owner.execute(
+      sql`ALTER TABLE widget_site_seen ADD CONSTRAINT refuse_beat CHECK (false) NOT VALID`,
+    );
+    try {
+      expect((await beat(SITE)).status).toBe(500);
+    } finally {
+      await owner.execute(sql`ALTER TABLE widget_site_seen DROP CONSTRAINT refuse_beat`);
+    }
+    expect((await beat(SITE)).status).toBe(200);
+    expect((await check(SITE)).sites).toMatchObject([
+      { origin: SITE, lastSeenAt: expect.any(String) },
+    ]);
   });
 
   test("a refused site shows as a hint, until it is allowed", async () => {

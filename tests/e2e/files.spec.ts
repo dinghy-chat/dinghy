@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { openInbox, openWidget, say } from "./chat.ts";
+import { openWidget, SNIPPET, visitor, widgetPage } from "./chat.ts";
+import { expireFirstFileUrl } from "./images.ts";
+import { signedIn } from "./links.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const PDF = Buffer.from("%PDF-1.7\nOrder 1042\n%%EOF\n");
 const pdfFile = { name: "Order 1042.pdf", mimeType: "application/pdf", buffer: PDF };
 
@@ -23,17 +24,13 @@ test.afterAll(async () => {
 test("a PDF from the visitor downloads in the operator app, and never opens in place @smoke", async ({
   browser,
 }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
+  const widget = await widgetPage(browser, server);
   await widget.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
   await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expect(widget.locator(".doc.mine")).toContainText("Order 1042.pdf");
   await expect(widget.locator(".doc.mine")).toContainText("1 kB");
 
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row").first().click();
   await expect(operator.locator(".row").first()).toContainText("Order 1042.pdf");
   const link = operator.locator(".file-link", { hasText: "Order 1042.pdf" });
@@ -41,24 +38,12 @@ test("a PDF from the visitor downloads in the operator app, and never opens in p
   const [download] = await Promise.all([operator.waitForEvent("download"), link.click()]);
   expect(download.suggestedFilename()).toBe("Order 1042.pdf");
   expect(await readFile(await download.path())).toEqual(PDF);
-  await widgetContext.close();
-  await operatorContext.close();
+  await widget.context().close();
+  await operator.context().close();
 });
 
 test("an operator's file reaches the visitor as a download", async ({ browser }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
-  await widget.getByRole("textbox", { name: "Your message" }).fill("Can you send the invoice?");
-  await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
-  await expect(widget.locator(".state", { hasText: "Sending" })).toHaveCount(0);
-
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
-  await operator.locator(".row").first().click();
-  await expect(operator.getByRole("textbox", { name: "Your reply" })).toBeVisible();
-  await operator.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
+  const { widget, operator, close } = await fileWaiting(browser, "Can you send the invoice?");
   await expect(operator.locator(".staged-file")).toContainText("Order 1042.pdf");
   await operator.getByRole("button", { name: "Send", exact: true }).click();
   await expect(operator.locator(".file-link")).toContainText("Order 1042.pdf");
@@ -67,27 +52,21 @@ test("an operator's file reaches the visitor as a download", async ({ browser })
   await expect(line).toBeVisible();
   const [download] = await Promise.all([widget.waitForEvent("download"), line.click()]);
   expect(download.suggestedFilename()).toBe("Order 1042.pdf");
-  await widgetContext.close();
-  await operatorContext.close();
+  await close();
 });
 
 /** A new visitor's message, and an operator on its conversation, with a file waiting to go. */
 async function fileWaiting(browser: Browser, question: string) {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
-  await say(widget, question);
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const widget = await visitor(browser, server, "/plain", question);
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row", { hasText: question }).click();
   const reply = operator.getByRole("textbox", { name: "Your reply" });
   await expect(reply).toBeVisible();
   await operator.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
   await expect(operator.locator(".staged-file")).toHaveCount(1);
   const close = async () => {
-    await widgetContext.close();
-    await operatorContext.close();
+    await widget.context().close();
+    await operator.context().close();
   };
   return { widget, operator, reply, close };
 }
@@ -96,11 +75,12 @@ async function fileWaiting(browser: Browser, question: string) {
 async function expectFileThenText(widget: Page, text: string) {
   const file = widget.locator(".doc:not(.mine)", { hasText: "Order 1042.pdf" });
   const words = widget.getByText(text, { exact: true });
-  await expect(file).toHaveCount(1);
+  await expect(file).toBeVisible();
   await expect(words).toBeVisible();
   const fileBox = await file.boundingBox();
   const wordsBox = await words.boundingBox();
-  expect(fileBox?.y ?? 0).toBeLessThan(wordsBox?.y ?? 0);
+  if (!fileBox || !wordsBox) throw new Error("Missing file or caption");
+  expect(fileBox.y).toBeLessThan(wordsBox.y);
 }
 
 test("an operator's file waits for Send, and goes before the words typed with it", async ({
@@ -166,9 +146,7 @@ test("a failed file and its caption survive a reload in send order", async ({ br
 
 test("a refused upload still explains the failure after a switch", async ({ browser }) => {
   const { operator, close } = await fileWaiting(browser, "Send the receipt");
-  const other = await browser.newPage();
-  await openWidget(other, server);
-  await say(other, "A second order");
+  const other = await visitor(browser, server, "/plain", "A second order");
   const release = Promise.withResolvers<void>();
   await operator.route("**/uploads**", async (route) => {
     await release.promise;
@@ -186,7 +164,7 @@ test("a refused upload still explains the failure after a switch", async ({ brow
   await expect(operator.locator(".log")).toContainText("This file is larger than 10 MB.");
   await operator.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(original).not.toContainText("Not sent");
-  await other.close();
+  await other.context().close();
   await close();
 });
 
@@ -210,16 +188,13 @@ test("a file sent alone leaves the quote for the words after it", async ({ brows
 test("a waiting file stays with its conversation while another one is open", async ({
   browser,
 }) => {
-  const other = await browser.newContext();
-  const otherWidget = await other.newPage();
-  await openWidget(otherWidget, server);
-  await say(otherWidget, "Another question");
+  const other = await visitor(browser, server, "/plain", "Another question");
   const { operator, close } = await fileWaiting(browser, "Can I have the invoice?");
   await operator.locator(".row", { hasText: "Another question" }).click();
   await expect(operator.locator(".staged-file")).toHaveCount(0);
   await operator.locator(".row", { hasText: "Can I have the invoice?" }).click();
   await expect(operator.locator(".staged-file")).toContainText("Order 1042.pdf");
-  await other.close();
+  await other.context().close();
   await close();
 });
 
@@ -257,45 +232,30 @@ test("a file whose URL expired still downloads in the widget, and the page stays
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const line = page.locator(".doc.mine", { hasText: "Order 1042.pdf" });
   await expect(line).toBeVisible();
-  let requests = 0;
-  await page.route("**/v1/files/**", async (route) => {
-    requests += 1;
-    // The first URL has expired by the time it reaches the server, as in a tab left open.
-    if (requests === 1) server.expireUploadUrls();
-    return route.continue();
-  });
+  const requests = await expireFirstFileUrl(page, server);
   const [download] = await Promise.all([page.waitForEvent("download"), line.click()]);
   expect(await readFile(await download.path())).toEqual(PDF);
-  expect(requests).toBe(2);
+  expect(requests()).toBe(2);
   expect(new URL(page.url()).pathname).toBe("/plain");
 });
 
 test("a file whose URL expired still downloads in the operator app", async ({ browser }) => {
-  const widgetContext = await browser.newContext();
-  const widget = await widgetContext.newPage();
-  await openWidget(widget, server);
+  const widget = await widgetPage(browser, server);
   await widget.locator("input[type=file]").setInputFiles(pdfFile);
   await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expect(widget.locator(".doc.mine")).toContainText("Order 1042.pdf");
 
-  const operatorContext = await browser.newContext();
-  const operator = await operatorContext.newPage();
-  await openInbox(operator, server, "anna@example.com");
+  const operator = await signedIn(browser, server, "anna@example.com");
   await operator.locator(".row").first().click();
   const link = operator.locator(".file-link", { hasText: "Order 1042.pdf" });
   await expect(link).toBeVisible();
-  let requests = 0;
-  await operator.route("**/v1/files/**", async (route) => {
-    requests += 1;
-    if (requests === 1) server.expireUploadUrls();
-    return route.continue();
-  });
+  const requests = await expireFirstFileUrl(operator, server);
   const [download] = await Promise.all([operator.waitForEvent("download"), link.click()]);
   expect(download.suggestedFilename()).toBe("Order 1042.pdf");
   expect(await readFile(await download.path())).toEqual(PDF);
-  expect(requests).toBe(2);
-  await widgetContext.close();
-  await operatorContext.close();
+  expect(requests()).toBe(2);
+  await widget.context().close();
+  await operator.context().close();
 });
 
 test("review three files, remove one, then send the remaining files and text in order", async ({

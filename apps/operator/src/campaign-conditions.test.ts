@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { CampaignConditionSchema } from "../../server/src/conditions.ts";
 import type { Condition } from "./api.ts";
 import {
+  addValues,
   conditionOf,
   FIELD_CHOICES,
   groupOf,
@@ -12,6 +13,7 @@ import {
   newRule,
   opsFor,
   type RuleDraft,
+  withOperator,
 } from "./campaign-conditions.ts";
 import { newDefinition } from "./campaign-draft.ts";
 
@@ -66,8 +68,7 @@ describe("the condition builder's model", () => {
   test("no rule is no condition, and an empty group counts for nothing", () => {
     expect(conditionOf(groupOf(undefined))).toBeUndefined();
     const rule: RuleDraft = { ...newRule("attribute"), key: "plan", text: "pro" };
-    const root = groupOf(undefined);
-    expect(conditionOf({ ...root, items: [rule, groupOf(undefined)] })).toEqual({
+    expect(conditionOf(newGroup([rule, newGroup()]))).toEqual({
       field: "attributes.plan",
       op: "eq",
       value: "pro",
@@ -76,9 +77,10 @@ describe("the condition builder's model", () => {
 
   test("typed text becomes the value its field takes", () => {
     const value = (rule: Partial<RuleDraft>) => {
-      const made = conditionOf({ ...groupOf(undefined), items: [{ ...newRule(), ...rule }] });
+      const made = conditionOf(newGroup([{ ...newRule(), ...rule }]));
       return made !== undefined && "value" in made ? made.value : undefined;
     };
+    expect(value({ key: "code", op: "contains", text: "123" })).toBe("123");
     expect(value({ field: "attribute", key: "seats", op: "eq", text: "12" })).toBe(12);
     expect(value({ field: "attribute", key: "paid", op: "eq", text: "true" })).toBe(true);
     expect(value({ field: "attribute", key: "plan", op: "in", text: "pro, trial," })).toEqual([
@@ -92,13 +94,53 @@ describe("the condition builder's model", () => {
   });
 
   test("a time shows on this browser's clock and goes back as the same moment", () => {
-    const at = "2026-12-01T09:30:00.000Z";
-    const group = groupOf({ field: "lastSeenAt", op: "gt", value: at });
-    const [rule] = group.items;
-    expect(rule !== undefined && !isGroup(rule) && rule.text).toMatch(
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d$/,
-    );
-    expect(conditionOf(group)).toEqual({ field: "lastSeenAt", op: "gt", value: at });
+    const before = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      const condition = {
+        field: "lastSeenAt",
+        op: "gt",
+        value: "2026-12-01T09:30:45.123Z",
+      } as const;
+      const group = groupOf(condition);
+      const [rule] = group.items;
+      expect(rule !== undefined && !isGroup(rule) && rule.text).toBe("2026-12-01T04:30");
+      expect(conditionOf(group)).toEqual(condition);
+      expect(
+        conditionOf(newGroup([{ ...newRule("lastSeenAt"), op: "gt", text: "2026-12-01T04:30" }])),
+      ).toEqual({ ...condition, value: "2026-12-01T09:30:00.000Z" });
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  test("editing a group preserves typed attributes and names with commas", () => {
+    const rules: Condition[] = [
+      { field: "attributes.code", op: "eq", value: "001" },
+      { field: "attributes.paid", op: "eq", value: "true" },
+      { field: "attributes.seats", op: "in", value: ["001", 1, "true", true] },
+      { field: "name", op: "in", value: ["Doe, Jane"] },
+    ];
+    const group = groupOf({ all: rules });
+    expect(conditionOf({ ...group, match: "any" })).toEqual({ any: rules });
+    const name = group.items.at(-1);
+    if (!name || isGroup(name)) throw new Error("Missing name rule");
+    const values = addValues(name, "Pat, Pat");
+    expect(addValues({ ...name, value: values }, "Pat,Sam")).toEqual(["Doe, Jane", "Pat", "Sam"]);
+    expect(conditionOf(newGroup([withOperator(name, "eq")]))).toEqual({
+      field: "name",
+      op: "eq",
+      value: "Doe, Jane",
+    });
+  });
+
+  test("switching a boolean existence check to equality saves the displayed Yes", () => {
+    const [rule] = groupOf({ field: "signedIn", op: "exists" }).items;
+    if (!rule || isGroup(rule)) throw new Error("Missing boolean rule");
+    const next = withOperator(rule, "eq");
+    expect(next.text).toBe("true");
+    expect(conditionOf(newGroup([next]))).toEqual({ field: "signedIn", op: "eq", value: true });
   });
 });
 

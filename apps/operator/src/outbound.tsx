@@ -35,14 +35,12 @@ const REASON_TEXT: Record<OutboundStatusReason, TextId> = {
 /** Why a message waits or was cancelled, in a few words. */
 export const reasonText = (reason: OutboundStatusReason) => t(REASON_TEXT[reason]);
 
-const reasonOf = (one: OutboundMessage) =>
-  one.statusReason === null ? "" : reasonText(one.statusReason);
-
 /** What became of a message, in a few words: "Read 10:02, not answered", "Waiting: ...". */
 function outboundState(one: OutboundMessage): string {
   const at = (time: string | null) => (time === null ? "" : timeOrDate(time));
-  if (one.status === "cancelled") return t("outboundCancelled", { reason: reasonOf(one) });
-  if (one.statusReason !== null) return t("outboundWaiting", { reason: reasonOf(one) });
+  const reason = one.statusReason === null ? "" : reasonText(one.statusReason);
+  if (one.status === "cancelled") return t("outboundCancelled", { reason });
+  if (one.statusReason !== null) return t("outboundWaiting", { reason });
   if (one.status === "scheduled") return t("outboundScheduled", { time: at(one.sendAt) });
   if (one.status === "read") return t("outboundRead", { time: at(one.readAt) });
   if (one.status === "replied") return t("outboundReplied", { time: at(one.repliedAt) });
@@ -80,9 +78,11 @@ export function OutboundList({
       {messages.map((one) => (
         <li key={one.id} className="outbound-card">
           <span className="conversation-top">
-            <span className={one.statusReason === null ? "chip" : "chip warn"}>
-              {t("outboundAutomatic")}
-            </span>
+            {one.author.kind === "key" && (
+              <span className={one.statusReason === null ? "chip" : "chip warn"}>
+                {t("outboundAutomatic")}
+              </span>
+            )}
             <b>{one.body ?? t("outboundBodyGone")}</b>
             <time dateTime={one.createdAt} title={new Date(one.createdAt).toLocaleString()}>
               {timeOrDate(one.createdAt)}

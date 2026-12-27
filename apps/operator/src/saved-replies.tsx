@@ -158,6 +158,7 @@ export function SavedRepliesPage({ api }: { api: WorkspaceApi }) {
           )}
         </div>
       )}
+      {list !== undefined && <ErrorNote text={replies.failure} />}
       {list === undefined || shown === undefined ? (
         <Loading failure={replies.failure} />
       ) : list.length === 0 ? (

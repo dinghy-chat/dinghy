@@ -40,7 +40,7 @@ export async function purgeDeletedWorkspaces(db: Database): Promise<boolean> {
   const result = await db.execute<{ removed: number }>(
     sql`select purge_deleted_workspaces(${PURGE_ROWS}) as removed`,
   );
-  return Number(result.rows[0]?.removed ?? 0) >= PURGE_ROWS;
+  return (result.rows[0]?.removed ?? 0) >= PURGE_ROWS;
 }
 
 const deleteRoute = createRoute({
@@ -48,7 +48,7 @@ const deleteRoute = createRoute({
   ...OPEN_ALWAYS,
   path: "/v1/operator/workspaces/{workspaceId}",
   security: SESSION,
-  summary: "Delete a workspace and all its data, now",
+  summary: "Close a workspace now and remove its data in the background",
   request: {
     params: workspaceParams,
     body: {
@@ -64,7 +64,7 @@ const deleteRoute = createRoute({
       description: "Deleted. The worker removes the data and images within minutes.",
       content: okContent,
     },
-    ...MEMBER_ERRORS,
+    404: MEMBER_ERRORS[404],
     ...OPERATOR_WRITE_ERRORS,
     400: errorAnswer(
       "invalid_request: the request is not valid. name_mismatch: the typed name does not match",
@@ -126,7 +126,10 @@ export function registerWorkspaceDelete(
     try {
       await beforeDelete?.(id);
     } catch (err) {
-      logger.error({ err, workspaceId: id }, "a deleted workspace's subscription was not canceled");
+      logger.error(
+        { err, workspaceId: id },
+        "the workspace was not deleted because subscription cancellation failed",
+      );
       return c.json(
         failure(
           "billing_unavailable",

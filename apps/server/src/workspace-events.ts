@@ -3,6 +3,12 @@ import { type EventKind, event, workspace } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
 import type { Cursor } from "./messages.ts";
 
+export const workspaceCursor = (tx: Transaction, workspaceId: string) =>
+  tx
+    .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+
 export interface FeedEvent {
   seq: bigint;
   kind: EventKind;
@@ -25,18 +31,14 @@ export async function listWorkspaceEvents(
   after: Cursor | undefined,
   limit: number,
 ): Promise<{ events: FeedEvent[]; cursor: Cursor; hasMore: boolean; resync: boolean }> {
-  const [current] = await tx
-    .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
-    .from(workspace)
-    .where(eq(workspace.id, workspaceId));
+  const [current] = await workspaceCursor(tx, workspaceId);
   if (current === undefined) throw new Error("The workspace row is missing");
-  const present = { generation: current.generation, seq: current.seq };
-  if (after === undefined) return { events: [], cursor: present, hasMore: false, resync: false };
+  if (after === undefined) return { events: [], cursor: current, hasMore: false, resync: false };
   if (after.generation !== current.generation) {
-    return { events: [], cursor: present, hasMore: false, resync: true };
+    return { events: [], cursor: current, hasMore: false, resync: true };
   }
   if (after.seq === current.seq)
-    return { events: [], cursor: present, hasMore: false, resync: false };
+    return { events: [], cursor: current, hasMore: false, resync: false };
   // Pruning removed the events after this cursor, so the client must load again.
   if (after.seq < current.seq) {
     const [oldest] = await tx
@@ -46,7 +48,7 @@ export async function listWorkspaceEvents(
       .orderBy(asc(event.seq))
       .limit(1);
     if (oldest === undefined || oldest.seq > after.seq + 1n) {
-      return { events: [], cursor: present, hasMore: false, resync: true };
+      return { events: [], cursor: current, hasMore: false, resync: true };
     }
   }
   const rows = await tx

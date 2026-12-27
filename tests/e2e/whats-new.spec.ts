@@ -29,7 +29,6 @@ test("What's new shows a dot until the operator opens it", async ({ browser }) =
 
   await expect(operator.getByRole("button", { name: "What's new", exact: true })).toBeVisible();
   await expect(operator.locator(".whats-new-dot")).toHaveCount(0);
-  // The browser remembers it across a reload.
   await operator.reload();
   await expect(operator.getByRole("button", { name: "What's new", exact: true })).toBeVisible();
   await expect(operator.locator(".whats-new-dot")).toHaveCount(0);

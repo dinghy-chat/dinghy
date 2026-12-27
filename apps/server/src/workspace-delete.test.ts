@@ -1,14 +1,17 @@
-import { randomInt, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { addOperator, signIn } from "../test/operators.ts";
+import { addOperator, signedInOperator } from "../test/operators.ts";
+import { asOperator, fromOwnAddress, type Server } from "../test/requests.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import {
@@ -35,16 +38,17 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { noLive } from "./live.ts";
+import { createRateLimit } from "./rate-limit.ts";
 import { localStore, type ObjectStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
 import { startWorker } from "./worker.ts";
-import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
+import { purgeDeletedWorkspaces, registerWorkspaceDelete } from "./workspace-delete.ts";
 import { createWorkspace, widgetWorkspace } from "./workspaces.ts";
 
 // The owner's delete and the worker's purge on a self-hosted install, with no cloud settings.
 // The cloud's cases, with Stripe, are in ee/server/lifecycle.test.ts.
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -54,27 +58,9 @@ let workerDb: Database;
 let owner: Database;
 let valkey: Redis;
 let auth: Auth;
-let app: App;
+let app: Server;
 let store: ObjectStore;
 let directory: string;
-
-const IP = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-
-const request = (
-  method: string,
-  path: string,
-  { cookie, body }: { cookie?: string; body?: unknown } = {},
-) =>
-  app.request(path, {
-    method,
-    headers: {
-      origin: ORIGIN,
-      "x-forwarded-for": IP,
-      ...(cookie === undefined ? {} : { cookie }),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
 
 const workspaceRow = async (workspaceId: string) =>
   (await owner.select().from(workspace).where(eq(workspace.id, workspaceId)))[0];
@@ -111,11 +97,9 @@ async function purgeUntilGone(workspaceId: string, files: ObjectStore = store) {
     lifecycleMs: 20,
   });
   try {
-    const deadline = Date.now() + 10_000;
-    while ((await workspaceRow(workspaceId)) !== undefined) {
-      if (Date.now() > deadline) throw new Error("The workspace was not purged");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await expect
+      .poll(() => workspaceRow(workspaceId), { timeout: 10_000, interval: 50 })
+      .toBeUndefined();
   } finally {
     await worker.stop();
   }
@@ -124,26 +108,25 @@ async function purgeUntilGone(workspaceId: string, files: ObjectStore = store) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   workerDb = database.connect("worker", 10).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   directory = await mkdtemp(join(tmpdir(), "dinghy-workspace-delete-"));
-  await writeFile(join(directory, "index.html"), "<!doctype html><title>Dinghy</title>");
   store = localStore(join(directory, "uploads"));
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  app = createApp({
-    auth,
-    db,
-    logger,
-    valkey,
-    uploads: createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL }),
-    trustedProxyHops: 1,
-    limitScale: 100,
-    operatorDirectory: directory,
-    checks: { postgres: ok, valkey: ok },
-  });
+  app = fromOwnAddress(
+    createApp({
+      auth,
+      db,
+      logger,
+      valkey,
+      uploads: createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL }),
+      trustedProxyHops: 1,
+      limitScale: 100,
+      checks: { postgres: ok, valkey: ok },
+    }),
+  );
 }, 30_000);
 
 afterAll(async () => {
@@ -156,14 +139,7 @@ describe("the owner's delete", () => {
   test("works on a self-hosted install, with no Stripe", async () => {
     // A self-hosted server keeps its last workspace, so this one is not the last.
     await createWorkspace(db, "Stays", []);
-    const created = await createWorkspace(db, "Home", []);
-    const { id: selfId, email } = await addOperator({
-      auth,
-      owner,
-      name: "Self",
-      workspaceId: created.id,
-    });
-    const cookie = await signIn(app, auth, email);
+    const created = await ownedWorkspace("Home");
     // A visitor's page journey, so the check below covers it.
     const [seen] = await owner
       .insert(visitor)
@@ -177,7 +153,12 @@ describe("the owner's delete", () => {
     // A key's reply and a webhook's delivery, whose foreign keys the purge must delete in order.
     const [key] = await owner
       .insert(apiKey)
-      .values({ workspaceId: created.id, name: "Bot", tokenHash: "home-key", createdBy: selfId })
+      .values({
+        workspaceId: created.id,
+        name: "Bot",
+        tokenHash: "home-key",
+        createdBy: created.ownerId,
+      })
       .returning({ id: apiKey.id });
     const [talk] = await owner
       .insert(conversation)
@@ -233,7 +214,7 @@ describe("the owner's delete", () => {
       body: "Hello",
       replyToMessageId: said?.id ?? "",
       resolved: "sent",
-      resolvedByOperatorId: selfId,
+      resolvedByOperatorId: created.ownerId,
       resolvedAt: new Date(),
       sentMessageId: said?.id ?? "",
     });
@@ -273,15 +254,11 @@ describe("the owner's delete", () => {
     // The widget's request keeps the key's lookup, and the delete must still reach it.
     const appearance = () => app.request(`/v1/widget/${created.publicKey}/appearance`);
     expect((await appearance()).status).toBe(200);
-    const response = await request("DELETE", `/v1/operator/workspaces/${created.id}`, {
-      cookie,
-      body: { name: "Home" },
-    });
+    const response = await deleteAs(created, "Home");
     expect(response.status).toBe(200);
     expect((await appearance()).status).toBe(404);
     // No billing to clear, so the real worker's next pass purges it at once.
     await purgeUntilGone(created.id);
-    expect(await workspaceRow(created.id)).toBeUndefined();
     expect(await leftovers(created.id)).toEqual([]);
   });
 });
@@ -345,7 +322,7 @@ describe("the purge of a large workspace", () => {
     expect(left).toBeLessThan(EVENTS);
     expect((await app.request(`/v1/widget/${large.publicKey}/appearance`)).status).toBe(404);
     const settings = `/v1/operator/workspaces/${large.id}/settings`;
-    expect((await request("GET", settings, { cookie: large.cookie })).status).toBe(404);
+    expect((await asOperator(app, large.cookie, "GET", settings)).status).toBe(404);
 
     await purgeUntilGone(large.id);
     expect(await leftovers(large.id)).toEqual([]);
@@ -356,6 +333,7 @@ describe("the purge of a large workspace", () => {
 
   test("lets the worker's other jobs run between its batches", async () => {
     // The file's delete runs beside the batches, so there are enough of them to outlast it.
+    await createWorkspace(db, "Neighbour", []);
     const large = await largeWorkspace("Busy", 4 * EVENTS);
     expect((await deleteAs(large, "Busy")).status).toBe(200);
     // The first batch queues the file, whose delete is another job.
@@ -395,8 +373,13 @@ describe("a self-hosted install", () => {
 /** A workspace with an owner who is signed in. */
 async function ownedWorkspace(name: string) {
   const created = await createWorkspace(db, name, []);
-  const { id, email } = await addOperator({ auth, owner, name: "Owner", workspaceId: created.id });
-  return { ...created, ownerId: id, cookie: await signIn(app, auth, email) };
+  const { id: ownerId, cookie } = await signedInOperator({
+    app,
+    auth,
+    owner,
+    workspaceId: created.id,
+  });
+  return { ...created, ownerId, cookie };
 }
 
 /** Marks every other workspace deleted for `work`, then brings them back for the other tests. */
@@ -417,21 +400,15 @@ async function asOnlyWorkspaces(keep: string[], work: () => Promise<void>) {
 }
 
 const deleteAs = (space: { id: string; cookie: string }, name: string, server = app) =>
-  server.request(`/v1/operator/workspaces/${space.id}`, {
-    method: "DELETE",
-    headers: {
-      origin: ORIGIN,
-      "x-forwarded-for": IP,
-      "content-type": "application/json",
-      cookie: space.cookie,
-    },
-    body: JSON.stringify({ name }),
-  });
+  asOperator(server, space.cookie, "DELETE", `/v1/operator/workspaces/${space.id}`, { name });
 
 const settingsOf = async (space: { id: string; cookie: string }) => {
-  const response = await request("GET", `/v1/operator/workspaces/${space.id}/settings`, {
-    cookie: space.cookie,
-  });
+  const response = await asOperator(
+    app,
+    space.cookie,
+    "GET",
+    `/v1/operator/workspaces/${space.id}/settings`,
+  );
   return (await response.json()) as {
     deletion: { conversations: number; uploads: number; members: number; onlyWorkspace: boolean };
   };
@@ -439,7 +416,9 @@ const settingsOf = async (space: { id: string; cookie: string }) => {
 
 describe("the last workspace", () => {
   test("a self-hosted server refuses to delete it, and the settings say why", async () => {
+    await createWorkspace(db, "Neighbour", []);
     const last = await ownedWorkspace("Last");
+
     await asOnlyWorkspaces([last.id], async () => {
       expect((await settingsOf(last)).deletion.onlyWorkspace).toBe(true);
       const response = await deleteAs(last, "Last");
@@ -464,17 +443,53 @@ describe("the last workspace", () => {
     });
   });
 
-  test("the cloud has no such limit", async () => {
-    const cloudApp = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      cloud: { signup: "early" },
-      trustedProxyHops: 1,
-      limitScale: 100,
-      checks: { postgres: ok, valkey: ok },
+  test("a failed subscription cancellation leaves the workspace open and logs why", async () => {
+    const errors: string[] = [];
+    const space = await ownedWorkspace("Subscribed");
+    const cloudApp: App = new OpenAPIHono();
+    cloudApp.use("*", async (c, next) => {
+      c.set("operatorId", space.ownerId);
+      c.set("memberWorkspaceId", space.id);
+      c.set("memberRole", "owner");
+      await next();
     });
+    registerWorkspaceDelete(cloudApp, {
+      db,
+      keepsLastWorkspace: false,
+      live: noLive,
+      rateLimit: createRateLimit(valkey, logger),
+      logger: pino(
+        { level: "error" },
+        {
+          write(line: string) {
+            errors.push(JSON.parse(line).msg);
+          },
+        },
+      ),
+      async beforeDelete() {
+        throw new Error("Billing unavailable");
+      },
+    });
+    expect((await deleteAs(space, "Subscribed", cloudApp)).status).toBe(502);
+    expect(await workspaceRow(space.id)).toMatchObject({ deletedAt: null });
+    expect(errors).toContain(
+      "the workspace was not deleted because subscription cancellation failed",
+    );
+  });
+
+  test("the cloud has no such limit", async () => {
+    const cloudApp = fromOwnAddress(
+      createApp({
+        auth,
+        db,
+        logger,
+        valkey,
+        cloud: { signup: "early" },
+        trustedProxyHops: 1,
+        limitScale: 100,
+        checks: { postgres: ok, valkey: ok },
+      }),
+    );
     const last = await ownedWorkspace("Cloud Last");
     await asOnlyWorkspaces([last.id], async () => {
       expect((await deleteAs(last, "Cloud Last", cloudApp)).status).toBe(200);
@@ -484,9 +499,11 @@ describe("the last workspace", () => {
 });
 
 test("the settings count what a delete removes", async () => {
+  await createWorkspace(db, "Neighbour", []);
   const space = await ownedWorkspace("Counted");
-  const teammate = await addOperator({ auth, owner, workspaceId: space.id, role: "member" });
-  const gone = await addOperator({ auth, owner, workspaceId: space.id, role: "member" });
+
+  const teammate = await addOperator({ owner, workspaceId: space.id, role: "member" });
+  const gone = await addOperator({ owner, workspaceId: space.id, role: "member" });
   await owner
     .update(workspaceMember)
     .set({ removedAt: new Date() })

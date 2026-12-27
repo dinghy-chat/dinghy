@@ -83,7 +83,7 @@ async function contactOf(http: ImportHttp, id: number | null | undefined): Promi
     return (await read(http, `/contacts/${id}`, Contact)).data;
   } catch (error) {
     // Drift answers 404 for a contact deleted since the chat.
-    if (error instanceof SourceError) return null;
+    if (error instanceof SourceError && error.status === 404) return null;
     throw error;
   }
 }

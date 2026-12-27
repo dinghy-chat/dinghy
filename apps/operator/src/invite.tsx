@@ -25,8 +25,8 @@ export function InvitePage({ token, me }: { token: string; me: Me | null }) {
   const [error, setError] = useState<TextId | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
 
-  const accept = async (event?: FormEvent) => {
-    event?.preventDefault();
+  const accept = async (event: FormEvent) => {
+    event.preventDefault();
     setError(null);
     try {
       // An account that signed up and never finished onboarding has no name yet.
@@ -114,7 +114,7 @@ export function InvitePage({ token, me }: { token: string; me: Me | null }) {
   }
   if (me !== null) {
     return (
-      <AuthPage time="morning" onSubmit={(event) => void accept(event)}>
+      <AuthPage time="morning" onSubmit={accept}>
         {heading}
         {me.name === "" && (
           <Field

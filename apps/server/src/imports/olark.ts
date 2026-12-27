@@ -4,6 +4,7 @@ import { type Imported, type ImportSource, SourceError } from "./source.ts";
 
 const CONTACTS_PER_PAGE = 1000;
 const ATTRIBUTE_VALUE_MAX = 1000;
+const Email = z.email();
 const CUSTOM_FIELD_PREFIX = "custom_field_";
 /** Visitor columns of the transcript report that become attributes, by the name they take. */
 const ATTRIBUTE_COLUMNS: Record<string, string> = {
@@ -18,21 +19,22 @@ type OlarkCredential = z.infer<typeof OlarkCredential>;
 
 type Row = Map<string, string>;
 
-function rowsOf(text: string): Row[] {
-  const [header, ...rows] = parseCsv(text);
+function rowsOf(text: string) {
+  const rows = parseCsv(text);
+  const header = rows.next().value?.cells;
   const keys = (header ?? []).map((name) => name.trim().toLowerCase());
   if (!keys.includes("visitor_email")) {
     throw new SourceError("This is not Olark's transcript report: it has no visitor_email column.");
   }
-  return rows.map(
-    (cells) =>
-      new Map(
-        cells.flatMap((cell, index) => {
-          const key = keys[index];
-          return key === undefined || cell.trim() === "" ? [] : [[key, cell.trim()] as const];
-        }),
-      ),
-  );
+  return Array.from(rows, ({ cells, line }) => ({
+    line,
+    row: new Map(
+      cells.flatMap((cell, index) => {
+        const key = keys[index];
+        return key === undefined || cell.trim() === "" ? [] : [[key, cell.trim()] as const];
+      }),
+    ),
+  }));
 }
 
 function attributesOf(row: Row) {
@@ -51,13 +53,13 @@ function attributesOf(row: Row) {
  * listed as skipped, since nothing could match them to a person later.
  */
 function contactsOf(credential: OlarkCredential): Imported[] {
-  const byEmail = new Map<string, Imported>();
+  const byEmail = new Map<string, Extract<Imported, { kind: "contact" }>>();
   const skipped: Imported[] = [];
-  rowsOf(credential.transcripts).forEach((row, index) => {
+  rowsOf(credential.transcripts).forEach(({ row, line }) => {
     const email = row.get("visitor_email")?.toLowerCase() ?? "";
     const name = row.get("visitor_nickname") ?? null;
-    if (!z.email().safeParse(email).success) {
-      skipped.push({ kind: "skipped", name: name ?? `Row ${index + 2}`, reason: "no_identity" });
+    if (!Email.safeParse(email).success) {
+      skipped.push({ kind: "skipped", name: name ?? `Row ${line}`, reason: "no_identity" });
       return;
     }
     const known = byEmail.get(email);
@@ -66,9 +68,9 @@ function contactsOf(credential: OlarkCredential): Imported[] {
       kind: "contact",
       sourceId: `email:${email}`,
       email,
-      name: known?.kind === "contact" ? (known.name ?? name) : name,
+      name: known?.name ?? name,
       appUserId: null,
-      attributes: known?.kind === "contact" ? { ...attributes, ...known.attributes } : attributes,
+      attributes: { ...attributes, ...known?.attributes },
       createdAt: null,
     });
   });

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { newClientId, uploadProblem } from "../../../packages/widget/src/compose.ts";
 import type {
   Conversation,
@@ -43,7 +43,7 @@ import { ThreadHead } from "./thread-head.tsx";
 import { type Line, type ThreadCache, useThreadLines } from "./thread-lines.ts";
 import { ThreadLog } from "./thread-log.tsx";
 import { ErrorNote, failureText, Loading } from "./ui.tsx";
-import { replyAuthor, title } from "./visitor.ts";
+import { visitorName as nameOf, replyAuthor } from "./visitor.ts";
 import { usePanel, VisitorPanel } from "./visitor-panel.tsx";
 
 /**
@@ -80,7 +80,6 @@ function useMarkRead(
   }, [api, conversationId, newest, historyVersion, visible, inView, onRead]);
 }
 
-/** What the info dialog says about a line: its time, its author and, for a reply, its receipt. */
 function infoOf(line: Line, author: string, receipts: ReplyReceipts | null): InfoLine | null {
   if (line.createdAt === undefined) return null;
   return {
@@ -148,13 +147,11 @@ export function Thread({
   setStaged(update: (current: StagedFile[]) => StagedFile[]): void;
   members: Member[];
   labels: Label[];
-  /** The operator added a label to the team from the picker. */
   onLabelAdded(): void;
   replying: string | null;
   /** An admin of a writable workspace: deletes the conversation and anyone's message in it. */
   mayDeleteAnyone: boolean;
   setupHint: React.ReactNode;
-  /** This server sends email, so a transcript can go. */
   emailAvailable: boolean;
   /** The subscription ended: replies are off, except text in the welcome chat. */
   readOnly: boolean;
@@ -174,9 +171,7 @@ export function Thread({
   savedReplies: SavedReply[];
   /** Goes up when a bot's suggested reply here changed. */
   draftsVersion: number;
-  /** What the visitor is typing and has not sent, or null. */
   typingDraft: string | null;
-  /** The name of the bot that types a reply now, or null. */
   botTyping: string | null;
   onBack(): void;
   /**
@@ -185,7 +180,6 @@ export function Thread({
    */
   nextAfterClose(conversationId: string): () => void;
   onChanged(): void;
-  /** The conversation as each load finds it. */
   onLoaded(conversation: Conversation): void;
   /** The Inbox shows this thread, and not another page over it. */
   inView: boolean;
@@ -196,7 +190,6 @@ export function Thread({
    * the search is a new object, so the find bar opens again after the operator closed it.
    */
   find: { words: string } | null;
-  /** The operator read this conversation. */
   onRead(conversationId: string): void;
   onOpenContact(visitorId: string): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
@@ -306,7 +299,19 @@ export function Thread({
   // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
   // does, as in a conversation that closed meanwhile.
   const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
+  // Reply to a message keeps the edited words but sends them with the quote as a normal reply.
+  if (quoting !== null && editedDraft !== null) setEditingDraft(null);
   const editingDraft = mode === "reply" ? editedDraft : null;
+  const [sendingIds, setSendingIds] = useState<string[]>([]);
+  const restoring = useRef<typeof composer.editor.state.doc | null>(null);
+  // A note, a quote or a switch to another thread takes the box for itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of mode or quote cancels restoration.
+  useLayoutEffect(
+    () => () => {
+      restoring.current = null;
+    },
+    [mode, quoting],
+  );
   const uploadsOn = !readOnly && !suspended && mode === "reply";
   const stageFiles = (files: Iterable<File>) => {
     // Once, before the loop, so a good file cannot erase the warning about the one before it.
@@ -347,6 +352,11 @@ export function Thread({
     }
     focusComposer();
   };
+  const assign = (operatorId: string | null) =>
+    void change.assign(
+      operatorId,
+      members.find((member) => member.id === operatorId)?.name ?? null,
+    );
   useShortcuts(
     conversation === null || !inView
       ? {}
@@ -355,11 +365,10 @@ export function Thread({
           f: openFind,
           n: () => write("note"),
           // It takes Shift, so a stray E does not close a chat.
-          // biome-ignore lint/correctness/noComponentHookFactories: a key name, not a component.
           E: () => setStatus(closed ? "open" : "closed"),
           i: () => {
             if (conversation.assigneeOperatorId === meId) return;
-            void change.assign(meId, members.find((member) => member.id === meId)?.name ?? null);
+            assign(meId);
           },
         },
   );
@@ -373,20 +382,26 @@ export function Thread({
       </div>
     );
   }
-  const visitorName = title(conversation);
-  /** Who wrote a line, as this thread names them. */
+  const visitorName = nameOf(conversation.visitor);
   const authorOf = (line: Line) => (line.fromVisitor ? visitorName : replyAuthor(line, meId));
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
     // A note never carries the files: they would reach the visitor.
     const files = uploadsOn ? staged.map((one) => one.file) : [];
     if (editingDraft !== null && files.length === 0) {
-      // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
-      // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
+      // The editor has already cleared the sent text. Its document changes on the first new
+      // keystroke, before the inbox saves the next draft.
+      const cleared = composer.editor.state.doc;
+      restoring.current = cleared;
+      setSendingIds((ids) => [...ids, editingDraft.id]);
+      setEditingDraft(null);
       return void suggestions.send(editingDraft, body).then((outcome) => {
-        if (outcome !== "failed") setEditingDraft(null);
-        if (outcome === "sent") return;
+        setSendingIds((ids) => ids.filter((id) => id !== editingDraft.id));
+        if (restoring.current !== cleared) return;
+        restoring.current = null;
+        if (outcome === "sent" || composer.editor.state.doc !== cleared) return;
         setDraft({ text: body, isNote: false });
         if (outcome === "gone") setProblem("draftGone");
+        else setEditingDraft(editingDraft);
       });
     }
     if (uploadsOn) setStaged(() => []);
@@ -409,6 +424,7 @@ export function Thread({
   };
   const editDraft = (chosen: SuggestedReply) => {
     setQuoting(null);
+    restoring.current = null;
     setEditingDraft(chosen);
     setDraft({ text: chosen.body, isNote: false });
   };
@@ -417,6 +433,8 @@ export function Thread({
     // A suggestion says who can't see it yet: the visitor's first name, as a reply would greet them.
     visitor: conversation.visitor.name?.split(" ")[0] ?? visitorName,
     canSend: canReply,
+    editingId: editedDraft?.id,
+    sendingIds,
     onSend: async (chosen: SuggestedReply) => (await suggestions.send(chosen)) === "sent",
     onEdit: editDraft,
     onDiscard: (chosen: SuggestedReply) => {
@@ -427,11 +445,6 @@ export function Thread({
     onCancelAsk: suggestions.cancelAsk,
     onAskAgain: suggestions.askAgain,
   };
-  const assign = (operatorId: string | null) =>
-    void change.assign(
-      operatorId,
-      members.find((member) => member.id === operatorId)?.name ?? null,
-    );
   const labelPicks: LabelPicks = {
     all: labels,
     onChange: (labelId, added) => void change.setLabel(labelId, added),

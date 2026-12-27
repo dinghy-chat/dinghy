@@ -101,7 +101,7 @@ export type SuggestedReply = {
   conversationId: string;
   authorName: string;
   body: string;
-  /** `stale`: the visitor wrote after it. */
+  /** `stale`: a visitor message or public operator reply followed the suggestion. */
   status: "open" | "stale" | "sent" | "discarded" | "replaced";
   createdAt: string;
   /** It is open, and its bot rewrites drafts. */

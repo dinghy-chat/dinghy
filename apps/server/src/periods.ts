@@ -1,29 +1,11 @@
-import { z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
 import { type Database, readSlowly, type Transaction } from "./db/tenant.ts";
 import { failure } from "./errors.ts";
-import { TimeZone } from "./time.ts";
 
-// The periods of the Analytics page, for its conversations and its site's numbers: which ones a
-// query may ask for, where they start and end, and a read of them in a time zone that Postgres may
-// not know.
+// The bounds of an analytics period and a read in a time zone that Postgres may not know.
 
 /** Postgres's code for a time zone it does not know. */
 const PG_INVALID_PARAMETER = "22023";
-
-/** A period of one of `periods` days, `fallback` by default, and the time zone its days start in. */
-export const periodQuery = (periods: readonly number[], fallback: number) =>
-  z.object({
-    days: z.coerce
-      .number()
-      .int()
-      .refine(
-        (days) => periods.includes(days),
-        `${periods.slice(0, -1).join(", ")} or ${periods.at(-1)}`,
-      )
-      .default(fallback),
-    tz: TimeZone.default("UTC"),
-  });
 
 /**
  * The CTEs `clock`, `local_today` and `bounds` of a period of `days` that ends at `now`: it starts at

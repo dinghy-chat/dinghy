@@ -1,45 +1,19 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ListPosition } from "../../operator/src/inbox-pages.ts";
 import type { LocalCache } from "../outbox";
 import type { DinghyApi } from "./api";
 import { setIconCount } from "./notifications";
+import { render as rerender, resetHooks } from "./test-hooks";
 import type { Me } from "./types";
 import { useIconCount } from "./use-icon-count";
 import { useInbox, waitingInAll } from "./use-inbox";
 
-// The hooks keep their state between two renders, and an effect runs when its dependencies change.
-const hooks = vi.hoisted(() => ({ slots: [] as unknown[], index: 0 }));
-vi.mock("react", () => {
-  type Kept = { value: unknown; deps: unknown[] };
-  const keep = (make: () => unknown, deps: unknown[]) => {
-    const at = hooks.index++;
-    const kept = hooks.slots[at] as Kept | undefined;
-    if (kept?.deps.every((dep, index) => Object.is(dep, deps[index]))) return kept.value;
-    const value = make();
-    hooks.slots[at] = { value, deps };
-    return value;
-  };
-  return {
-    useState: (initial: unknown) => {
-      const at = hooks.index++;
-      if (!(at in hooks.slots)) hooks.slots[at] = initial;
-      const set = (next: unknown) => {
-        hooks.slots[at] = typeof next === "function" ? next(hooks.slots[at]) : next;
-      };
-      return [hooks.slots[at], set];
-    },
-    useRef: (current: unknown) => keep(() => ({ current }), []),
-    useMemo: keep,
-    useCallback: (callback: unknown, deps: unknown[]) => keep(() => callback, deps),
-    useEffect: keep,
-    useLayoutEffect: keep,
-  };
-});
+vi.mock("react", async () => (await import("./test-hooks")).hooks);
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("./notifications", () => ({ setIconCount: vi.fn() }));
 
+afterEach(resetHooks);
 beforeEach(() => {
-  hooks.slots = [];
   vi.mocked(setIconCount).mockClear();
 });
 
@@ -59,20 +33,20 @@ function phone(...workspaceIds: string[]) {
   const scope = { current: "scope" };
   const setMe = () => undefined;
   const handleFailure = async () => undefined;
-  const render = () => {
-    hooks.index = 0;
-    const inbox = useInbox(
-      api as unknown as DinghyApi,
-      cache,
-      "scope",
-      scope,
-      setMe,
-      handleFailure,
-    );
-    const total = waitingInAll(workspaces, "support", inbox.waiting, inbox.waitingBy);
-    useIconCount(inbox.hasInbox, total, inbox.countsVersion);
-    return inbox;
-  };
+  const render = () =>
+    rerender(() => {
+      const inbox = useInbox(
+        api as unknown as DinghyApi,
+        cache,
+        "scope",
+        scope,
+        setMe,
+        handleFailure,
+      );
+      const total = waitingInAll(workspaces, "support", inbox.waiting, inbox.waitingBy);
+      useIconCount(inbox.hasInbox, total, inbox.countsVersion);
+      return inbox;
+    });
   /** What the icon was set to, by the refresh and by the counts that arrive after it. */
   const refresh = async (isRowsOnly = false) => {
     vi.mocked(setIconCount).mockClear();

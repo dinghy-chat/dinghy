@@ -91,7 +91,6 @@ test("an operator turns on two-step sign-in, and the next sign-in asks for a cod
   const offField = page.getByRole("textbox", { name: "Code from your app, or a recovery code" });
   await offField.fill("000000");
   await page.getByRole("button", { name: "Turn off" }).click();
-  // A wrong code keeps the form open with its error.
   await expect(page.getByText("That code is not right, or it was already used.")).toBeVisible();
   // A code of the new set works.
   await offField.fill(recoveryCode);
@@ -139,7 +138,6 @@ test("a lost app starts a removal request from the code screen, and a signed-in 
   await lost.getByRole("button", { name: "Start the 72-hour wait" }).click();
   await expect(lost.getByText("Two-step sign-in will be removed on")).toBeVisible();
 
-  // Another owner sees it in Settings > Team.
   const dan = await signedIn(browser, server, "dan@example.com");
   await openSettings(dan, "Team");
   await expect(dan.getByRole("cell", { name: "Removal requested" })).toBeVisible();

@@ -14,12 +14,10 @@ let database: TestDatabase;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
 }, 30_000);
 
 afterAll(() => database.drop());
 
-/** A server whose GitHub answers this, with an owner and a member. */
 async function server(latestRelease: LatestRelease) {
   const db = database.connect("app").db;
   const owner = database.connect("migrator").db;
@@ -47,7 +45,7 @@ test("a version is compared number by number", () => {
   expect(isNewer("2.0.0", "1.99.99")).toBe(true);
 });
 
-test("GitHub is asked only when an owner checks, and once an hour at most", async () => {
+test("only an owner can check, and the next check serves the cached release", async () => {
   let asked = 0;
   const url = "https://github.com/dinghy-chat/dinghy/releases/tag/v999.0.0";
   const { check } = await server(async () => {
@@ -58,8 +56,11 @@ test("GitHub is asked only when an owner checks, and once an hour at most", asyn
   expect(asked).toBe(0);
   const answer = await check("owner");
   expect(answer.status).toBe(200);
-  expect(await answer.json()).toMatchObject({ latest: "999.0.0", isNewer: true, url });
-  await check("owner");
+  const release = await answer.json();
+  expect(release).toMatchObject({ latest: "999.0.0", isNewer: true, url });
+  const cached = await check("owner");
+  expect(cached.status).toBe(200);
+  expect(await cached.json()).toEqual(release);
   expect(asked).toBe(1);
 });
 

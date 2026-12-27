@@ -13,6 +13,7 @@ import type {
 import type { Draft } from "./drafts.ts";
 import {
   chooseLook,
+  emptyLook,
   type FirstSteps,
   type ListShows,
   lookKey,
@@ -25,9 +26,9 @@ import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
 import { ImportedThread, importedTitle } from "./imported.tsx";
 import { ALL_OPEN, type Filter, isFiltered } from "./inbox-address.ts";
-import { emptyLook, filterName, InboxViews, ListFilters, NEEDS_REPLY } from "./inbox-filters.tsx";
+import { filterName, InboxViews, ListFilters, NEEDS_REPLY } from "./inbox-filters.tsx";
 import { InboxRows } from "./inbox-rows.tsx";
-import { BulkBar, type Selection, useSelection, useTouchSelect } from "./inbox-select.tsx";
+import { BulkBar, type RowSelection, useSelection, useTouchSelect } from "./inbox-select.tsx";
 import { LabelPills } from "./labels.tsx";
 import { ListEmpty } from "./list-empty.tsx";
 import type { SendIssue } from "./outbox.ts";
@@ -35,18 +36,11 @@ import { Keys, useShortcutsOn } from "./shortcuts.tsx";
 import { RowsSkeleton } from "./skeleton.tsx";
 import { plural, t } from "./text.ts";
 import { Avatar, FlagBadge, PageHead } from "./ui.tsx";
-import { avatarLetters, isWaiting, messagePreview, title } from "./visitor.ts";
+import { avatarLetters, isWaiting, messagePreview, visitorName } from "./visitor.ts";
 
 const SEARCH_WAIT_MS = 250;
 const SEARCH_MIN = 3;
 
-/** A search result's words, and how many messages hold them. */
-interface RowMatch {
-  words: string;
-  count: number;
-}
-
-/** The text with each occurrence of the words marked. */
 function Marked({ text, words }: { text: string; words: string }) {
   const parts: ReactNode[] = [];
   let from = 0;
@@ -111,9 +105,8 @@ const ConversationRow = memo(function ConversationRow({
   minute: number;
   selected: boolean;
   /** The list's selection, the same object on each render. */
-  selection: Selection;
+  selection: RowSelection;
   picked: boolean;
-  /** Some rows are picked. */
   selecting: boolean;
   /**
    * Today's date and the time zone, unused here but by the times the row shows, so a row drawn
@@ -123,9 +116,7 @@ const ConversationRow = memo(function ConversationRow({
   members: Member[];
   labels: Label[];
   replying: string | null;
-  /** The visitor is typing now. */
   typing: boolean;
-  /** The operator's unsent reply here. */
   draft: string | undefined;
   issue: SendIssue;
   /**
@@ -137,15 +128,14 @@ const ConversationRow = memo(function ConversationRow({
   /** `clicked` is true for a pointer click, false for a key or J and K. */
   onSelect(id: string, clicked: boolean): void;
 }) {
-  const match: RowMatch | null =
-    matchWords === null ? null : { words: matchWords, count: matchCount };
   const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
+  const name = visitorName(conversation.visitor);
   const last = conversation.lastMessage;
   const preview = last === null ? "" : messagePreview(last.body, last.kind);
-  const waits = match === null && isWaiting(conversation);
+  const waits = matchWords === null && isWaiting(conversation);
   const elapsed = conversation.waitingSince ? minute - Date.parse(conversation.waitingSince) : null;
   const { snooze } = conversation;
-  const closed = match !== null && conversation.status === "closed";
+  const closed = matchWords !== null && conversation.status === "closed";
   const isTest = conversation.visitor.isTest;
   const handler = rowHandler(conversation, assignee);
   // The open conversation shows its draft in the composer, and is read. A blank draft is no draft.
@@ -159,7 +149,7 @@ const ConversationRow = memo(function ConversationRow({
       <input
         type="checkbox"
         className="row-pick"
-        aria-label={t("selectConversation", { name: title(conversation) })}
+        aria-label={t("selectConversation", { name })}
         checked={picked}
         readOnly
         // A tab stop once a row is chosen, or when X is off, so a keyboard can always start a
@@ -176,15 +166,15 @@ const ConversationRow = memo(function ConversationRow({
         aria-current={selected}
         data-conversation={id}
         // J and K open the row with the words its find bar opens with.
-        data-find={match !== null && match.count > 0 ? match.words : undefined}
+        data-find={matchWords !== null && matchCount > 0 ? matchWords : undefined}
         {...press}
         onClick={(event) => {
-          if (!takesClick()) onSelect(id, event.detail > 0);
+          if (!takesClick(event)) onSelect(id, event.detail > 0);
         }}
       >
         <span className="avatar-wrap">
           <Avatar
-            name={title(conversation)}
+            name={name}
             letters={avatarLetters(conversation.visitor)}
             pictureUrl={conversation.visitor.pictureUrl}
           />
@@ -195,11 +185,7 @@ const ConversationRow = memo(function ConversationRow({
         <span className="row-text">
           <span className="row-top">
             <strong>
-              {match === null ? (
-                title(conversation)
-              ) : (
-                <Marked text={title(conversation)} words={match.words} />
-              )}
+              {matchWords === null ? name : <Marked text={name} words={matchWords} />}
             </strong>
             <time dateTime={conversation.updatedAt}>{shortTime(conversation.updatedAt)}</time>
             {unread && <span className="unread-dot" role="img" aria-label={t("unread")} />}
@@ -212,10 +198,10 @@ const ConversationRow = memo(function ConversationRow({
             </span>
           ) : (
             <span className="preview">
-              {match === null ? (
+              {matchWords === null ? (
                 preview
               ) : (
-                <Marked text={aroundWords(preview, match.words)} words={match.words} />
+                <Marked text={aroundWords(preview, matchWords)} words={matchWords} />
               )}
             </span>
           )}
@@ -302,6 +288,10 @@ function useSearch(
   useEffect(() => {
     if (wanted.length < SEARCH_MIN) {
       setFound(null);
+      setImported([]);
+      setFoundFor("");
+      setAnswered("");
+      setFailedFor(null);
       return;
     }
     const controller = new AbortController();
@@ -392,7 +382,6 @@ function ImportedResults({
   );
 }
 
-/** The search field at the top of the list. Escape clears it. */
 function SearchField({
   value,
   searching,
@@ -430,11 +419,6 @@ function SearchField({
   );
 }
 
-/** The line under the search while it shows its results. */
-function foundContext(count: number): string {
-  return plural(count, "searchOne", "searchMany");
-}
-
 /**
  * What the list shows: rows, nothing yet, or nothing at all, from a search or not. `foundCount`
  * counts a search's imported conversations too.
@@ -445,7 +429,6 @@ function listShows(foundCount: number | null, listed: boolean, count: number): L
   return count === 0 ? "empty" : "rows";
 }
 
-/** The block in an empty list, which says why it is empty and offers the way out. */
 function EmptyBlock({
   look,
   filter,
@@ -524,12 +507,9 @@ function EmptyBlock({
   }
 }
 
-/**
- * The Inbox's list: the search and its filters, and a row for each conversation. While rows are
- * chosen, the bar of bulk actions takes the search's place.
- */
 export function InboxList({
   api,
+  inView,
   storageKey,
   query,
   setQuery,
@@ -561,6 +541,7 @@ export function InboxList({
   onLook,
 }: {
   api: WorkspaceApi;
+  inView: boolean;
   storageKey: string;
   query: string;
   setQuery(query: string): void;
@@ -580,9 +561,7 @@ export function InboxList({
   /** An owner or admin of a writable workspace, who may delete conversations. */
   mayDelete: boolean;
   selected: string | null;
-  /** What each visitor is typing now, by conversation. */
   typing: Record<string, string>;
-  /** The operator's unsent replies and notes, by conversation. */
   drafts: Record<string, Draft>;
   sendIssue(conversationId: string): SendIssue;
   /** Grows with each conversation the operator reads. */
@@ -622,20 +601,18 @@ export function InboxList({
   } = useSearch(api, query, reads + bulkRuns);
   const [earlierId, setEarlierId] = useState<string | null>(null);
   const searchTooShort = query.trim().length > 0 && query.trim().length < SEARCH_MIN;
+  const foundCount = found === null ? null : found.length + imported.length;
   const rows = found ?? conversations;
   const matchCounts = found === null ? null : new Map(found.map((row) => [row.id, row.matchCount]));
-  const selection = useSelection(rows, selected);
+  const selection = useSelection(rows, selected, inView);
   const latest = useRef({ selection, onSelect, matchCounts, words });
   latest.current = { selection, onSelect, matchCounts, words };
   // The same functions on each render, so a row renders again only when its own data changes.
-  const [rowSelection] = useState<Selection>(() => ({
+  const [rowSelection] = useState<RowSelection>(() => ({
     get chosen() {
       return latest.current.selection.chosen;
     },
-    isPicked: (id) => latest.current.selection.isPicked(id),
     toggle: (id, range) => latest.current.selection.toggle(id, range),
-    clear: () => latest.current.selection.clear(),
-    selectAll: () => latest.current.selection.selectAll(),
     onBoxKey: (event) => latest.current.selection.onBoxKey(event),
   }));
   const day = `${new Date().toDateString()} ${currentZone()}`;
@@ -646,7 +623,7 @@ export function InboxList({
   });
   const look = chooseLook({
     shows: listShows(
-      found === null ? null : found.length + imported.length,
+      foundCount,
       listed && (!listFailed || conversations.length > 0),
       conversations.length,
     ),
@@ -724,9 +701,10 @@ export function InboxList({
           </button>
         </p>
       )}
-      {found !== null && !searchFailed && (
+      {foundCount !== null && !searchFailed && (
         <p className="hint search-note">
-          {foundContext(found.length)} <span className="search-scope">{t("queueSearch")}</span>
+          {plural(foundCount, "searchOne", "searchMany")}{" "}
+          <span className="search-scope">{t("queueSearch")}</span>
         </p>
       )}
       {found === null && listFailed && (
@@ -748,29 +726,27 @@ export function InboxList({
           <p className="outside-view">{t("queueOutside")}</p>
         )}
       <InboxRows rows={rows} selecting={selection.chosen.length > 0} searching={searching}>
-        {rows.map((conversation) => {
-          return (
-            <ConversationRow
-              key={conversation.id}
-              conversation={conversation}
-              selected={conversation.id === selected}
-              selection={rowSelection}
-              picked={selection.isPicked(conversation.id)}
-              selecting={selection.chosen.length > 0}
-              day={day}
-              minute={conversation.waitingSince ? minute : 0}
-              members={members}
-              labels={labels}
-              replying={replying(conversation.id)}
-              typing={conversation.id in typing}
-              draft={drafts[conversation.id]?.text}
-              issue={sendIssue(conversation.id)}
-              matchWords={matchCounts === null ? null : words}
-              matchCount={matchCounts?.get(conversation.id) ?? 0}
-              onSelect={selectRow}
-            />
-          );
-        })}
+        {rows.map((conversation) => (
+          <ConversationRow
+            key={conversation.id}
+            conversation={conversation}
+            selected={conversation.id === selected}
+            selection={rowSelection}
+            picked={selection.isPicked(conversation.id)}
+            selecting={selection.chosen.length > 0}
+            day={day}
+            minute={conversation.waitingSince ? minute : 0}
+            members={members}
+            labels={labels}
+            replying={replying(conversation.id)}
+            typing={conversation.id in typing}
+            draft={drafts[conversation.id]?.text}
+            issue={sendIssue(conversation.id)}
+            matchWords={matchCounts === null ? null : words}
+            matchCount={matchCounts?.get(conversation.id) ?? 0}
+            onSelect={selectRow}
+          />
+        ))}
       </InboxRows>
       {found !== null && imported.length > 0 && (
         <ImportedResults conversations={imported} words={words} onOpen={setEarlierId} />

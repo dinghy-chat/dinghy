@@ -60,9 +60,8 @@ export async function writeCompressed(directory: string): Promise<void> {
   );
 }
 
-async function load(path: string, type: string): Promise<StaticFile | null> {
-  const raw = await readFile(path).catch(() => null);
-  if (raw === null) return null;
+async function load(path: string, type: string): Promise<StaticFile> {
+  const raw = await readFile(path);
   const hash = contentHash(raw);
   if (!isText(type)) return { raw, br: null, gzip: null, hash };
   // Development and the tests have no written forms, so there it compresses.

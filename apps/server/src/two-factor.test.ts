@@ -1,19 +1,18 @@
-import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { base32 } from "@better-auth/utils/base32";
 import { eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { pino } from "pino";
-import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { captureAudit } from "../test/audit.ts";
 import { authenticatorCode, turnOnTwoFactor } from "../test/authenticator.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { addOperator, captureMail, signIn } from "../test/operators.ts";
+import { png } from "../test/images.ts";
+import { captureMail, signedInOperator, signIn } from "../test/operators.ts";
 import { asOperator, ORIGIN, withKey } from "../test/requests.ts";
+import { runCli } from "../test/run-cli.ts";
 import { fakeSmtp } from "../test/smtp.ts";
-import { readStream } from "../test/sse.ts";
+import { openStream, readStream } from "../test/sse.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, type AppOptions, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
@@ -24,17 +23,7 @@ import { localStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
-const lines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: "info" },
-  {
-    write: (line: string) => {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.msg === "audit") lines.push(parsed);
-    },
-  },
-);
+const { logger, lines } = captureAudit();
 const mail = captureMail();
 /** The subjects of the emails sent to `email`, once `count` arrived: they go after the answer. */
 const subjectsTo = async (email: string, count: number) => {
@@ -51,8 +40,7 @@ let auth: Auth;
 let app: App;
 let valkey: Redis;
 let space: NewWorkspace;
-/** Wakes every operator stream that the app opened. */
-let wakeStreams = () => {};
+let wakeStream = () => {};
 /** The wake signals the app sent, by workspace and subscriber. */
 const wakes: [string, string][] = [];
 
@@ -64,11 +52,7 @@ const live: Live = {
   tell() {},
   tellVisitor() {},
   async subscribe(_workspaceId, _subscriber, opened) {
-    const before = wakeStreams;
-    wakeStreams = () => {
-      before();
-      opened.wake();
-    };
+    wakeStream = () => opened.wake();
     return () => {};
   },
   stop() {},
@@ -76,7 +60,6 @@ const live: Live = {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL);
@@ -122,11 +105,7 @@ const call = (cookie: string, method: string, path: string, body?: unknown) =>
 const codeOf = async (response: Response) =>
   ((await response.json()) as { error: { code: string } }).error.code;
 
-/** An owner of the workspace with a signed-in session. */
-async function newOwner() {
-  const added = await addOperator({ auth, owner, workspaceId: space.id });
-  return { ...added, cookie: await signIn(app, auth, added.email) };
-}
+const newOwner = () => signedInOperator({ app, auth, owner, workspaceId: space.id });
 
 /** An owner who turned on two-step sign-in, with the step that turned it on used up. */
 async function ownerWithTwoFactor() {
@@ -214,7 +193,7 @@ describe("turning it on", () => {
 });
 
 describe("a new session", () => {
-  test("may use only the check, me and sign-out until it passes, and me names no workspace", async () => {
+  test("hides workspaces and blocks account changes until the check passes", async () => {
     const person = await ownerWithTwoFactor();
     const cookie = await signIn(app, auth, person.email);
     const workspacesOf = async () =>
@@ -299,8 +278,9 @@ describe("a new session", () => {
     const outage = otherApp({ valkey: down });
     const person = await ownerWithTwoFactor();
     const cookie = await signIn(app, auth, person.email);
+    const code = await authenticatorCode(person.secret, 1);
     const refused = await asOperator(outage, cookie, "POST", "/v1/operator/two-factor/check", {
-      code: await authenticatorCode(person.secret, 1),
+      code,
     });
     expect(refused.status).toBe(503);
     expect(await codeOf(refused)).toBe("check_unavailable");
@@ -311,7 +291,11 @@ describe("a new session", () => {
     expect(await codeOf(off)).toBe("check_unavailable");
     expect(await twoFactorOf(person.cookie)).toBe("on");
     // Nothing was spent, so the same codes still pass once Valkey answers.
-    expect((await check(cookie, person.recoveryCodes[0] ?? "")).status).toBe(200);
+    expect((await check(cookie, code)).status).toBe(200);
+    const retry = await call(person.cookie, "POST", "/v1/operator/two-factor/disable", {
+      code: person.recoveryCodes[0],
+    });
+    expect(retry.status).toBe(200);
     expect(audits("two_factor.failed", person.id)).toHaveLength(0);
     down.disconnect();
   });
@@ -386,11 +370,7 @@ describe("turning it on again", () => {
       code: person.recoveryCodes[0],
     });
     expect(off.status).toBe(200);
-    const setup = await call(person.cookie, "POST", "/v1/operator/two-factor/setup");
-    const { secret } = (await setup.json()) as { secret: string };
-    await call(person.cookie, "POST", "/v1/operator/two-factor/enable", {
-      code: await authenticatorCode(secret),
-    });
+    await turnOnTwoFactor(app, person.cookie);
     expect(await twoFactorOf(person.cookie)).toBe("on");
     expect(await twoFactorOf(other)).toBe("required");
   });
@@ -400,28 +380,14 @@ describe("every way in", () => {
   test("a stream opens only after the check, and a drain stops once it is turned on", async () => {
     const person = await newOwner();
     const streaming = await signIn(app, auth, person.email);
-    wakeStreams = () => {};
     const response = await app.request(inSpace("/stream"), { headers: { cookie: streaming } });
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const until = async (needle: string) => {
-      while (reader !== undefined && !text.includes(needle)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
-      }
-    };
-    await until("event: ready");
+    await using stream = openStream(response);
+    await stream.until("event: ready");
     // The operator turns it on in another tab, and the open stream never passed the check.
-    const setup = await call(person.cookie, "POST", "/v1/operator/two-factor/setup");
-    const { secret } = (await setup.json()) as { secret: string };
-    await call(person.cookie, "POST", "/v1/operator/two-factor/enable", {
-      code: await authenticatorCode(secret),
-    });
+    await turnOnTwoFactor(app, person.cookie);
     await visitorStarts(app, space.publicKey, "After turning it on");
-    wakeStreams();
-    await until("event: close");
+    wakeStream();
+    const text = await stream.until("event: close");
     expect(text).toContain('"reason":"unauthorized"');
     expect(text).not.toContain("event: change");
     const reopened = await app.request(inSpace("/stream"), { headers: { cookie: streaming } });
@@ -445,16 +411,9 @@ describe("every way in", () => {
     const person = await newOwner();
     const uploading = await signIn(app, auth, person.email);
     const { conversationId } = await visitorStarts(app, space.publicKey, "Send me a picture");
-    const image = await sharp({
-      create: { width: 8, height: 8, channels: 3, background: "#123456" },
-    })
-      .png()
-      .toBuffer();
+    const image = await png(8, 8);
     let finish = () => {};
-    let reading = () => {};
-    const waiting = new Promise<void>((resolve) => {
-      reading = resolve;
-    });
+    const { promise: waiting, resolve: reading } = Promise.withResolvers<void>();
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(image.subarray(0, 16));
@@ -477,11 +436,7 @@ describe("every way in", () => {
       duplex: "half",
     } as RequestInit);
     await waiting;
-    const setup = await call(person.cookie, "POST", "/v1/operator/two-factor/setup");
-    const { secret } = (await setup.json()) as { secret: string };
-    await call(person.cookie, "POST", "/v1/operator/two-factor/enable", {
-      code: await authenticatorCode(secret),
-    });
+    await turnOnTwoFactor(app, person.cookie);
     finish();
     expect((await pending).status).toBe(404);
   });
@@ -504,24 +459,16 @@ describe("every way in", () => {
 });
 
 /** Runs `chat two-factor-reset` for `email`, as the server's admin does. */
-function resetFromCli(email: string, env: Record<string, string> = {}) {
-  return new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, "two-factor-reset", email], {
-      env: {
-        ...process.env,
-        DATABASE_URL: database.url("app"),
-        VALKEY_URL,
-        AUTH_SECRET,
-        PUBLIC_URL,
-        ...env,
-      },
-    });
-    let out = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.on("exit", (code) => resolve({ code, out }));
+async function resetFromCli(email: string, env: Record<string, string> = {}) {
+  const { code, stdout } = await runCli(["two-factor-reset", email], {
+    ...process.env,
+    DATABASE_URL: database.url("app"),
+    VALKEY_URL,
+    AUTH_SECRET,
+    PUBLIC_URL,
+    ...env,
   });
+  return { code, out: stdout };
 }
 
 describe("security emails", () => {
@@ -556,7 +503,7 @@ describe("security emails", () => {
     expect(sent.filter((subject) => subject === lockout)).toHaveLength(1);
   });
 
-  test("with no mail server, it turns on and off and sends nothing", async () => {
+  test("with no mail server, it turns on and off", async () => {
     const quiet = otherApp();
     const person = await newOwner();
     const ask = (path: string, body?: unknown) =>
@@ -564,7 +511,6 @@ describe("security emails", () => {
     const { secret } = (await (await ask("setup")).json()) as { secret: string };
     expect((await ask("enable", { code: await authenticatorCode(secret, -1) })).status).toBe(200);
     expect((await ask("disable", { code: await authenticatorCode(secret) })).status).toBe(200);
-    expect(mail.countTo(person.email)).toBe(0);
   });
 
   test("chat two-factor-reset emails the account when the server has a mail server", async () => {

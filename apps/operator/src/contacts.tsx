@@ -11,6 +11,7 @@ import { useLoad } from "./load.ts";
 import { MessageButton, OutboundList } from "./outbound.tsx";
 import { zoneCity, zoneClock } from "./place.ts";
 import { Confirm, Menu, type MenuItem } from "./popup.tsx";
+import { ListSkeleton } from "./skeleton.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { ONLINE_EVERY_MS } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
@@ -99,7 +100,6 @@ function IdentityForm({
   );
 }
 
-/** On the site now with the page, or when last seen. */
 function LiveLine({ contact }: { contact: ContactDetail }) {
   const page = webLink(contact.lastPage);
   if (contact.online === true) {
@@ -128,7 +128,6 @@ function LiveLine({ contact }: { contact: ContactDetail }) {
   return seen === null ? null : <p className="contact-seen">{seen}</p>;
 }
 
-/** Who the contact is: the avatar, name, chips, email and presence, and the page's actions. */
 function ContactHero({ contact, actions }: { contact: ContactDetail; actions: ReactNode }) {
   const name = visitorName(contact);
   return (
@@ -168,7 +167,6 @@ function ContactHero({ contact, actions }: { contact: ContactDetail; actions: Re
   );
 }
 
-/** The facts as tiles, each left out when unknown. */
 function ContactTiles({ contact }: { contact: ContactDetail }) {
   const now = useNow();
   const zone =
@@ -178,7 +176,6 @@ function ContactTiles({ contact }: { contact: ContactDetail }) {
   const open = contact.conversations.filter((one) => one.status === "open").length;
   // The server writes the device as "Chrome on macOS", or one of the two alone.
   const [browser, system] = contact.device?.split(" on ") ?? [];
-  const device = browser === undefined ? null : { browser, system };
   return (
     <div className="contact-tiles">
       {zone?.clock != null && (
@@ -191,9 +188,9 @@ function ContactTiles({ contact }: { contact: ContactDetail }) {
           <CountryCell country={contact.country} />
         </Tile>
       )}
-      {device !== null && (
-        <Tile label={t("deviceLabel")} sub={device.system}>
-          <span title={contact.device ?? undefined}>{device.browser}</span>
+      {browser !== undefined && (
+        <Tile label={t("deviceLabel")} sub={system}>
+          <span title={contact.device ?? undefined}>{browser}</span>
         </Tile>
       )}
       <Tile label={t("contactFirstSeen")} sub={ago(contact.createdAt)}>
@@ -209,7 +206,6 @@ function ContactTiles({ contact }: { contact: ContactDetail }) {
   );
 }
 
-/** The second line of a conversation's card: who has or closed it, its size and the first reply. */
 function conversationFacts(one: ContactConversation): string {
   const who =
     one.status === "open"
@@ -275,7 +271,6 @@ const TAB_LABEL: Record<ContactTab, TextId> = {
 const conversationToOpen = (conversations: ContactConversation[]) =>
   conversations.find((one) => one.status === "open") ?? conversations[0];
 
-/** One person: who they are, their conversations and pages, the note and their details. */
 function ContactView({
   api,
   visitorId,
@@ -350,7 +345,7 @@ function ContactView({
     setFailure(null);
     try {
       await (blocked ? api.block(conversationId) : api.unblock(conversationId));
-      loaded.setData({ ...contact, blocked });
+      loaded.setData((current) => current && { ...current, blocked });
     } catch (error) {
       setFailure(failureText(error, {}, "actionFailed"));
     }
@@ -436,7 +431,7 @@ function ContactView({
               {
                 value: "outbound",
                 label: TAB_LABEL.outbound,
-                count: outbound.data?.outboundMessages.length ?? 0,
+                ...(outbound.data && { count: outbound.data.outboundMessages.length }),
               },
               { value: "pages", label: TAB_LABEL.pages, count: contact.pages.length },
             ]}
@@ -457,20 +452,32 @@ function ContactView({
                   />
                 </>
               )}
-              <EarlierCards
-                conversations={history.data?.conversations ?? []}
-                onOpen={setEarlierId}
-              />
+              {history.data === null ? (
+                <Loading failure={history.failure}>
+                  <ListSkeleton />
+                </Loading>
+              ) : (
+                <EarlierCards conversations={history.data.conversations} onOpen={setEarlierId} />
+              )}
             </>
           ) : tab === "outbound" ? (
-            <OutboundList
-              messages={outbound.data?.outboundMessages ?? []}
-              onCancel={(id) =>
-                void api.cancelOutbound(id).then(outbound.reload, (error: unknown) => {
-                  setFailure(failureText(error, {}, "actionFailed"));
-                })
-              }
-            />
+            outbound.data === null ? (
+              <Loading failure={outbound.failure}>
+                <ListSkeleton />
+              </Loading>
+            ) : (
+              <>
+                <ErrorNote text={outbound.failure} />
+                <OutboundList
+                  messages={outbound.data.outboundMessages}
+                  onCancel={(id) =>
+                    void api.cancelOutbound(id).then(outbound.reload, (error: unknown) => {
+                      setFailure(failureText(error, {}, "actionFailed"));
+                    })
+                  }
+                />
+              </>
+            )
           ) : contact.pages.length === 0 ? (
             <p className="quiet">{t("contactNoPages")}</p>
           ) : (
@@ -524,7 +531,6 @@ function ContactView({
   );
 }
 
-/** The Contacts view: the list, or one contact. */
 export function ContactsPage({
   api,
   role,

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { seededRandom } from "../test/random.ts";
 import { giveBack, writeHandoff } from "./bots.ts";
 import { apiKey, conversation, message, operator, visitor, workspaceMember } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
@@ -65,15 +66,8 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-/** The same numbers on every run, so a failure comes back (mulberry32). */
 function randomFrom(seed: number) {
-  let state = seed;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
+  const next = seededRandom(seed);
   const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(next() * list.length)];
   return { next, pick };
 }
@@ -93,24 +87,24 @@ const asReadFromMessages = sql`(
   order by v.seq limit 1)`;
 
 /** Fails on a conversation whose column differs from its messages, and on a wrong count. */
-async function expectRight(at: Database, workspace = workspaceId) {
-  await withWorkspace(at, workspace, async (tx) => {
+async function expectRight(at: Database) {
+  await withWorkspace(at, workspaceId, async (tx) => {
     const wrong = await tx.execute(sql`
       select c.id, c.waiting_since as kept, ${asReadFromMessages} as expected
-      from conversation as c where c.workspace_id = ${workspace}
+      from conversation as c where c.workspace_id = ${workspaceId}
         and c.waiting_since is distinct from ${asReadFromMessages}`);
     expect(wrong.rows).toEqual([]);
     for (const reader of [null, BO]) {
       const counted = await tx.execute<{ count: number }>(sql`
         select count(*)::int as count from conversation as c
-        where c.workspace_id = ${workspace} and c.status = 'open'
+        where c.workspace_id = ${workspaceId} and c.status = 'open'
           and (c.snoozed_at is null or c.snoozed_until <= now())
           and (${reader}::uuid is null or c.assignee_operator_id is null or c.assignee_operator_id = ${reader}::uuid)
           and (select m.author_visitor_id is not null from message as m
             where m.workspace_id = c.workspace_id and m.conversation_id = c.id
               and m.kind in ('text', 'image', 'file') and m.deleted_at is null
             order by m.seq desc limit 1)`);
-      expect(await countWaiting(tx, workspace, reader)).toBe(counted.rows[0]?.count);
+      expect(await countWaiting(tx, workspaceId, reader)).toBe(counted.rows[0]?.count);
     }
   });
 }
@@ -246,7 +240,7 @@ describe("conversation.waiting_since", () => {
   test("agrees with the messages after every kind of write, also at the same time", async () => {
     const random = randomFrom(20261225);
     const names = Object.keys(WRITES);
-    const done = new Map<string, number>();
+    const done = new Set<string>();
     for (let round = 0; round < ROUNDS; round++) {
       await withWorkspace(db, workspaceId, async (tx) => {
         const missing = VISITORS - (await tx.$count(conversation));
@@ -274,7 +268,7 @@ describe("conversation.waiting_since", () => {
         if (write === undefined || chat === undefined) throw new Error(`No write ${name}`);
         try {
           await withWorkspace(db, workspaceId, (tx) => write(tx, chat, own));
-          done.set(name, (done.get(name) ?? 0) + 1);
+          done.add(name);
         } catch (error) {
           // The writes race, so one can find its conversation closed or deleted.
           const left = await withWorkspace(db, workspaceId, (tx) =>
@@ -287,12 +281,18 @@ describe("conversation.waiting_since", () => {
       await Promise.all(ran);
       await expectRight(db);
     }
-    expect([...done.keys()].sort()).toEqual(names.sort());
+    expect([...done].sort()).toEqual(names.sort());
   }, 60_000);
 
   test("an import fills it from the messages", async () => {
     const store = localStore(directory);
+    await withWorkspace(db, workspaceId, async (tx) => {
+      const visitorId = randomUUID();
+      await tx.insert(visitor).values({ workspaceId, id: visitorId, tokenHash: randomUUID() });
+      await appendMessage(tx, workspaceId, { kind: "visitor", visitorId }, words());
+    });
     const open = () => exportArchive(db, store, workspaceId);
+
     const target = await createTestDatabase();
     databases.push(target);
     await target.migrate();
@@ -301,9 +301,13 @@ describe("conversation.waiting_since", () => {
     await expectRight(targetDb);
     const waits = (at: Database) =>
       withWorkspace(at, workspaceId, (tx) =>
-        tx.$count(conversation, sql`waiting_since is not null`),
+        tx.$count(
+          conversation,
+          and(eq(conversation.workspaceId, workspaceId), sql`waiting_since is not null`),
+        ),
       );
-    expect(await waits(targetDb)).toBe(await waits(db));
-    expect(await waits(targetDb)).toBeGreaterThan(0);
+    const imported = await waits(targetDb);
+    expect(imported).toBe(await waits(db));
+    expect(imported).toBeGreaterThan(0);
   });
 });

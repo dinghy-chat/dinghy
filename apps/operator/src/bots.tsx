@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-import type { ReactNode } from "react";
 import type { ApiKeyLevel, ReplyMode, WorkspaceApi } from "./api.ts";
 import { clockTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
@@ -16,7 +15,7 @@ export const LEVEL_LABEL: Record<ApiKeyLevel, TextId> = {
   conversations: "apiKeyLevelConversations",
   setup: "apiKeyLevelSetup",
 };
-const LEVELS: Option<ApiKeyLevel>[] = [
+export const LEVELS: Option<ApiKeyLevel>[] = [
   { value: "conversations", label: LEVEL_LABEL.conversations },
   { value: "setup", label: LEVEL_LABEL.setup },
 ];
@@ -24,20 +23,14 @@ const LEVEL_HELP: Record<ApiKeyLevel, TextId> = {
   conversations: "apiKeyLevelConversationsHelp",
   setup: "apiKeyLevelSetupHelp",
 };
-const REPLY_MODE_HELP: Record<ReplyMode, TextId> = {
+export const REPLY_MODE_HELP: Record<ReplyMode, TextId> = {
   draft: "replyModeDraftHelp",
   send: "replyModeSendHelp",
 };
 
 interface ChoiceProps<T extends string> {
-  /** The block's class, which sets its layout on the page. */
-  className: string;
-  /** The choices span the block. */
-  full?: boolean;
   value: T;
   onChange(value: T): void;
-  /** More lines under the hint. */
-  children?: ReactNode;
 }
 
 /** A labeled choice with one line on what the chosen option does. */
@@ -45,14 +38,11 @@ function HelpedChoice<T extends string>({
   title,
   options,
   help,
-  className,
-  full = false,
   value,
   onChange,
-  children,
 }: ChoiceProps<T> & { title: TextId; options: Option<T>[]; help: Record<T, TextId> }) {
   return (
-    <div className={className}>
+    <div className="key-level">
       {/* The control's own label names it for screen readers. */}
       <span className="setting-label" aria-hidden="true">
         {t(title)}
@@ -60,13 +50,11 @@ function HelpedChoice<T extends string>({
       <Choices<T>
         label={t(title)}
         variant="outlined"
-        full={full}
         value={value}
         options={options}
         onChange={onChange}
       />
       <p className="hint">{t(help[value])}</p>
-      {children}
     </div>
   );
 }

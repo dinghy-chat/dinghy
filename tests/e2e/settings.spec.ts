@@ -6,22 +6,22 @@ import { openSettings, openSettingsList, settingsList } from "./settings.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
-/** Every page of Settings, by its name in the list, its address and its heading. */
+/** Every page of Settings, by its name and address. */
 const PAGES = [
-  { name: "Profile", path: "profile", heading: "Profile" },
-  { name: "Notifications", path: "notifications", heading: "Notifications" },
-  { name: "Workspace", path: "workspace", heading: "Workspace" },
-  { name: "Team", path: "team", heading: "Team" },
-  { name: "Saved replies", path: "saved-replies", heading: "Saved replies" },
-  { name: "Labels", path: "labels", heading: "Labels" },
-  { name: "Automations", path: "automations", heading: "Automations" },
-  { name: "Import", path: "import", heading: "Import" },
-  { name: "History", path: "history", heading: "History" },
-  { name: "Appearance", path: "appearance", heading: "Appearance" },
-  { name: "Help articles", path: "articles", heading: "Help articles" },
-  { name: "Business hours", path: "business-hours", heading: "Business hours" },
-  { name: "Install", path: "install", heading: "Install" },
-  { name: "Bots, API & webhooks", path: "developers", heading: "Bots, API & webhooks" },
+  { name: "Profile", path: "profile" },
+  { name: "Notifications", path: "notifications" },
+  { name: "Workspace", path: "workspace" },
+  { name: "Team", path: "team" },
+  { name: "Saved replies", path: "saved-replies" },
+  { name: "Labels", path: "labels" },
+  { name: "Automations", path: "automations" },
+  { name: "Import", path: "import" },
+  { name: "History", path: "history" },
+  { name: "Appearance", path: "appearance" },
+  { name: "Help articles", path: "articles" },
+  { name: "Business hours", path: "business-hours" },
+  { name: "Install", path: "install" },
+  { name: "Bots, API & webhooks", path: "developers" },
 ];
 const MEMBER_PAGES = ["Profile", "Notifications", "Team", "Saved replies", "Appearance"];
 
@@ -49,25 +49,26 @@ test("the grouped list opens each page, by a click and by its address", async ({
     "Developers",
   ]);
   await expect(list.getByRole("link")).toHaveText(PAGES.map((one) => one.name));
-  // The list has its own title.
   await expect(list.getByRole("heading", { name: "Settings", level: 2 })).toBeVisible();
 
   for (const one of PAGES) {
     await list.getByRole("link", { name: one.name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/settings/${one.path}\\?workspace=`));
-    await expect(pageTitle(page, one.heading)).toBeVisible();
+    await expect(pageTitle(page, one.name)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(
+      one.name === "Team" ? 1 : 0,
+    );
     await expect(list.locator('[aria-current="page"]')).toHaveText(one.name);
   }
   for (const one of PAGES) {
     await page.goto(`${server.apiOrigin}/settings/${one.path}`);
-    await expect(pageTitle(page, one.heading)).toBeVisible();
+    await expect(pageTitle(page, one.name)).toBeVisible();
     await expect(list.getByRole("link", { name: one.name, exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
   }
 
-  // Back and Forward move between pages, and the sidebar leaves Settings.
   await list.getByRole("link", { name: "Team", exact: true }).click();
   await list.getByRole("link", { name: "Install", exact: true }).click();
   await page.goBack();
@@ -170,7 +171,7 @@ test("a member sees only their own pages, and the team and the widget read-only"
   await page.context().close();
 });
 
-test("the Team page has the Invite button, and no other page does", async ({ browser }) => {
+test("the Team page opens the invitation dialog", async ({ browser }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   await openSettings(page, "Team");
   const invite = page.locator(".page-head").getByRole("button", { name: "Invite someone" });
@@ -241,7 +242,7 @@ test("on a phone the list is its own screen, and each page opens with a way back
   await expect(back).toBeHidden();
   for (const one of PAGES) {
     await list.getByRole("link", { name: one.name, exact: true }).click();
-    await expect(pageTitle(page, one.heading)).toBeVisible();
+    await expect(pageTitle(page, one.name)).toBeVisible();
     await expect(list).toBeHidden();
     // Nothing on the page scrolls sideways, once a page that loads its form has it.
     const overflows = () =>
@@ -264,7 +265,7 @@ test("a Settings link names its workspace, which wins over the one remembered", 
   const page = await signedIn(browser, server, "links@example.com");
   const switcher = page.getByRole("button", { name: /^Workspace:/ });
   // The last workspace in use is E2E, so an address with no workspace would open it.
-  await page.goto(`${server.apiOrigin}/?workspace=${server.workspaceId()}`);
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await expect(switcher).toHaveAccessibleName("Workspace: E2E");
 
   await page.goto(`${server.apiOrigin}/settings/team?workspace=${other.id}`);

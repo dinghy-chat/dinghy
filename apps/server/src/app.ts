@@ -11,6 +11,7 @@ import { contentHash } from "../../../packages/widget/content-hash.ts";
 import serverPackage from "../package.json" with { type: "json" };
 import { registerAccountDelete } from "./account-delete.ts";
 import { registerAlertRoutes, registerEmailStop } from "./alert-routes.ts";
+import type { Senders } from "./alerts.ts";
 import { registerAnalyticsRoute } from "./analytics.ts";
 import { type Actor, registerApiKeyRoutes } from "./api-keys.ts";
 import { registerSecuritySchemes } from "./api-security.ts";
@@ -37,13 +38,13 @@ import {
 } from "./db/tenant.ts";
 import { POOL_TIMEOUT } from "./db/workspace-turns.ts";
 import { registerEmailInboxRoutes } from "./email-inbox.ts";
-import { safeErrorFields, UNAUTHORIZED } from "./errors.ts";
+import { failure, safeErrorFields, UNAUTHORIZED } from "./errors.ts";
 import { type CountryOf, NO_COUNTRIES } from "./geo.ts";
 import { registerGetStartedRoutes } from "./get-started.ts";
 import { registerHandlingRoutes } from "./handling.ts";
 import { registerHistoryRoutes, registerImportRoutes, type Transport } from "./imports/index.ts";
 import { createEmailIntake, type InboundEmail, registerInboundEmail } from "./inbound-email.ts";
-import { createInbox, registerInboxRoutes } from "./inbox.ts";
+import { registerInboxRoutes } from "./inbox.ts";
 import { registerKeyEvents } from "./key-events.ts";
 import { registerLabelRoutes } from "./labels.ts";
 import { createLastSeen, type LastSeen } from "./last-seen.ts";
@@ -57,7 +58,6 @@ import { registerMemberCheck } from "./member.ts";
 import { createMetrics, workerState } from "./metrics.ts";
 import { registerModerationRoutes } from "./moderation.ts";
 import type { AppReview } from "./native-auth.ts";
-import type { NativePush } from "./native-push.ts";
 import { oauthIssuer, registerOAuth, resourceMetadataUrl } from "./oauth.ts";
 import { type FetchClientDocument, fetchClientDocument } from "./oauth-client.ts";
 import { nameOperations } from "./operation-ids.ts";
@@ -72,7 +72,6 @@ import {
   registerWidgetPresence,
 } from "./presence.ts";
 import { imageUrls, registerPublicImages } from "./public-images.ts";
-import type { Push } from "./push.ts";
 import { createRateLimit, createSlots } from "./rate-limit.ts";
 import { registerSavedReplyRoutes } from "./saved-replies.ts";
 import { createSetup, registerSetupRoutes } from "./setup.ts";
@@ -80,7 +79,6 @@ import { registerShipmailInbound } from "./shipmail-inbound.ts";
 import { type StaticFile, sendStatic } from "./static-files.ts";
 import { DEFAULT_STREAM, type StreamOptions } from "./stream.ts";
 import { type Role, registerTeamRoutes } from "./team.ts";
-import type { TelegramBot } from "./telegram-bot.ts";
 import { registerTelegramRoutes } from "./telegram-routes.ts";
 import { createTestVisitors, registerTestVisitorRoutes } from "./test-visitors.ts";
 import { createTracking, registerTrackRoute } from "./track.ts";
@@ -111,6 +109,10 @@ import type { WidgetWorkspace } from "./workspaces.ts";
 
 const { version } = serverPackage;
 
+const withRequestId = ({ error }: ReturnType<typeof failure>, requestId: string) => ({
+  error: { ...error, requestId },
+});
+
 interface Checks {
   postgres(): Promise<void>;
   valkey(): Promise<void>;
@@ -124,10 +126,7 @@ export interface AppOptions {
   cloud?: CloudSettings | undefined;
   /** Sends sign-in links and the cloud's emails. Without it, the server's admin hands out links. */
   mailer?: Mailer | undefined;
-  alerts?: {
-    push?: Push | undefined;
-    nativePush?: NativePush | undefined;
-    telegram?: TelegramBot | undefined;
+  alerts?: Senders & {
     emailAvailable: boolean;
     secret: string;
   };
@@ -285,13 +284,7 @@ export function createApp({
     defaultHook: (result, c) => {
       if (result.success) return;
       return c.json(
-        {
-          error: {
-            code: "invalid_request",
-            message: "The request is not valid.",
-            requestId: c.get("requestId"),
-          },
-        },
+        withRequestId(failure("invalid_request", "The request is not valid."), c.get("requestId")),
         400,
       );
     },
@@ -300,9 +293,10 @@ export function createApp({
   const { requests, duration, registry, collectAlerts } = createMetrics(db, logger);
 
   app.use(requestId());
+  const baseUrl = auth === undefined ? "" : String(auth.options.baseURL);
   // HSTS keeps a browser on HTTPS after its first visit, so a hostile network cannot hold it on
   // HTTP. Operator answers hold the signing secret and invite tokens, so no cache may keep them.
-  const https = auth !== undefined && String(auth.options.baseURL).startsWith("https:");
+  const https = baseUrl.startsWith("https:");
   app.use(async (c, next) => {
     await next();
     if (https) c.header("strict-transport-security", "max-age=31536000");
@@ -347,9 +341,7 @@ export function createApp({
   // Before the widget routes, whose access check would refuse an <img>'s request.
   registerPublicImages(app, db, uploads?.origin);
   // Logos and pictures come from the image origin, like every user image, or from this server's own.
-  const urls = imageUrls(
-    uploads?.origin ?? publicUrl ?? (auth === undefined ? "" : String(auth.options.baseURL)),
-  );
+  const urls = imageUrls(uploads?.origin ?? publicUrl ?? baseUrl);
 
   // Liveness: the process answers. A restart cannot fix a database outage, so it checks nothing.
   app.get("/healthz", (c) => c.json({ status: "ok" }));
@@ -502,7 +494,7 @@ export function createApp({
       live,
       logger,
       mailer,
-      publicUrl: String(auth.options.baseURL),
+      publicUrl: baseUrl,
       rateLimit,
     });
     // After the account delete, whose limits on /v1/account/ the cancel link's route uses.
@@ -511,7 +503,7 @@ export function createApp({
       live,
       logger,
       mailer,
-      publicUrl: String(auth.options.baseURL),
+      publicUrl: baseUrl,
       authSecret: auth.options.secret,
     });
     // The founder's picture as the picture route serves it, for a new workspace's welcome chat.
@@ -522,7 +514,7 @@ export function createApp({
         const face = await welcomeFace(tx);
         return face === null ? null : urls.picture(face.operatorId, face.pictureUpdatedAt);
       });
-    registerInboxRoutes(app, {
+    const inbox = registerInboxRoutes(app, {
       copyReply: cloud?.copyReply,
       copyChange: cloud?.copyChange,
       founderPicture,
@@ -540,7 +532,7 @@ export function createApp({
     }
     registerApiKeyRoutes(app, db, live, logger);
     // On https or a loopback address only, because OAuth 2.1 allows no other http issuer.
-    const issuer = oauthIssuer(String(auth.options.baseURL));
+    const issuer = oauthIssuer(baseUrl);
     if (issuer !== null) {
       registerOAuth(app, {
         db,
@@ -555,26 +547,12 @@ export function createApp({
     const webhookManager = createWebhooks({ db, logger, policy: webhooks });
     registerWebhookRoutes(app, { webhooks: webhookManager });
     registerHandlingRoutes(app, { db, uploads, live });
-    const serverUrl = new URL(String(auth.options.baseURL)).origin;
+    const serverUrl = new URL(baseUrl).origin;
     registerSetupRoutes(app, setup, serverUrl);
     const testVisitors = createTestVisitors({ db, live, rateLimit });
     registerTestVisitorRoutes(app, testVisitors);
-    const inbox = createInbox({
-      copyReply: cloud?.copyReply,
-      founderPicture,
-      db,
-      uploads,
-      limits,
-      live,
-      visitorPresence,
-    });
     registerMcp(app, {
-      db,
-      webhooks: webhookManager,
-      live,
       rateLimit,
-      inbox,
-      publicOrigin: serverUrl,
       version,
       setup: {
         setup,
@@ -650,14 +628,8 @@ export function createApp({
     registerWidgetSettingsRoutes(app, db, urls, live);
     registerBusinessHoursRoutes(app, db, live);
     if (alerts !== undefined) {
-      const { push, nativePush, telegram } = alerts;
-      registerAlertRoutes(app, {
-        db,
-        logger,
-        senders: { push, nativePush, telegram },
-        emailAvailable: alerts.emailAvailable,
-      });
-      registerTelegramRoutes(app, { db, logger, rateLimit, telegram });
+      registerAlertRoutes(app, { db, senders: alerts, emailAvailable: alerts.emailAvailable });
+      registerTelegramRoutes(app, { db, logger, rateLimit, telegram: alerts.telegram });
       registerEmailStop(app, db, alerts.secret, rateLimit);
     }
     registerWorkspaceDelete(app, {
@@ -681,6 +653,10 @@ export function createApp({
   if (widgetDirectory !== undefined) registerWidgetFiles(app, widgetDirectory, operatorDirectory);
 
   registerSecuritySchemes(app.openAPIRegistry);
+  app.openAPIRegistry.registerComponent("responses", "UnsupportedMediaType", {
+    description: "unsupported_media_type: send a content type listed for this operation",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  });
   // The routes are fixed once the app is made, and nothing in the document comes from the request. So
   // it is built once, on first use: a build takes tens of milliseconds, and anyone may ask for it.
   const buildOpenApi = (): StaticFile => {
@@ -690,10 +666,23 @@ export function createApp({
         title: "Dinghy API",
         version,
         description:
-          "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or an OAuth token on the routes whose security lists `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or an OAuth token. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
+          "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or OAuth token on routes marked `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or OAuth token. Outside OAuth protocol and JSON-RPC responses, the error format is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
       },
     });
     nameOperations(document.paths ?? {});
+    // Hono checks the media type before it validates JSON and form fields. Raw webhook
+    // and MCP handlers read the bytes themselves and do not use that check.
+    for (const [path, item] of Object.entries(document.paths ?? {})) {
+      if (path === "/v1/inbound-email/shipmail" || path === "/v1/mcp") continue;
+      for (const method of ["post", "put", "patch", "delete"] as const) {
+        const operation = item[method];
+        const body = operation?.requestBody;
+        if (!operation?.responses || !body || !("content" in body)) continue;
+        if (body.content["application/json"] || body.content["application/x-www-form-urlencoded"]) {
+          operation.responses[415] = { $ref: "#/components/responses/UnsupportedMediaType" };
+        }
+      }
+    }
     const raw = new TextEncoder().encode(JSON.stringify(document));
     return {
       raw,
@@ -714,13 +703,7 @@ export function createApp({
 
   app.notFound((c) =>
     c.json(
-      {
-        error: {
-          code: "not_found",
-          message: "This route does not exist.",
-          requestId: c.get("requestId"),
-        },
-      },
+      withRequestId(failure("not_found", "This route does not exist."), c.get("requestId")),
       404,
     ),
   );
@@ -732,13 +715,15 @@ export function createApp({
       const response = error.getResponse();
       // A malformed body has no response of its own. bearerAuth's keeps its WWW-Authenticate.
       const refusal =
-        error.status === 413
-          ? { code: "too_large", message: "The request is too large." }
-          : error.status === 400 && error.res === undefined
-            ? { code: "invalid_request", message: "The request is not valid." }
-            : undefined;
+        error.status === 415
+          ? failure("unsupported_media_type", "Use a content type this route accepts.")
+          : error.status === 413
+            ? failure("too_large", "The request is too large.")
+            : error.status === 400 && error.res === undefined
+              ? failure("invalid_request", "The request is not valid.")
+              : undefined;
       if (refusal === undefined) return c.newResponse(response.body, response);
-      return c.json({ error: { ...refusal, requestId: c.get("requestId") } }, error.status);
+      return c.json(withRequestId(refusal, c.get("requestId")), error.status);
     }
     if (error instanceof AttributesFullError) return c.json(error.body, 400);
     // Nobody reads this answer. 499 is what nginx logs for a client that left.
@@ -748,25 +733,13 @@ export function createApp({
     if (isBusy(error)) {
       c.header("retry-after", "1");
       return c.json(
-        {
-          error: {
-            code: "busy",
-            message: "This workspace is busy. Try again.",
-            requestId: c.get("requestId"),
-          },
-        },
+        withRequestId(failure("busy", "This workspace is busy. Try again."), c.get("requestId")),
         503,
       );
     }
     logger.error({ ...safeErrorFields(error), requestId: c.get("requestId") }, "unhandled error");
     return c.json(
-      {
-        error: {
-          code: "internal_error",
-          message: "Something went wrong.",
-          requestId: c.get("requestId"),
-        },
-      },
+      withRequestId(failure("internal_error", "Something went wrong."), c.get("requestId")),
       500,
     );
   });

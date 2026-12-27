@@ -120,7 +120,7 @@ const forContactRoute = createRoute({
   description:
     "The imported contacts with the contact's email, ignoring case, or with its user ID when the team confirmed the tool's user IDs, and their conversations, newest first, at most 50.",
   request: { params: contactParams },
-  responses: { 200: jsonAnswer("The matches", HistorySchema), ...MEMBER_ERRORS },
+  responses: { ...INVALID, 200: jsonAnswer("The matches", HistorySchema), ...MEMBER_ERRORS },
 });
 
 const listRoute = createRoute({
@@ -139,6 +139,7 @@ const listRoute = createRoute({
     }),
   },
   responses: {
+    ...INVALID,
     200: jsonAnswer(
       "A page of imported contacts",
       z.object({
@@ -161,7 +162,7 @@ const getContactRoute = createRoute({
   security: SESSION,
   summary: "Get an imported contact and its conversations",
   request: { params: importedContactParams },
-  responses: { 200: jsonAnswer("The contact", HistorySchema), ...MEMBER_ERRORS },
+  responses: { ...INVALID, 200: jsonAnswer("The contact", HistorySchema), ...MEMBER_ERRORS },
 });
 
 const deleteContactRoute = createRoute({
@@ -234,7 +235,7 @@ function matching(person: { email: string | null; userId: string | null }): SQL 
         ]),
     ...(person.userId === null ? [] : [eq(importedContact.appUserId, person.userId)]),
   ];
-  return rules.length === 0 ? null : (or(...rules) ?? null);
+  return or(...rules) ?? null;
 }
 
 /** The imported contacts that are this visitor, for the history panel and the contact's delete. */
@@ -265,6 +266,12 @@ const hasShownMessage = (workspaceId: string) =>
   sql`exists (select 1 from ${importedMessage} m where m.workspace_id = ${workspaceId}
     and m.conversation_id = ${importedConversation.id} and ${SHOWN})`;
 
+const conversationContact = (workspaceId: string) =>
+  and(
+    eq(importedContact.workspaceId, workspaceId),
+    eq(importedContact.id, importedConversation.contactId),
+  );
+
 const conversationColumns = (workspaceId: string) => ({
   id: importedConversation.id,
   source: importedConversation.source,
@@ -280,7 +287,7 @@ const conversationColumns = (workspaceId: string) => ({
   preview: sql<string | null>`(select left(m.body, ${PREVIEW_MAX}) from ${importedMessage} m
     where m.workspace_id = ${workspaceId} and m.conversation_id = ${importedConversation.id}
       and not m.note and m.body <> ''
-    order by m.position limit 1)`,
+    order by m.position, m.id limit 1)`,
 });
 
 type ConversationRow = { startedAt: Date; endedAt: Date | null } & Omit<
@@ -308,13 +315,7 @@ async function conversationsOf(tx: Transaction, workspaceId: string, contactIds:
   return tx
     .select(conversationColumns(workspaceId))
     .from(importedConversation)
-    .leftJoin(
-      importedContact,
-      and(
-        eq(importedContact.workspaceId, workspaceId),
-        eq(importedContact.id, importedConversation.contactId),
-      ),
-    )
+    .leftJoin(importedContact, conversationContact(workspaceId))
     .where(
       and(
         eq(importedConversation.workspaceId, workspaceId),
@@ -330,14 +331,15 @@ async function conversationsOf(tx: Transaction, workspaceId: string, contactIds:
 }
 
 /**
- * No visitor has this imported contact's email or confirmed user ID yet. One check per rule, because
+ * A shared email matches only if one ID is absent. Equal IDs match in the second check, because
  * Postgres can hash an equality but compares every pair for an OR. A missing email or ID matches
  * nobody.
  */
 const withoutVisitor = (workspaceId: string) =>
   and(
     sql`not exists (select 1 from ${visitor} v where v.workspace_id = ${workspaceId}
-      and lower(v.email) = ${importedContact.email})`,
+      and lower(v.email) = ${importedContact.email}
+      and (v.user_id is null or ${importedContact.appUserId} is null))`,
     sql`not exists (select 1 from ${visitor} v where v.workspace_id = ${workspaceId}
       and v.user_id = ${importedContact.appUserId})`,
   );
@@ -458,16 +460,10 @@ export async function searchImported(
       preview: sql<string | null>`(select left(m.body, ${PREVIEW_MAX}) from ${importedMessage} m
         where m.workspace_id = ${workspaceId} and m.conversation_id = ${importedConversation.id}
           and m.body ilike ${pattern}
-        order by m.position desc limit 1)`,
+        order by m.position desc, m.id desc limit 1)`,
     })
     .from(importedConversation)
-    .leftJoin(
-      importedContact,
-      and(
-        eq(importedContact.workspaceId, workspaceId),
-        eq(importedContact.id, importedConversation.contactId),
-      ),
-    )
+    .leftJoin(importedContact, conversationContact(workspaceId))
     .where(
       and(
         eq(importedConversation.workspaceId, workspaceId),
@@ -647,13 +643,7 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
       const [row] = await tx
         .select(conversationColumns(id))
         .from(importedConversation)
-        .leftJoin(
-          importedContact,
-          and(
-            eq(importedContact.workspaceId, id),
-            eq(importedContact.id, importedConversation.contactId),
-          ),
-        )
+        .leftJoin(importedContact, conversationContact(id))
         .where(
           and(
             eq(importedConversation.workspaceId, id),

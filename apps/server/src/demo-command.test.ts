@@ -1,13 +1,15 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { runCli } from "../test/run-cli.ts";
 import { fanOutAlerts } from "./alerts.ts";
+import { CampaignDefinitionSchema } from "./campaign-schemas.ts";
 import {
+  campaign,
   invite,
   label,
+  message,
   operator,
   savedReply,
   visitor,
@@ -21,7 +23,6 @@ import { newBrowserToken, sha256Hex } from "./identity.ts";
 import { appendMessage } from "./messages.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const STORY_CONVERSATIONS = CONVERSATIONS.length + ROUTINE_CONVERSATIONS.length;
 
 let database: TestDatabase;
@@ -30,20 +31,11 @@ let owner: Database;
 let worker: Database;
 
 /** `chat demo`, as the cloud's admin runs it on the migrate service. */
-function chat(...args: string[]): Promise<{ code: number | null; out: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, "demo", ...args], {
-      env: { PATH: process.env.PATH, ADMIN_DATABASE_URL: database.adminUrl() },
-    });
-    let out = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.on("close", (code) => resolve({ code, out }));
+async function chat(...args: string[]) {
+  const { code, stdout, stderr } = await runCli(["demo", ...args], {
+    ADMIN_DATABASE_URL: database.adminUrl(),
   });
+  return { code, out: stdout + stderr };
 }
 
 /** A visitor who says hello in a new conversation. */
@@ -93,13 +85,13 @@ async function workspaceWithData(name: string, otherMembers = 0) {
 
 /** What a workspace holds, read past row-level security. */
 async function contents(workspaceId: string) {
-  const result = await owner.execute<Record<string, number>>(sql`select
+  const result = await owner.execute<Record<string, number | string[]>>(sql`select
     (select count(*)::int from conversation where workspace_id = ${workspaceId}) as conversations,
     (select count(*)::int from message where workspace_id = ${workspaceId}) as messages,
     (select count(*)::int from visitor where workspace_id = ${workspaceId}) as visitors,
     (select count(*)::int from label where workspace_id = ${workspaceId}) as labels,
     (select count(*)::int from saved_reply where workspace_id = ${workspaceId}) as "savedReplies",
-    (select count(*)::int from campaign where workspace_id = ${workspaceId}) as campaigns,
+    array(select id from campaign where workspace_id = ${workspaceId}) as campaigns,
     (select count(*)::int from workspace_member
       where workspace_id = ${workspaceId} and removed_at is null) as members,
     (select count(*)::int from alert_delivery where workspace_id = ${workspaceId}) as alerts`);
@@ -108,7 +100,6 @@ async function contents(workspaceId: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 5).db;
   owner = database.connect("migrator", 1).db;
   worker = database.connect("worker", 1).db;
@@ -132,6 +123,22 @@ describe("chat demo", () => {
 
   test("it refills one workspace, leaves another alone, and gives the same result twice", async () => {
     const review = await workspaceWithData("Harbor Coffee");
+    const campaignId = randomUUID();
+    const definition = CampaignDefinitionSchema.parse({
+      key: "welcome",
+      name: "Welcome",
+      trigger: { type: "api" },
+      message: { body: "Welcome!" },
+      presentation: { startConversation: "on_reply", show: "badge", ifConversationOpen: "skip" },
+    });
+    await owner.insert(campaign).values({
+      workspaceId: review.id,
+      id: campaignId,
+      authorOperatorId: review.ownerId,
+      key: definition.key,
+      name: definition.name,
+      definition,
+    });
     const other = await workspaceWithData("Other");
     const untouched = await contents(other.id);
 
@@ -144,7 +151,7 @@ describe("chat demo", () => {
       conversations: STORY_CONVERSATIONS,
       labels: 4,
       savedReplies: 5,
-      campaigns: 0,
+      campaigns: [campaignId],
       members: 4,
       alerts: 0,
     });
@@ -171,6 +178,15 @@ describe("chat demo", () => {
     expect(code, out).toBe(0);
     expect(out).toContain("Teammates it adds: Kenji Watanabe.");
     expect(out).toContain("no room for Amara Mensah, Lucía Fernández");
+    const lines = CONVERSATIONS.flatMap(({ lines }) => lines)
+      .filter(([author]) => author === "amara" || author === "lucia")
+      .map(([, body]) => body);
+    expect(lines.length).toBeGreaterThan(0);
+    const replies = await owner
+      .select({ author: message.authorOperatorId })
+      .from(message)
+      .where(and(eq(message.workspaceId, full.id), inArray(message.body, lines)));
+    expect(replies).toEqual(lines.map(() => ({ author: full.ownerId })));
     expect(await contents(full.id)).toMatchObject({
       conversations: STORY_CONVERSATIONS,
       members: 5,
@@ -206,6 +222,7 @@ describe("chat demo", () => {
       founderConversationId: founderSide.conversationId,
     });
     const dryRun = await chat(review.id);
+    expect(dryRun.code, dryRun.out).toBe(0);
     expect(dryRun.out).toContain(
       "It keeps 1 welcome chats with Dinghy Cloud and their visitors, and deletes the rest of 2 conversations",
     );

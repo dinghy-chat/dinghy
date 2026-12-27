@@ -75,8 +75,7 @@ export interface ListFilter {
 }
 
 /** Started by the team, and the visitor has written nothing in it. */
-const startedByTeam = () =>
-  sql`(${conversation.startedBy} = 'team' and not exists (
+const startedByTeam = sql`(${conversation.startedBy} = 'team' and not exists (
     select 1 from ${message} as m
     where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
       and m.author_visitor_id is not null))`;
@@ -162,11 +161,10 @@ export async function listConversations(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.status, status),
         assigneeCondition(filter.assignee),
-        queue ? eq(conversation.status, "open") : undefined,
         queue === "personal" ? canAnswer(conversation, operatorId) : undefined,
         waiting ? waitsForReply(conversation) : queue === "snoozed" ? snoozedNow() : undefined,
         labelCondition(workspaceId, filter.labelId),
-        filter.startedByTeam === true ? startedByTeam() : undefined,
+        filter.startedByTeam === true ? startedByTeam : undefined,
         filter.ids === undefined ? undefined : inArray(conversation.id, filter.ids),
         // A row comparison bounds the index scan, where an OR would not.
         before === undefined
@@ -187,7 +185,7 @@ export async function listConversations(
       waitStart: waiting
         ? page.sortAt
         : status === "open" && !queue
-          ? sql`case when ${newest.authorVisitorId} is not null and not ${snoozedNow()} then ${firstUnanswered(conversation)} end`
+          ? sql`case when not ${snoozedNow()} then ${firstUnanswered(conversation)} end`
           : sql`null`,
       lastBody: previewBody(newest.body, newest.metadata),
       lastKind: newest.kind,
@@ -234,8 +232,8 @@ export async function listConversations(
   };
 }
 
-/** A chat message, as `alias`, of the conversation `c` in a statement written by hand. */
-function chatMessageOf(alias: string, row: SQLWrapper = sql`c`): SQL {
+/** A chat message, as `alias`, of the given conversation in a statement written by hand. */
+function chatMessageOf(alias: string, row: SQLWrapper): SQL {
   const m = sql.identifier(alias);
   return sql`${m}.workspace_id = ${row}.workspace_id and ${m}.conversation_id = ${row}.id
     and ${isChat(sql`${m}.kind`)} and ${m}.deleted_at is null`;

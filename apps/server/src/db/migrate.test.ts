@@ -2,13 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { copyMigrations, MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
 import { pgDumpWorks } from "../../test/pg-dump.ts";
 import { editMessage, emailedAt } from "../message-changes.ts";
 import {
-  newGeneration,
   restoreDatabase,
   roleUrl,
   runDump,
@@ -45,6 +44,9 @@ async function query<T extends pg.QueryResultRow>(text: string, url = database.a
   }
 }
 
+const migrationCount = JSON.parse(await readFile(join(MIGRATIONS, "meta", "_journal.json"), "utf8"))
+  .entries.length;
+
 const appliedCount = async () =>
   Number(
     (await query<{ count: string }>("select count(*) from drizzle.__drizzle_migrations"))[0]?.count,
@@ -68,10 +70,25 @@ async function withExtraMigration(sql: string): Promise<string> {
   return folder;
 }
 
+// Inserts that also work before the current schema.
+const seedWorkspace = (id: string, name: string, key: string) =>
+  query(`insert into workspace (id, name, public_key, signing_secret)
+       values ('${id}', '${name}', '${key}', 'secret')`);
+
+const seedVisitor = (workspace: string, visitor: string) =>
+  query(
+    `insert into visitor (workspace_id, id, token_hash) values ('${workspace}', '${visitor}', 'h')`,
+  );
+
+const seedConversation = (workspace: string, conversation: string, visitor: string) =>
+  query(`insert into conversation (workspace_id, id, visitor_id)
+       values ('${workspace}', '${conversation}', '${visitor}')`);
+
 describe("chat migrate", () => {
   test("a first install runs everything, with no backup, and the migrator owns the tables", async () => {
     const result = await run();
-    expect(result.applied).toBeGreaterThan(10);
+    expect(result.applied).toBe(migrationCount);
+    expect(await appliedCount()).toBe(migrationCount);
     expect(result.backedUp).toBe(false);
     expect(backups).toBe(0);
     const owners = await query<{ tableowner: string }>(
@@ -86,10 +103,7 @@ describe("chat migrate", () => {
       `insert into operator (id, name, email, email_verified)
        values ('00000000-0000-4000-8000-0000000000aa', 'Joined', 'joined@example.com', false)`,
     );
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret')`,
-    );
+    await seedWorkspace("00000000-0000-4000-8000-000000000001", "Before", "wk_before");
     await query(
       `insert into visitor (workspace_id, token_hash, created_at)
        values ('00000000-0000-4000-8000-000000000001', 'old-token', now() - interval '3 years')`,
@@ -188,10 +202,7 @@ describe("chat migrate", () => {
   test("a visitor's claims from 0.5.0 become its attributes", async () => {
     await run(await migrationsBefore("0043_"));
     const workspace = "00000000-0000-4000-8000-0000000000cc";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Old', 'wk_00000000000000000000000000000000', 'secret')`,
-    );
+    await seedWorkspace(workspace, "Old", "wk_00000000000000000000000000000000");
     await query(
       `insert into visitor (workspace_id, external_id, claims)
        values ('${workspace}', 'user-1', '{"plan":"pro"}')`,
@@ -206,10 +217,7 @@ describe("chat migrate", () => {
     await run(await migrationsBefore("0125_"));
     const workspace = "00000000-0000-4000-8000-0000000000ee";
     const campaign = "00000000-0000-4000-8000-0000000000ef";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Old', 'wk_00000000000000000000000000000001', 'secret')`,
-    );
+    await seedWorkspace(workspace, "Old", "wk_00000000000000000000000000000001");
     const rule = (op: string, value?: boolean) => ({ field: "optedOut", op, value });
     const audience = {
       all: [
@@ -268,17 +276,9 @@ describe("chat migrate", () => {
     const workspace = "00000000-0000-4000-8000-0000000000dd";
     const visitor = "00000000-0000-4000-8000-0000000000de";
     const conversation = "00000000-0000-4000-8000-0000000000df";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Old', 'wk_00000000000000000000000000000001', 'secret')`,
-    );
-    await query(
-      `insert into visitor (workspace_id, id, token_hash) values ('${workspace}', '${visitor}', 'h')`,
-    );
-    await query(
-      `insert into conversation (workspace_id, id, visitor_id)
-       values ('${workspace}', '${conversation}', '${visitor}')`,
-    );
+    await seedWorkspace(workspace, "Old", "wk_00000000000000000000000000000001");
+    await seedVisitor(workspace, visitor);
+    await seedConversation(workspace, conversation, visitor);
     await query(
       `insert into message (workspace_id, conversation_id, seq, kind, author_visitor_id, client_id, body)
        values ('${workspace}', '${conversation}', 1, 'text', '${visitor}', 'c1', 'My invoice 4417')`,
@@ -311,17 +311,9 @@ describe("chat migrate", () => {
     const visitor = "00000000-0000-4000-8000-0000000000e1";
     const conversation = "00000000-0000-4000-8000-0000000000e2";
     const message = "00000000-0000-4000-8000-0000000000e3";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Old', 'wk_00000000000000000000000000000002', 'secret')`,
-    );
-    await query(
-      `insert into visitor (workspace_id, id, token_hash) values ('${workspace}', '${visitor}', 'h')`,
-    );
-    await query(
-      `insert into conversation (workspace_id, id, visitor_id)
-       values ('${workspace}', '${conversation}', '${visitor}')`,
-    );
+    await seedWorkspace(workspace, "Old", "wk_00000000000000000000000000000002");
+    await seedVisitor(workspace, visitor);
+    await seedConversation(workspace, conversation, visitor);
     await query(
       `insert into message (workspace_id, id, conversation_id, seq, kind, author_visitor_id, client_id, body)
        values ('${workspace}', '${message}', '${conversation}', 1, 'text', '${visitor}', 'c1', 'Hi')`,
@@ -366,10 +358,7 @@ describe("chat migrate", () => {
       `insert into visitor (workspace_id, id, token_hash, email)
        values ('${workspace}', '${visitor}', 'h', 'v@example.com')`,
     );
-    await query(
-      `insert into conversation (workspace_id, id, visitor_id)
-       values ('${workspace}', '${conversation}', '${visitor}')`,
-    );
+    await seedConversation(workspace, conversation, visitor);
     await query(
       `insert into message (workspace_id, id, conversation_id, seq, kind, author_operator_id, client_id, body)
        values ('${workspace}', '${reply}', '${conversation}', 2, 'text', '${anna}', 'c2', 'Answer'),
@@ -412,19 +401,14 @@ describe("chat migrate", () => {
     await run(await migrationsBefore("0151_"));
     const id = (n: number) => `00000000-0000-4000-8000-0000000009${String(n).padStart(2, "0")}`;
     const [space, visitor, anna] = [id(1), id(2), id(3)];
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${space}', 'Old', 'wk_00000000000000000000000000000009', 'secret')`,
-    );
+    await seedWorkspace(space, "Old", "wk_00000000000000000000000000000009");
     await query(
       `insert into operator (id, name, email) values ('${anna}', 'Anna', 'a9@example.com')`,
     );
     await query(
       `insert into workspace_member (workspace_id, operator_id, role) values ('${space}', '${anna}', 'owner')`,
     );
-    await query(
-      `insert into visitor (workspace_id, id, token_hash) values ('${space}', '${visitor}', 'h')`,
-    );
+    await seedVisitor(space, visitor);
     // Each letter is a message, one minute after the one before: V is the visitor's, T the team's, a
     // small letter a deleted one, N a note and C the line of a close. Then the minute of the wait.
     const chats: [history: string, waitsSince: number | null][] = [
@@ -471,10 +455,7 @@ describe("chat migrate", () => {
     await run(await migrationsBefore("0089_"));
     const workspace = "00000000-0000-4000-8000-0000000000e1";
     const anna = "00000000-0000-4000-8000-0000000000e2";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Old', 'wk_00000000000000000000000000000004', 'secret')`,
-    );
+    await seedWorkspace(workspace, "Old", "wk_00000000000000000000000000000004");
     await query(
       `insert into operator (id, name, email, email_verified)
        values ('${anna}', 'Anna', 'anna-e2@example.com', true)`,
@@ -502,16 +483,10 @@ describe("chat migrate", () => {
     await run(await migrationsBefore("0096_"));
     const old = "00000000-0000-4000-8000-0000000000f1";
     const made = "00000000-0000-4000-8000-0000000000f2";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${old}', 'Old', 'wk_00000000000000000000000000000005', 'secret')`,
-    );
+    await seedWorkspace(old, "Old", "wk_00000000000000000000000000000005");
     await query(`insert into widget_settings (workspace_id) values ('${old}')`);
     await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${made}', 'New', 'wk_00000000000000000000000000000006', 'secret')`,
-    );
+    await seedWorkspace(made, "New", "wk_00000000000000000000000000000006");
     await query(`insert into widget_settings (workspace_id) values ('${made}')`);
     expect(
       await query("select workspace_id, language from widget_settings order by workspace_id"),
@@ -525,16 +500,10 @@ describe("chat migrate", () => {
     await run(await migrationsBefore("0095_"));
     const old = "00000000-0000-4000-8000-0000000000f3";
     const made = "00000000-0000-4000-8000-0000000000f4";
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${old}', 'Old', 'wk_00000000000000000000000000000007', 'secret')`,
-    );
+    await seedWorkspace(old, "Old", "wk_00000000000000000000000000000007");
     await query(`insert into widget_settings (workspace_id) values ('${old}')`);
     await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${made}', 'New', 'wk_00000000000000000000000000000008', 'secret')`,
-    );
+    await seedWorkspace(made, "New", "wk_00000000000000000000000000000008");
     await query(`insert into widget_settings (workspace_id) values ('${made}')`);
     expect(
       await query("select workspace_id, visitor_files from widget_settings order by workspace_id"),
@@ -565,9 +534,7 @@ describe("chat migrate", () => {
       `insert into workspace_member (workspace_id, operator_id, role, removed_at)
        values ('${workspace}', '${anna}', 'member', null), ('${workspace}', '${gone}', 'member', now())`,
     );
-    await query(
-      `insert into visitor (workspace_id, id, token_hash) values ('${workspace}', '${visitor}', 'h')`,
-    );
+    await seedVisitor(workspace, visitor);
     await query(
       `insert into conversation (workspace_id, id, visitor_id)
        values ('${workspace}', '${conversation}', '${visitor}'), ('${workspace}', '${empty}', '${visitor}')`,
@@ -588,10 +555,7 @@ describe("chat migrate", () => {
     const workspace = "00000000-0000-4000-8000-0000000000ef";
     const visitor = "00000000-0000-4000-8000-0000000000f1";
     const long = `https://example.com/${"a".repeat(2028)}`;
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret)
-       values ('${workspace}', 'Long', 'wk_00000000000000000000000000000003', 'secret')`,
-    );
+    await seedWorkspace(workspace, "Long", "wk_00000000000000000000000000000003");
     await query(
       `insert into visitor (workspace_id, id, token_hash, last_page)
        values ('${workspace}', '${visitor}', 'h2', '${long}')`,
@@ -620,8 +584,7 @@ describe("chat migrate", () => {
   test("instances that start together run the migrations once", async () => {
     const results = await Promise.all([run(), run(), run(), run()]);
     const applied = results.map((result) => result.applied).sort((a, b) => b - a);
-    expect(applied[0]).toBeGreaterThan(10);
-    expect(applied.slice(1)).toEqual([0, 0, 0]);
+    expect(applied).toEqual([migrationCount, 0, 0, 0]);
     expect(backups).toBe(0);
     expect(await appliedCount()).toBe(applied[0]);
   }, 30_000);
@@ -638,7 +601,6 @@ describe("chat migrate", () => {
     });
     expect(result).toEqual({ applied: 1, backedUp: true });
     expect(backups).toBe(1);
-    // The backup ran before the change.
     expect(tableAtBackup).toBeNull();
     const [after] = await query<{ exists: string | null }>(
       "select to_regclass('extra_table') as exists",
@@ -664,9 +626,13 @@ describe("chat migrate", () => {
     await run();
     const folder = await withExtraMigration("CREATE TABLE this is not sql;");
     await expect(run(folder)).rejects.toThrow();
+    expect(await appliedCount()).toBe(migrationCount);
+    await writeFile(join(folder, "9999_extra.sql"), "CREATE TABLE repaired (id integer);");
     // The lock went with the session, so this does not hang.
-    const result = await run();
-    expect(result.applied).toBe(0);
+    const result = await run(folder);
+    expect(result.applied).toBe(1);
+    expect(await appliedCount()).toBe(migrationCount + 1);
+    expect(await query("select * from repaired")).toEqual([]);
     await rm(folder, { recursive: true });
   });
 
@@ -699,7 +665,6 @@ test("query-string credentials cannot keep the admin's login", () => {
   const parsed = new URL(url);
   expect(parsed.username).toBe("dinghy_app");
   expect(parsed.searchParams.has("user")).toBe(false);
-  // Other settings stay.
   expect(parsed.searchParams.get("sslmode")).toBe("require");
 });
 
@@ -753,18 +718,15 @@ describe("the version checks", () => {
   });
 });
 
-describe("the feed generation after a restore", () => {
-  test("it always fits a cursor and differs from the current one", () => {
-    for (const current of [1, 999_999_999]) {
-      for (let index = 0; index < 1000; index++) {
-        const drawn = newGeneration(current);
-        expect(drawn).not.toBe(current);
-        expect(drawn).toBeLessThanOrEqual(999_999_999);
-        expect(drawn).toBeGreaterThanOrEqual(1);
-      }
-    }
-  });
-});
+const seedRestoreWorkspace = () =>
+  query(`insert into workspace (id, name, public_key, signing_secret, feed_generation)
+       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`);
+
+async function expectNoLeftovers() {
+  const rows = await query(`select datname from pg_database
+    where starts_with(datname, '${database.name}_restore_') or starts_with(datname, '${database.name}_old_')`);
+  expect(rows).toEqual([]);
+}
 
 describe("a dump and a restore", () => {
   // Needs a pg_dump that can dump the test server, which CI's runner does not have.
@@ -805,10 +767,7 @@ describe("a dump and a restore", () => {
 
   test("a failed restore leaves the old data, and removes its temporary database", async () => {
     await run();
-    await query(
-      "insert into instance_setting (key, value) values ('marker', 'old data')",
-      database.adminUrl(),
-    );
+    await query("insert into instance_setting (key, value) values ('marker', 'old data')");
     const directory = await mkdtemp(join(tmpdir(), "dinghy-restore-"));
     const failing = join(directory, "fake");
     await writeFile(failing, "#!/bin/sh\necho broken >&2\nexit 1\n", { mode: 0o755 });
@@ -823,11 +782,7 @@ describe("a dump and a restore", () => {
       "select value from instance_setting where key = 'marker'",
     );
     expect(row?.value).toBe("old data");
-    const leftovers = await query<{ datname: string }>(
-      "select datname from pg_database where datname like '%_restore_%'",
-    );
-    const name = new URL(database.adminUrl()).pathname.slice(1);
-    expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
+    await expectNoLeftovers();
   });
 
   test("a restore refuses to run while something is connected", async () => {
@@ -872,11 +827,7 @@ describe("a dump and a restore", () => {
         "select value from instance_setting where key = 'marker'",
       );
       expect(row?.value).toBe("old data");
-      const name = new URL(database.adminUrl()).pathname.slice(1);
-      const leftovers = await query<{ datname: string }>(
-        "select datname from pg_database where datname like '%_restore_%'",
-      );
-      expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
+      await expectNoLeftovers();
     },
   );
 
@@ -887,11 +838,10 @@ describe("a dump and a restore", () => {
     await runDump({ url: database.url("backup"), file });
     await query("update instance_setting set value = 'old data' where key = 'marker'");
     const maintenance = new URL(database.adminUrl());
-    const databaseName = maintenance.pathname.slice(1);
     maintenance.pathname = "/postgres";
     const catalog = () =>
       query(
-        `select oid from pg_database where datname = '${databaseName}'`,
+        `select oid from pg_database where datname = '${database.name}'`,
         maintenance.toString(),
       );
     const original = await catalog();
@@ -909,21 +859,60 @@ describe("a dump and a restore", () => {
       "select value from instance_setting where key = 'marker'",
     );
     expect(row?.value).toBe("old data");
-    const name = new URL(database.adminUrl()).pathname.slice(1);
-    const leftovers = await query<{ datname: string }>(
-      "select datname from pg_database where datname like '%_restore_%' or datname like '%_old_%'",
-    );
-    expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
+    await expectNoLeftovers();
   });
+
+  dumpTest(
+    "a failed cleanup names the retired database and leaves the restore committed",
+    async () => {
+      await run();
+      const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+      await runDump({ url: database.url("backup"), file });
+      // Even an offline subscription prevents DROP DATABASE. It never connects to a publisher.
+      await query(
+        "create subscription retained connection 'dbname=postgres' publication unused with (connect = false, slot_name = none)",
+      );
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const retired = async () => {
+        const [row] = await query<{ datname: string }>(
+          `select datname from pg_database join pg_subscription on subdbid = pg_database.oid
+         where subname = 'retained' and starts_with(datname, '${database.name}')`,
+        );
+        return row?.datname;
+      };
+      try {
+        await restoreDatabase({ adminUrl: database.adminUrl(), dumpFile: file });
+        const name = await retired();
+        expect(name?.startsWith(`${database.name}_old_`)).toBe(true);
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining(`"${name}"`));
+        expect(
+          await query(
+            "select 1 from pg_subscription where subdbid = (select oid from pg_database where datname = current_database())",
+          ),
+        ).toEqual([]);
+      } finally {
+        warning.mockRestore();
+        const name = await retired();
+        if (name) {
+          const url = new URL(database.adminUrl());
+          url.pathname = `/${name}`;
+          await query("drop subscription retained", url.toString());
+          if (name !== database.name) await query(`drop database "${name}"`);
+        }
+      }
+    },
+  );
 
   dumpTest("a restore recovers a database that a killed restore left closed", async () => {
     await run();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     await runDump({ url: database.url("backup"), file });
-    const name = new URL(database.adminUrl()).pathname.slice(1);
     const maintenance = new URL(database.adminUrl());
     maintenance.pathname = "/postgres";
-    await query(`alter database "${name}" allow_connections false`, maintenance.toString());
+    await query(
+      `alter database "${database.name}" allow_connections false`,
+      maintenance.toString(),
+    );
     await restoreDatabase({
       adminUrl: database.adminUrl(),
       dumpFile: file,
@@ -940,24 +929,19 @@ describe("a dump and a restore", () => {
       await run();
       await query(
         "insert into instance_setting (key, value) values ('marker', 'kept') on conflict (key) do update set value = 'kept'",
-        database.adminUrl(),
       );
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
       await query(
         "create function hostile() returns event_trigger language plpgsql as $$ begin end $$",
-        database.adminUrl(),
       );
       // Owned by the restoring role, so only the event trigger itself needs a superuser.
-      await query("alter function hostile() owner to dinghy_migrator", database.adminUrl());
-      await query(
-        "create event trigger hostile on ddl_command_start execute function hostile()",
-        database.adminUrl(),
-      );
+      await query("alter function hostile() owner to dinghy_migrator");
+      await query("create event trigger hostile on ddl_command_start execute function hostile()");
       try {
         await runDump({ url: database.adminUrl(), file });
       } finally {
-        await query("drop event trigger hostile", database.adminUrl());
-        await query("drop function hostile()", database.adminUrl());
+        await query("drop event trigger hostile");
+        await query("drop function hostile()");
       }
       await expect(
         restoreDatabase({ adminUrl: database.adminUrl(), dumpFile: file }),
@@ -986,12 +970,11 @@ describe("a dump and a restore", () => {
        end $$;
        create table probed (value text check (probe(value) is not null));
        insert into probed values ('x');`,
-        database.adminUrl(),
       );
-      await query("alter table restore_probe owner to dinghy_migrator", database.adminUrl());
-      await query("alter function probe(text) owner to dinghy_migrator", database.adminUrl());
-      await query("alter table probed owner to dinghy_migrator", database.adminUrl());
-      await query("delete from restore_probe", database.adminUrl());
+      await query("alter table restore_probe owner to dinghy_migrator");
+      await query("alter function probe(text) owner to dinghy_migrator");
+      await query("alter table probed owner to dinghy_migrator");
+      await query("delete from restore_probe");
       await runDump({ url: database.adminUrl(), file });
       await restoreDatabase({ adminUrl: database.adminUrl(), dumpFile: file });
       const rows = await query<{ who: string; superuser: string }>(
@@ -1006,10 +989,7 @@ describe("a dump and a restore", () => {
 
   dumpTest("the steps after the load run nothing from the dump as the superuser", async () => {
     await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret, feed_generation)
-       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
-    );
+    await seedRestoreWorkspace();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     // A trigger on the table the restore updates, and a view in place of the migrations' history.
     await query(
@@ -1051,13 +1031,11 @@ describe("a dump and a restore", () => {
 
   dumpTest("a database whose name needs encoding also gets a new generation", async () => {
     await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret, feed_generation)
-       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
-    );
+    await seedRestoreWorkspace();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     await runDump({ url: database.url("backup"), file });
-    const spaced = `${new URL(database.adminUrl()).pathname.slice(1)} spaced`;
+    // A space and a multibyte character, right at the 63-byte identifier limit.
+    const spaced = `${database.name} é`.padEnd(62, "x");
     const url = new URL(database.adminUrl());
     url.pathname = `/${encodeURIComponent(spaced)}`;
     const maintenance = new URL(database.adminUrl());
@@ -1069,6 +1047,8 @@ describe("a dump and a restore", () => {
         "select feed_generation from workspace",
         url.toString(),
       );
+      expect(space?.feed_generation).toBeGreaterThan(0);
+      expect(space?.feed_generation).toBeLessThanOrEqual(999_999_999);
       expect(space?.feed_generation).not.toBe(5);
     } finally {
       await query(`drop database "${spaced}"`, maintenance.toString());
@@ -1079,10 +1059,7 @@ describe("a dump and a restore", () => {
     "a real restore replaces the data, and gives each workspace a new generation",
     async () => {
       await run();
-      await query(
-        `insert into workspace (id, name, public_key, signing_secret, feed_generation)
-       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
-      );
+      await seedRestoreWorkspace();
       const directory = await mkdtemp(join(tmpdir(), "dinghy-restore-"));
       const file = join(directory, "dump");
       await runDump({ url: database.url("backup"), file });

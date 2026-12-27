@@ -4,11 +4,12 @@ import { h } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ArticleTitle, Client } from "./client.ts";
 import { renderMarkdown } from "./markdown.ts";
-import { CloseButton } from "./panel.tsx";
+import { PanelButton } from "./panel.tsx";
 import { t } from "./text.ts";
 
 /** How long the visitor stops typing before a search. */
 const SEARCH_DELAY_MS = 250;
+const SEARCH_MAX = 200;
 
 /** What the server answered to the last request, which starts again on a failure. */
 type Loaded<T> = T | "failed" | undefined;
@@ -82,26 +83,17 @@ export function Help({
       }}
     >
       <div class="head">
-        <button type="button" class="x" aria-label={t("back")} onClick={back}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="m14 6-6 6 6 6"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-        </button>
+        <PanelButton label={t("back")} onClick={back} path="m14 6-6 6 6 6" />
         <div class="scene">
           <b>{t("help")}</b>
         </div>
-        {onClose && <CloseButton label={t("close")} onClick={onClose} />}
+        {onClose && <PanelButton label={t("close")} onClick={onClose} />}
       </div>
       {open === null ? (
         <div class="log">
           <input
             type="search"
+            maxLength={SEARCH_MAX}
             aria-label={t("helpSearch")}
             placeholder={t("helpSearch")}
             value={query}

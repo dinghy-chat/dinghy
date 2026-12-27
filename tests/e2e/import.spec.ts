@@ -158,7 +158,9 @@ test("import source cards show every icon and open the selected tool", async ({ 
     })),
   );
   await page.getByRole("button", { name: "Remove one.zip" }).click();
-  await expect(page.getByText("two.json")).toBeVisible();
+  const selected = page.locator(".import-selected").getByRole("listitem");
+  await expect(selected).toHaveCount(1);
+  await expect(selected.getByText("two.json", { exact: true })).toBeVisible();
   await importHome(page).click();
   await expect(grid).toBeVisible();
   await page.context().close();

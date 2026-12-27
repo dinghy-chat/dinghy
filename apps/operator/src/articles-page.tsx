@@ -22,13 +22,14 @@ import { DeleteButton, ErrorNote, Field, Loading, Page, StatusNote, Switch } fro
  */
 function ArticleEditor({
   api,
-  article,
+  article: initial,
   onDone,
 }: {
   api: WorkspaceApi;
   article: Article | null;
   onDone(): void;
 }) {
+  const [article, setArticle] = useState(initial);
   const [title, setTitle] = useState(article?.title ?? "");
   const [body, setBody] = useState(article?.body ?? "");
   const [isPublished, setIsPublished] = useState(article === null || article.publishedAt !== null);
@@ -43,14 +44,18 @@ function ArticleEditor({
   const save = () =>
     run(async () => {
       const input = { title, body, isPublished };
-      if (article) await api.changeArticle(article.id, input);
-      else await api.addArticle(input);
+      const saved = article
+        ? await api.changeArticle(article.id, input)
+        : await api.addArticle(input);
+      // The guard finishes a pending move when this revision becomes clean. Stay keeps its ID.
+      setArticle({ ...saved, title, body });
     });
   return (
     <Page title={article ? article.title : t("articleNew")}>
       <LeaveGuard unsaved={unsaved} {...(!disabled && { save })} busy={busy} />
       <form
         className="article-form"
+        inert={busy}
         onSubmit={async (event) => {
           event.preventDefault();
           if (!disabled && (await save())) onDone();
@@ -120,7 +125,12 @@ export function ArticlesPage({ api }: { api: WorkspaceApi }) {
       context={t("articlesContext")}
       actions={
         list !== undefined && !isFull ? (
-          <button type="button" className="pill dark" onClick={() => setEditing("new")}>
+          <button
+            type="button"
+            className="pill dark"
+            disabled={busy}
+            onClick={() => setEditing("new")}
+          >
             <Icon name="plusBold" size={14} />
             {t("articleNew")}
           </button>
@@ -160,6 +170,7 @@ export function ArticlesPage({ api }: { api: WorkspaceApi }) {
                   {t("edit")}
                 </button>
                 <DeleteButton
+                  disabled={busy}
                   label={t("articleDeleteLabel", { title: article.title })}
                   onClick={() => {
                     setFailure(null);

@@ -1,6 +1,5 @@
 import "./nav.js";
 import { startCopyButtons } from "./copy.js";
-import { watchVisibility } from "./motion.js";
 import { startScene } from "./scene.js";
 import { FAR, MIDDLE, NEAR } from "./water.js";
 
@@ -27,22 +26,11 @@ function followSections() {
   mark();
 }
 
-/** A heading's link puts its address in the bar, so a reader can copy it. */
-document.addEventListener("click", (event) => {
-  const link = event.target.closest?.(".heading-link, .docs-toc a, .contents a");
-  if (link) history.replaceState(null, "", link.hash);
-});
-
 startCopyButtons();
 const scene = document.querySelector("[data-scene]");
 startScene(scene, {
   layers: LAYERS,
-  frontFrom: 2,
   shore: true,
   boats: [{ size: [44, 58], layer: 1, at: 0.62, speed: 10 }],
 });
 followSections();
-
-for (const section of document.querySelectorAll("[data-pause-offscreen]")) {
-  watchVisibility(section, (visible) => section.classList.toggle("is-paused", !visible));
-}

@@ -6,6 +6,7 @@ export const CSV_MAX_CHARS = 5_000_000;
 const ROWS_PER_PAGE = 1000;
 const ATTRIBUTE_KEY_MAX = 64;
 const ATTRIBUTE_VALUE_MAX = 1000;
+const Email = z.email();
 const SAMPLE_IDS = 3;
 
 const CsvCredential = z
@@ -19,13 +20,12 @@ const CsvCredential = z
 type CsvCredential = z.infer<typeof CsvCredential>;
 
 /** RFC 4180: commas, quotes that double to escape, and line ends inside quotes. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
+export function* parseCsv(source: string, offset = 0, line = 1) {
   let row: string[] = [];
   let field = "";
   let quoted = false;
-  const source = text.replace(/^﻿/, "");
-  for (let at = 0; at < source.length; at += 1) {
+  const start = offset === 0 && source.startsWith("\uFEFF") ? 1 : offset;
+  for (let at = start; at < source.length; at += 1) {
     const char = source.charAt(at);
     if (quoted) {
       if (char === '"' && source.charAt(at + 1) === '"') {
@@ -40,66 +40,61 @@ export function parseCsv(text: string): string[][] {
     } else if (char === "\n" || char === "\r") {
       if (char === "\r" && source.charAt(at + 1) === "\n") at += 1;
       row.push(field);
-      rows.push(row);
+      if (row.some((cell) => cell.trim() !== "")) yield { cells: row, line, offset: at + 1 };
+      line += 1;
       row = [];
       field = "";
     } else field += char;
   }
-  if (field !== "" || row.length > 0) rows.push([...row, field]);
-  return rows.filter((one) => one.some((value) => value.trim() !== ""));
+  if (quoted) throw new SourceError(`Row ${line} has an unclosed quoted field.`);
+  row.push(field);
+  if (row.some((cell) => cell.trim() !== "")) yield { cells: row, line, offset: source.length };
 }
 
 const CONTACT_COLUMNS = new Set(["email", "name", "user_id"]);
 
-/** The rows under a header, as records keyed by the header's names, lowercased and trimmed. */
-function table(text: string) {
-  const [header, ...rows] = parseCsv(text);
-  const names = (header ?? []).map((name) => name.trim());
+function table(text: string, part: Part) {
+  const rows = parseCsv(text);
+  const names = rows.next().value?.cells.map((name) => name.trim()) ?? [];
   const keys = names.map((name) => name.toLowerCase());
-  return {
-    keys,
-    rows: rows.map((cells) => {
-      const record = new Map<string, string>();
-      const extra: Record<string, string> = {};
-      cells.forEach((cell, index) => {
-        const value = cell.trim();
-        const key = keys[index];
-        if (key === undefined || value === "") return;
-        record.set(key, value);
-        if (!CONTACT_COLUMNS.has(key)) {
-          extra[(names[index] ?? key).slice(0, ATTRIBUTE_KEY_MAX)] = value.slice(
-            0,
-            ATTRIBUTE_VALUE_MAX,
-          );
-        }
-      });
-      return { record, extra };
-    }),
-  };
-}
-
-function contactTable(text: string) {
-  const read = table(text);
-  if (!read.keys.includes("email") && !read.keys.includes("user_id")) {
+  if (part === "contacts" && !keys.includes("email") && !keys.includes("user_id")) {
     throw new SourceError("The contacts file needs an email or a user_id column.");
   }
-  return read.rows;
-}
-
-function replyTable(text: string) {
-  const read = table(text);
-  if (!read.keys.includes("shortcut") || !read.keys.includes("text")) {
+  if (part === "savedReplies" && (!keys.includes("shortcut") || !keys.includes("text"))) {
     throw new SourceError("The saved replies file needs a shortcut and a text column.");
   }
-  return read.rows;
+  return { names, keys, rows };
 }
 
-type Row = ReturnType<typeof table>["rows"][number];
-
-function contactItem({ record, extra }: Row, line: number): Imported {
+function rowItem(
+  part: Part,
+  { keys, names }: ReturnType<typeof table>,
+  cells: string[],
+  line: number,
+): Imported {
+  const record = new Map<string, string>();
+  const extra: Record<string, string> = {};
+  cells.forEach((cell, index) => {
+    const value = cell.trim();
+    const key = keys[index];
+    if (key === undefined || value === "") return;
+    record.set(key, value);
+    if (part === "contacts" && !CONTACT_COLUMNS.has(key)) {
+      extra[(names[index] ?? key).slice(0, ATTRIBUTE_KEY_MAX)] = value.slice(
+        0,
+        ATTRIBUTE_VALUE_MAX,
+      );
+    }
+  });
+  if (part === "savedReplies")
+    return {
+      kind: "savedReply",
+      shortcut: shortcutOf(record.get("shortcut") ?? ""),
+      text: record.get("text") ?? "",
+    };
   const userId = record.get("user_id") ?? null;
   const email = record.get("email")?.toLowerCase() ?? null;
-  const validEmail = email !== null && z.email().safeParse(email).success ? email : null;
+  const validEmail = email !== null && Email.safeParse(email).success ? email : null;
   const sourceId =
     userId !== null ? `user:${userId}` : validEmail !== null ? `email:${validEmail}` : null;
   if (sourceId === null) return { kind: "skipped", name: `Row ${line}`, reason: "no_identity" };
@@ -115,14 +110,15 @@ function contactItem({ record, extra }: Row, line: number): Imported {
 }
 
 /** `/Refund policy` becomes `refund-policy`, as the composer's shortcuts are written. */
-export const shortcutOf = (raw: string) =>
+const shortcutOf = (raw: string) =>
   raw
     .trim()
     .replace(/^[/!#]+/, "")
     .toLowerCase()
     .replace(/\s+/g, "-");
 
-type Part = "contacts" | "savedReplies";
+const PARTS = ["contacts", "savedReplies"] as const;
+type Part = (typeof PARTS)[number];
 
 /**
  * Any tool's export: contacts with `email`, `name` and `user_id` columns, the others becoming
@@ -134,46 +130,50 @@ export const csvSource: ImportSource<CsvCredential> = {
   account: () => "file",
   api: () => null,
   async check(credential) {
-    const contacts = credential.contacts === undefined ? [] : contactTable(credential.contacts);
-    const replies =
-      credential.savedReplies === undefined ? [] : replyTable(credential.savedReplies);
-    return {
-      counts: {
-        ...(credential.contacts !== undefined && { contacts: contacts.length }),
-        ...(credential.savedReplies !== undefined && { savedReplies: replies.length }),
-      },
-      sampleAppUserIds: contacts
-        .flatMap(({ record }) => record.get("user_id") ?? [])
-        .slice(0, SAMPLE_IDS),
-      teammates: [],
-    };
+    const counts: Partial<Record<Part, number>> = {};
+    const sampleAppUserIds: string[] = [];
+    for (const part of PARTS) {
+      const text = credential[part];
+      if (text === undefined) continue;
+      const { keys, rows } = table(text, part);
+      const userId = keys.indexOf("user_id");
+      let count = 0;
+      for (const { cells } of rows) {
+        count += 1;
+        if (part === "contacts" && sampleAppUserIds.length < SAMPLE_IDS) {
+          const id = cells[userId]?.trim();
+          if (id) sampleAppUserIds.push(id);
+        }
+      }
+      counts[part] = count;
+    }
+    return { counts, sampleAppUserIds, teammates: [] };
   },
   async page({ cursor, credential, bring }) {
-    const parts: Part[] = (["contacts", "savedReplies"] as const).filter(
-      (part) => bring.has(part) && credential[part] !== undefined,
-    );
+    const parts = PARTS.filter((part) => bring.has(part) && credential[part] !== undefined);
     const part = (cursor?.part as Part | undefined) ?? parts[0];
-    const from = typeof cursor?.row === "number" ? cursor.row : 0;
     if (part === undefined) return { items: [], next: null };
     const text = credential[part] ?? "";
-    const rows = part === "contacts" ? contactTable(text) : replyTable(text);
-    const slice = rows.slice(from, from + ROWS_PER_PAGE);
-    const items: Imported[] = slice.map((row, index) =>
-      part === "contacts"
-        ? contactItem(row, from + index + 2)
-        : {
-            kind: "savedReply",
-            shortcut: shortcutOf(row.record.get("shortcut") ?? ""),
-            text: row.record.get("text") ?? "",
-          },
-    );
+    const header = table(text, part);
+    const rows =
+      typeof cursor?.offset === "number" && typeof cursor.line === "number"
+        ? parseCsv(text, cursor.offset, cursor.line)
+        : header.rows;
+    // Jobs started before offset cursors counted nonempty data rows.
+    let skip = typeof cursor?.row === "number" ? cursor.row : 0;
+    const items: Imported[] = [];
+    for (const { cells, line, offset } of rows) {
+      if (skip > 0) {
+        skip -= 1;
+        continue;
+      }
+      items.push(rowItem(part, header, cells, line));
+      if (items.length === ROWS_PER_PAGE && !rows.next().done) {
+        return { items, next: { part, offset, line: line + 1 } };
+      }
+    }
     const nextPart = parts[parts.indexOf(part) + 1];
-    const next =
-      from + ROWS_PER_PAGE < rows.length
-        ? { part, row: from + ROWS_PER_PAGE }
-        : nextPart === undefined
-          ? null
-          : { part: nextPart, row: 0 };
+    const next = nextPart === undefined ? null : { part: nextPart };
     return { items, next };
   },
 };

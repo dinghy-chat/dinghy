@@ -65,13 +65,11 @@ const WAIT_LEASE_MS = MINUTE_MS;
 /** Events read per pass of a long poll. */
 const WAIT_PAGE = 100;
 
-/** cancel_outbound_message takes an ID, or a visitor and a `dedupeKey`. */
 const ONE_OUTBOUND_TARGET = failure(
   "invalid_request",
   "Pass outboundMessageId, or visitor and dedupeKey.",
 );
 
-/** get_contact takes one of its two IDs. */
 const ONE_CONTACT_ID = failure(
   "invalid_request",
   "Pass exactly one of visitorId and conversationId.",
@@ -96,7 +94,7 @@ const replyAnswer = (outcome: ReplyOutcome): Outcome => {
 };
 
 /** One line of a Markdown transcript. */
-type Line = { seq: bigint; at: string; text: string };
+type Line = { at: string; text: string };
 
 const clock = (iso: string) => iso.slice(11, 16);
 const indent = (text: string) => text.replaceAll("\n", "\n    ");
@@ -111,7 +109,7 @@ function messageLine(one: Read["messages"][number]): Line {
       : (one.authorName ?? "Team");
   if (one.kind === "note") {
     const text = `Note by ${one.authorName ?? "Team"}: ${one.deleted ? "[deleted]" : indent(one.body ?? "")}`;
-    return { seq: BigInt(one.seq), at: one.createdAt, text };
+    return { at: one.createdAt, text };
   }
   const content = one.deleted
     ? "[deleted]"
@@ -126,7 +124,7 @@ function messageLine(one: Read["messages"][number]): Line {
       : one.kind === "reopened"
         ? `${who} reopened the conversation`
         : `${who}: ${content}`;
-  return { seq: BigInt(one.seq), at: one.createdAt, text };
+  return { at: one.createdAt, text };
 }
 
 /** Who handles the conversation, in words. */
@@ -152,7 +150,10 @@ function transcript(read: Read, assigneeName: string | null, replySeconds: numbe
     "",
     ...lines.map((line) => `[${clock(line.at)}] ${line.text}`),
     ...(read.hasMore
-      ? ["", "More messages follow: read again with `after` set to the last seq."]
+      ? [
+          "",
+          `More messages follow: read again with \`after\` set to \`${read.messages.at(-1)?.seq}\`.`,
+        ]
       : []),
   ].join("\n");
 }
@@ -290,17 +291,20 @@ async function waitForEvents(
   }
   const slot = await limits.openStream(apiKeyId, "key", WAIT_LEASE_MS);
   if (slot === null) return { error: STREAM_LIMIT };
-  let signal = () => {};
-  const session: Session = { wake: () => signal(), close: () => signal() };
+  let closed = false;
+  let signal = Promise.withResolvers<void>();
+  const session: Session = {
+    wake: () => signal.resolve(),
+    close() {
+      closed = true;
+      signal.resolve();
+    },
+  };
   const unsubscribe = await live.subscribe(workspaceId, OPERATORS, session);
   try {
     const deadline = Date.now() + input.timeoutSeconds * 1000;
     let cursor = parseCursor(input.cursor);
     for (;;) {
-      // Before the read, so a signal during it is not lost.
-      const woken = new Promise<void>((resolve) => {
-        signal = resolve;
-      });
       const page = await keyEventsAfter(
         { db, uploads },
         workspaceId,
@@ -311,9 +315,15 @@ async function waitForEvents(
       cursor = page.cursor;
       const answer = { events: page.events, cursor: formatCursor(cursor) };
       if (page.resync) return { data: { ...answer, resync: true } };
-      if (page.events.length > 0 || Date.now() >= deadline) return { data: answer };
+      if (closed || page.events.length > 0 || Date.now() >= deadline) return { data: answer };
       if (!page.hasMore)
-        await Promise.race([woken, delay(deadline - Date.now(), undefined, { ref: false })]);
+        await Promise.race([
+          signal.promise,
+          delay(deadline - Date.now(), undefined, { ref: false }),
+        ]);
+      if (closed) return { data: answer };
+      // Arm the next wake before reading so a signal during the read is not lost.
+      signal = Promise.withResolvers<void>();
     }
   } finally {
     unsubscribe();
@@ -328,7 +338,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
     tool({
       name: "get_conversation",
       title: "Read a conversation",
-      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`file\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript. ${UNTRUSTED_TEXT}`,
+      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`attachment\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript. ${UNTRUSTED_TEXT}`,
       input: z.object({
         conversationId,
         after: z

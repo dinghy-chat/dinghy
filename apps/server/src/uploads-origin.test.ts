@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
-import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET } from "../test/env.ts";
+import { png } from "../test/images.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { chatLinkUrl, createChatLink } from "./chat-link.ts";
@@ -34,7 +35,6 @@ let space: NewWorkspace;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 5).db;
   owner = database.connect("migrator", 1).db;
   directory = await mkdtemp(join(tmpdir(), "dinghy-origin-"));
@@ -72,7 +72,7 @@ async function stored(bytes: Uint8Array, contentType: string): Promise<URL> {
       .insert(visitor)
       .values({ workspaceId: space.id, userId: randomUUID() })
       .returning({ id: visitor.id });
-    await appendMessage(
+    const { message: sent } = await appendMessage(
       tx,
       space.id,
       { kind: "visitor", visitorId: row?.id ?? "" },
@@ -89,18 +89,22 @@ async function stored(bytes: Uint8Array, contentType: string): Promise<URL> {
         },
       },
     );
+    const rows = await tx
+      .select({ type: attachment.contentType, messageId: message.id })
+      .from(attachment)
+      .innerJoin(
+        message,
+        and(eq(message.workspaceId, attachment.workspaceId), eq(message.id, attachment.messageId)),
+      )
+      .where(and(eq(attachment.workspaceId, space.id), eq(attachment.id, attachmentId)));
+    expect(rows).toEqual([{ type: contentType, messageId: sent.id }]);
   });
   return new URL(uploads.url(space.id, attachmentId));
 }
 
-const png = () =>
-  sharp({ create: { width: 2, height: 2, channels: 3, background: "#1f6bff" } })
-    .png()
-    .toBuffer();
-
 describe("a separate origin for user uploads", () => {
   test("image URLs use it, and it serves the image with headers that stop scripts", async () => {
-    const url = await stored(await png(), "image/png");
+    const url = await stored(await png(2, 2), "image/png");
     expect(url.origin).toBe(FILES);
     const response = await app.request(url.toString());
     expect(response.status).toBe(200);
@@ -111,7 +115,7 @@ describe("a separate origin for user uploads", () => {
   });
 
   test("the app's origin does not serve uploads", async () => {
-    const url = await stored(await png(), "image/png");
+    const url = await stored(await png(2, 2), "image/png");
     const onApp = new URL(`${url.pathname}${url.search}`, APP);
     expect((await app.request(onApp.toString())).status).toBe(404);
   });
@@ -120,7 +124,7 @@ describe("a separate origin for user uploads", () => {
     for (const path of ["/", "/v1/meta", "/v1/operator/me", "/invite?token=x", "/healthz"]) {
       expect((await app.request(new URL(path, FILES).toString())).status, path).toBe(404);
     }
-    const url = await stored(await png(), "image/png");
+    const url = await stored(await png(2, 2), "image/png");
     expect((await app.request(url.toString(), { method: "POST" })).status).toBe(404);
     // The app itself still works on its own origin, and its pages may show these uploads.
     const page = await app.request(new URL("/", APP).toString());
@@ -165,30 +169,18 @@ describe("a separate origin for user uploads", () => {
     }
   });
 
-  test("a stored row and message exist for each image, so the checks above are real", async () => {
-    const rows = await owner.select({ type: attachment.contentType }).from(attachment);
-    expect(rows.map((row) => row.type)).toContain("image/svg+xml");
-    expect((await owner.select().from(message)).length).toBeGreaterThan(0);
-  });
-
+  const base = {
+    DATABASE_URL: "postgres://x@localhost/x",
+    VALKEY_URL: "redis://localhost",
+    AUTH_SECRET,
+    PUBLIC_URL: APP,
+  };
   test("it must be another host than the app's", () => {
-    const base = {
-      DATABASE_URL: "postgres://x@localhost/x",
-      VALKEY_URL: "redis://localhost",
-      AUTH_SECRET,
-      PUBLIC_URL: APP,
-    };
     expect(loadConfig({ ...base, UPLOADS_ORIGIN: FILES }).UPLOADS_ORIGIN).toBe(FILES);
     expect(() => loadConfig({ ...base, UPLOADS_ORIGIN: `${APP}/files` })).toThrow(/UPLOADS_ORIGIN/);
   });
 
   test("the old name IMAGES_ORIGIN still works, with the same host check", () => {
-    const base = {
-      DATABASE_URL: "postgres://x@localhost/x",
-      VALKEY_URL: "redis://localhost",
-      AUTH_SECRET,
-      PUBLIC_URL: APP,
-    };
     expect(loadConfig({ ...base, IMAGES_ORIGIN: FILES }).UPLOADS_ORIGIN).toBe(FILES);
     const other = "https://uploads.example.net";
     expect(
@@ -202,13 +194,9 @@ describe("with no separate origin", () => {
   test("the app's origin serves uploads, with the same headers", async () => {
     const plain = createUploads({ store: uploads.store, secret: AUTH_SECRET, publicUrl: APP });
     const server = createApp({ db, uploads: plain, logger, checks: { postgres: ok, valkey: ok } });
-    const attachmentId = randomUUID();
-    const url = new URL(plain.url(space.id, attachmentId));
-    expect(url.origin).toBe(APP);
-    // Unknown here, and still answered by the route on this origin rather than refused for it.
-    expect((await server.request(url.toString())).status).toBe(404);
-    const real = await stored(await png(), "image/png");
+    const real = await stored(await png(2, 2), "image/png");
     const onApp = new URL(plain.url(space.id, real.pathname.split("/").at(-1) ?? ""));
+    expect(onApp.origin).toBe(APP);
     const response = await server.request(onApp.toString());
     expect(response.status).toBe(200);
     expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");

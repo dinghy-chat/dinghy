@@ -55,6 +55,7 @@ import {
 } from "./db/tenant.ts";
 import { type Limits, NO_LIMITS, StorageFullError } from "./limits.ts";
 import { type Live, OPERATORS } from "./live.ts";
+import { workspaceCursor } from "./workspace-events.ts";
 
 type MessageKind = (typeof message.$inferSelect)["kind"];
 
@@ -100,7 +101,6 @@ export const ImageSchema = z.object({
 /** The earlier message a reply quotes, as every list shows it. */
 export type Quote = z.infer<typeof QuoteSchema>;
 
-/** A quote as the API shows it. */
 export const QuoteSchema = z
   .object({
     // Null when the quoted message was deleted. Show "Original message deleted" then.
@@ -321,24 +321,10 @@ export const messageColumns = {
   createdAt: message.createdAt,
 };
 
-interface MessageRow {
-  id: string;
-  conversationId: string;
-  seq: bigint;
-  kind: MessageKind;
-  authorOperatorId: string | null;
-  authorVisitorId: string | null;
-  authorApiKeyId: string | null;
-  clientId: string;
-  body: string | null;
-  metadata: unknown;
-  replyTo: QuoteRow | null;
-  editedAt: Date | null;
-  deletedAt: Date | null;
-  readAt: Date | null;
-  changedSeq: bigint | null;
-  createdAt: Date;
-}
+type MessageRow = Pick<
+  typeof message.$inferSelect,
+  Exclude<keyof typeof messageColumns, "replyTo">
+> & { replyTo: QuoteRow | null };
 
 interface MessageMetadata {
   image?: StoredImage;
@@ -600,7 +586,6 @@ export async function checkQuote(
   if (found === undefined) throw new InvalidReplyToError();
 }
 
-/** Whether the conversation exists and is open. */
 export async function conversationIsOpen(
   tx: Transaction,
   workspaceId: string,
@@ -717,6 +702,9 @@ async function inWelcomeChat(tx: Transaction, workspaceId: string, author: Autho
   return row !== undefined;
 }
 
+// A colon keeps generated IDs outside the alphabet accepted from clients.
+const statusClientId = (seq: bigint) => `status:${seq}`;
+
 /**
  * Writes a message and its event in the caller's transaction. A retry returns the original.
  *
@@ -805,9 +793,15 @@ export async function appendMessage(
           .select(messageColumns)
           .from(message)
           .where(and(eq(message.workspaceId, workspaceId), eq(message.id, existingId)));
-  if (existing !== undefined) {
-    // A retry after a lost answer must still tell the widget, so this asks whether the original
-    // was its conversation's first message. Only a visitor's message starts one.
+  if (existing?.kind === "closed" || existing?.kind === "reopened") {
+    // Older versions used status-N. Move a conflicting line under the workspace lock before
+    // inserting the caller's message, including when the line came from an old export.
+    await tx
+      .update(message)
+      .set({ clientId: statusClientId(existing.seq) })
+      .where(and(eq(message.workspaceId, workspaceId), eq(message.id, existing.id)));
+  } else if (existing !== undefined) {
+    // Only the widget needs to know whether its original send started the conversation.
     const original = { message: stored(existing), created: false };
     if (author.kind !== "visitor") return { ...original, conversationStarted: false };
     const [earlier] = await tx
@@ -1085,7 +1079,6 @@ export async function cancelChangeRequests(
     );
 }
 
-/** Whether an operator has replied in this conversation. */
 async function hasOperatorReply(tx: Transaction, workspaceId: string, conversationId: string) {
   const [found] = await tx
     .select({ id: message.id })
@@ -1291,10 +1284,7 @@ export async function listNewestVisitorMessages(
   limit: number,
 ) {
   // Read the cursor first. A concurrent write may appear twice but cannot fall in a gap.
-  const [cursor] = await tx
-    .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
-    .from(workspace)
-    .where(eq(workspace.id, workspaceId));
+  const [cursor] = await workspaceCursor(tx, workspaceId);
   if (cursor === undefined) throw new Error("The workspace row is missing");
   // As above, each conversation's scan stops after a page.
   const newest = tx
@@ -1614,7 +1604,9 @@ export async function setConversationsStatus(
       ids.flatMap((conversationId, index) => {
         if (!changed.has(conversationId)) return [];
         const seq = first + BigInt(index);
-        return [{ workspaceId, conversationId, seq, kind, clientId: `status-${seq}`, ...author }];
+        return [
+          { workspaceId, conversationId, seq, kind, clientId: statusClientId(seq), ...author },
+        ];
       }),
     )
     .returning({ id: message.id, conversationId: message.conversationId, seq: message.seq });

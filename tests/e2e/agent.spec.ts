@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { signedIn } from "./links.ts";
+import { exchangeCode, signedIn } from "./links.ts";
 import { openSettings } from "./settings.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -51,19 +51,13 @@ async function connect(page: Page): Promise<string> {
   const answer = new URL(page.url()).searchParams;
   expect(answer.get("state")).toBe("agent-state");
 
-  const token = await fetch(`${server.apiOrigin}/v1/oauth/token`, {
-    method: "POST",
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code: answer.get("code") ?? "",
-      redirect_uri: REDIRECT,
-      client_id: clientId,
-      code_verifier: verifier,
-      resource: `${server.apiOrigin}/v1/mcp`,
-    }),
+  const granted = await exchangeCode(server.apiOrigin, {
+    code: answer.get("code") ?? "",
+    redirect_uri: REDIRECT,
+    client_id: clientId,
+    code_verifier: verifier,
+    resource: `${server.apiOrigin}/v1/mcp`,
   });
-  expect(token.status).toBe(200);
-  const granted = (await token.json()) as { access_token: string; scope: string };
   expect(granted.scope).toBe("conversations setup");
   return granted.access_token;
 }
@@ -159,7 +153,6 @@ test("an agent connects with OAuth, tests with a visitor, drafts a reply an oper
   });
   expect(drafted.structuredContent.status).toBe("drafted");
 
-  // An operator reads the suggestion and sends it.
   await page.goto(server.apiOrigin);
   await page.locator(".row", { hasText: "Tess Test" }).click();
   const card = page.locator(".sugg");

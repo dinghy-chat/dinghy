@@ -125,7 +125,7 @@ async function readPlan(
       if (member === undefined) missing.push(key);
       else memberIds[key] = member.id;
     }
-    const room = Math.max(0, await freeSeats(tx, workspaceId));
+    const room = await freeSeats(tx, workspaceId);
     return {
       name: found.name,
       owner,

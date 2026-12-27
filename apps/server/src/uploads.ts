@@ -144,7 +144,6 @@ async function reencode(
   }
 }
 
-/** Checks an image, shrinks a large one, and encodes it again in its own format. */
 export async function processImage(bytes: Uint8Array): Promise<ProcessedImage | Refusal> {
   const done = await reencode(bytes, (image, format) =>
     image
@@ -225,7 +224,6 @@ export const PUBLIC_IMAGE_TOO_LARGE = failure("too_large", "This image is over 2
 const LOGO_SIZE_PX = 256;
 const PICTURE_SIZE_PX = 128;
 
-/** Checks a public image, then resizes it and encodes it as WebP. */
 async function processPublicImage(
   bytes: Uint8Array,
   resize: (image: Sharp) => Sharp,
@@ -264,13 +262,11 @@ export const processThumbnail = async (bytes: Uint8Array, signal: AbortSignal) =
   return typeof done === "string" ? done : done.data;
 };
 
-/** The checked bytes of an upload, before they are stored. */
 type Checked = { data: Uint8Array; contentType: string } & (
   | { type: "image"; width: number; height: number; small: Uint8Array | null }
   | { type: "file"; name: string }
 );
 
-/** Images and the other files people send in the chat. */
 export interface Uploads {
   /**
    * Reads, checks and stores an image or a file, then hands it to `commit`. The object stays if
@@ -340,12 +336,8 @@ export function createUploads({
 
   const hmac = (purpose: string, value: string) =>
     createHmac("sha256", `dinghy-${purpose}:${secret}`).update(value).digest("base64url");
-  const sign = (
-    workspaceId: string,
-    attachmentId: string,
-    expires: string,
-    purpose = "image-url",
-  ) => hmac(purpose, `${workspaceId}/${attachmentId}/${expires}`);
+  const sign = (workspaceId: string, attachmentId: string, expires: string, purpose: string) =>
+    hmac(purpose, `${workspaceId}/${attachmentId}/${expires}`);
   const matches = (expected: string, signature: string) => {
     const given = Buffer.from(signature);
     return expected.length === given.length && timingSafeEqual(Buffer.from(expected), given);
@@ -648,7 +640,7 @@ const STORE_FAILED = failure("busy", "The file could not be read. Try again.");
 /**
  * Serves an image or a file to anyone with a current signed URL, because an <img> or a download
  * link cannot send a bearer token. Only a client that could read the message gets the URL, and it
- * expires in 15 minutes. A file only ever goes out as a download, so it never runs in a browser.
+ * lasts at least 15 minutes. Files go out as downloads so they never run in a browser.
  *
  * With a separate image origin, that origin serves this route and the public images and nothing else,
  * and the app's origin does not serve them. Register this before every other route.

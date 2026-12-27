@@ -157,9 +157,8 @@ export function createCloud(
   const limits = createLimits(valkey, logger, settings?.limits);
   const welcome = settings?.welcome;
   const notify = createTelegram(settings?.telegram, logger);
-  const maxOperators = settings?.limits?.maxOperators;
   const analytics = settings?.analytics;
-  const telegramNotice = notify && createCloudNotice({ db, logger, notify, maxOperators });
+  const telegramNotice = notify && createCloudNotice({ db, logger, notify });
   return {
     billing: client !== undefined,
     largerPlans: billing?.planChanges !== undefined,
@@ -193,7 +192,7 @@ export function createCloud(
             .from(subscription)
             .where(eq(subscription.workspaceId, workspaceId)),
         );
-        if (found !== undefined) await client.cancelAll(found.customerId);
+        if (found !== undefined) await client.settleSubscriptions(found.customerId, "cancel_all");
       }),
     registerRoutes(app) {
       if (billing !== undefined && client !== undefined) {

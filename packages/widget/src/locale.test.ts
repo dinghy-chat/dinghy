@@ -45,6 +45,11 @@ describe("the texts", () => {
     expect(t("send")).toBe("Enviar");
   });
 
+  test("a failed save in French also makes sense for a chat rating", () => {
+    setLanguage("fr", fr);
+    expect(t("emailFailed")).toBe("Échec de l’enregistrement. Réessayez.");
+  });
+
   test("a key the language's file lacks stays in English", () => {
     const { send: _send, ...withoutSend } = fr;
     setLanguage("fr", withoutSend);
@@ -59,7 +64,6 @@ describe("the texts", () => {
     ["Portuguese", pt],
   ])("%s keeps every placeholder of the English", (_name, texts: Texts) => {
     const placeholders = (text: string) => text.match(/\{\w+\}/g)?.sort() ?? [];
-    setLanguage("en", {});
     for (const [id, text] of Object.entries(texts) as [keyof Texts, string][]) {
       expect(placeholders(text), id).toEqual(placeholders(t(id)));
     }

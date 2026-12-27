@@ -26,7 +26,6 @@ import {
 } from "./native-tab-bar";
 import { dockBottomPadding } from "./tab-bar-inset";
 import { night, type Palette, styles } from "./theme";
-import type { Conversation } from "./types";
 
 const tabs = ["inbox", "contacts", "visitors", "analytics", "settings"] as const;
 export type TabPage = (typeof tabs)[number];
@@ -38,8 +37,8 @@ const tabIcons = {
   settings: "profileTab",
 } as const;
 
-export function visitorName(conversation: Conversation): string {
-  return conversation.visitor.name || conversation.visitor.email || t("visitorAnonymous");
+export function visitorName(visitor: { name: string | null; email: string | null }): string {
+  return visitor.name || visitor.email || t("visitorAnonymous");
 }
 
 export function readableError(error: unknown): string {
@@ -52,14 +51,12 @@ export function Avatar({
   name,
   picture,
   kind = "person",
-  small = false,
-  size = small ? 34 : 42,
+  size = 42,
   palette,
 }: {
   name: string;
   picture?: string | null;
   kind?: "person" | "workspace";
-  small?: boolean;
   size?: number;
   palette: Palette;
 }) {

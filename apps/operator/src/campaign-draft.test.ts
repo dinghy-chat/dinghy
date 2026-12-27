@@ -3,10 +3,12 @@ import type { Member } from "./api.ts";
 import {
   copyOf,
   dateInput,
+  deliveryMessages,
   missingLocales,
   newDefinition,
   replaceAt,
   withLanguage,
+  withTrigger,
 } from "./campaign-draft.ts";
 
 const abTest = () => ({
@@ -70,9 +72,10 @@ test("a copy drops a past end and a sender who left, and keeps the rest", () => 
     canResetTwoFactor: false,
   };
   const gone = { operatorId: "00000000-0000-4000-8000-000000000002" };
+  const draft = newDefinition();
   const copy = copyOf(
     {
-      ...abTest(),
+      ...draft,
       message: { body: "Hello", sender: gone },
       variants: [
         { key: "a", weight: 50, message: { body: "Hi", sender: { operatorId: member.id } } },
@@ -87,10 +90,12 @@ test("a copy drops a past end and a sender who left, and keeps the rest", () => 
         endDate: "2026-10-31",
         timeZone: "UTC",
       },
-      rules: { ...newDefinition().rules, endsAt: "2026-11-01T00:00:00.000Z" },
+      rules: { ...draft.rules, endsAt: "2026-11-01T00:00:00.000Z" },
     },
     { name: "Copy", key: "copy", members: [member], now },
   );
+  expect(copy.name).toBe("Copy");
+  expect(copy.key).toBe("copy");
   expect(copy.message).toEqual({ body: "Hello" });
   expect(copy.variants).toEqual([
     { key: "a", weight: 50, message: { body: "Hi", sender: { operatorId: member.id } } },
@@ -109,8 +114,33 @@ test("a copy drops a past end and a sender who left, and keeps the rest", () => 
 
   // Dates still ahead stay as they are.
   const ahead = copyOf(
-    { ...newDefinition(), rules: { ...newDefinition().rules, endsAt: "2027-01-01T00:00:00.000Z" } },
+    { ...draft, rules: { ...draft.rules, endsAt: "2027-01-01T00:00:00.000Z" } },
     { name: "Copy", key: "copy", members: [], now },
   );
   expect(ahead.rules.endsAt).toBe("2027-01-01T00:00:00.000Z");
+});
+
+test("only messages that can reach a visitor contribute a sender", () => {
+  const draft = abTest();
+  const own = { ...draft, variants: draft.variants.slice(1) };
+  expect(deliveryMessages(own)).toEqual([{ body: "Hi there" }]);
+  expect(deliveryMessages(draft)).toEqual([draft.message, { body: "Hi there" }]);
+  expect(deliveryMessages(newDefinition())).toEqual([{ body: "" }]);
+  expect(
+    deliveryMessages({ ...own, trigger: { type: "page", url: "/pricing", seconds: 20 } }),
+  ).toEqual([draft.message, { body: "Hi there" }]);
+});
+
+test("choosing a page trigger removes hidden chat and delivery options", () => {
+  const draft = newDefinition();
+  const page = { type: "page", url: "/pricing", seconds: 20 } as const;
+  const next = withTrigger(
+    { ...draft, presentation: { ...draft.presentation, show: "chat", startConversation: "now" } },
+    page,
+  );
+  expect(next.presentation).toEqual(draft.presentation);
+  expect(
+    withTrigger({ ...draft, presentation: { ...draft.presentation, show: "badge" } }, page)
+      .presentation.show,
+  ).toBe("badge");
 });

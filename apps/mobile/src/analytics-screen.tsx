@@ -30,6 +30,7 @@ import {
   metricDetail,
   peakSlot,
   percent,
+  replyTotal,
   shareOf,
   twoHourSlots,
   zoneName,
@@ -575,6 +576,7 @@ type Row = {
   name: string;
   count: number;
   detail: string;
+  total?: number;
   leading?: ReactNode;
 };
 
@@ -593,12 +595,14 @@ function BreakdownRows({
   return (
     <View style={styles.rows}>
       {rows.map((row) => {
-        const share = shareOf(row.count, total);
+        const denominator = row.total ?? total;
+        const share = shareOf(row.count, denominator);
+        const rate = denominator === 0 ? "—" : percent(share);
         const expanded = open === row.key;
         const amount = (
           <Text style={[styles.rowCount, { color: palette.ink }]}>
             {row.count.toLocaleString()}
-            <Text style={{ color: palette.sub }}> · {percent(share)}</Text>
+            <Text style={{ color: palette.sub }}> · {rate}</Text>
           </Text>
         );
         const track = (
@@ -617,7 +621,7 @@ function BreakdownRows({
           <Pressable
             key={row.key}
             accessibilityRole="button"
-            accessibilityLabel={`${row.name}, ${row.count.toLocaleString()}, ${percent(share)}`}
+            accessibilityLabel={`${row.name}, ${row.count.toLocaleString()}, ${rate}`}
             accessibilityHint={t("mobileRowHint")}
             accessibilityState={{ expanded }}
             onPress={() => setOpen(expanded ? null : row.key)}
@@ -666,6 +670,8 @@ function Outcomes({ numbers, palette }: { numbers: Analytics; palette: Palette }
   const { started, answered, closed, startedByTeam } = numbers;
   const fast = numbers.firstReply.fast;
   const total = started.toLocaleString();
+  const eligible = replyTotal(numbers);
+  const visitorChats = eligible.toLocaleString();
   const rows: Row[] = [
     {
       key: "started",
@@ -680,20 +686,27 @@ function Outcomes({ numbers, palette }: { numbers: Analytics; palette: Palette }
       key: "answered",
       name: t("outcomeAnswered"),
       count: answered,
+      total: eligible,
       detail:
-        answered < started
-          ? t("mobileOutcomeAnsweredSome", {
-              count: answered.toLocaleString(),
-              total,
-              rest: (started - answered).toLocaleString(),
-            })
-          : t("mobileOutcomeAnsweredAll", { total }),
+        eligible === 0
+          ? t("mobileNoVisitorMessages")
+          : answered < eligible
+            ? t("mobileOutcomeAnsweredSome", {
+                count: answered.toLocaleString(),
+                total: visitorChats,
+                rest: (eligible - answered).toLocaleString(),
+              })
+            : t("mobileOutcomeAnsweredAll", { total: visitorChats }),
     },
     {
       key: "fast",
       name: t("outcomeFast"),
       count: fast,
-      detail: t("mobileOutcomeFastDetail", { count: fast.toLocaleString(), total }),
+      total: eligible,
+      detail:
+        eligible === 0
+          ? t("mobileNoVisitorMessages")
+          : t("mobileOutcomeFastDetail", { count: fast.toLocaleString(), total: visitorChats }),
     },
     {
       key: "closed",
@@ -712,7 +725,11 @@ function Outcomes({ numbers, palette }: { numbers: Analytics; palette: Palette }
   return (
     <Card
       title={t("mobileOutcomesTitle")}
-      hint={t("mobileOutcomesOf", { count: total })}
+      hint={
+        numbers.withVisitor === undefined
+          ? t("mobileOutcomesOf", { count: total })
+          : t("reportService", { count: visitorChats })
+      }
       palette={palette}
     >
       <BreakdownRows rows={rows} total={started} inline palette={palette} />
@@ -964,15 +981,7 @@ function EmptyState({ days, palette }: { days: AnalyticsDays; palette: Palette }
   );
 }
 
-export function AnalyticsScreen({
-  api,
-  palette,
-  topInset,
-}: {
-  api: DinghyApi;
-  palette: Palette;
-  topInset: number;
-}) {
+export function AnalyticsScreen({ api, palette }: { api: DinghyApi; palette: Palette }) {
   const { hasLargeText, hideScene } = usePinnedHeaderLayout();
   const dockInset = useTabBarInset();
   const [days, setDays] = useState<AnalyticsDays>(30);
@@ -1018,7 +1027,7 @@ export function AnalyticsScreen({
   }, []);
 
   return (
-    <View style={[styles.screen, { backgroundColor: palette.paper, paddingTop: topInset }]}>
+    <View style={[styles.screen, { backgroundColor: palette.paper }]}>
       <View>
         {!hideScene && (
           <AnalyticsHeader
@@ -1050,7 +1059,7 @@ export function AnalyticsScreen({
         <View style={styles.body}>
           {numbers === null && loading ? (
             <LoadingState palette={palette} />
-          ) : numbers === null && error !== null ? (
+          ) : (numbers === null || numbers.started === 0) && error !== null ? (
             <ErrorState error={error} onRetry={() => void load(true)} palette={palette} />
           ) : numbers === null || numbers.started === 0 ? (
             <EmptyState days={days} palette={palette} />

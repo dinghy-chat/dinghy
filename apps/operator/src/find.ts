@@ -28,5 +28,7 @@ export function aroundWords(text: string, words: string): string {
   if (at <= LEAD_CHARS) return text;
   const lead = text.slice(at - LEAD_CHARS, at);
   const wordStart = lead.search(/\s\S/);
-  return `…${text.slice(at - LEAD_CHARS + (wordStart < 0 ? 0 : wordStart + 1))}`;
+  // With no word break the slice can start halfway through a surrogate pair.
+  const offset = wordStart < 0 ? Number(/^[\uDC00-\uDFFF]/u.test(lead)) : wordStart + 1;
+  return `…${text.slice(at - LEAD_CHARS + offset)}`;
 }

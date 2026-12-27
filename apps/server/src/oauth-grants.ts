@@ -264,13 +264,13 @@ export function redeemCode(db: Database, input: CodeExchange): Promise<Exchange>
       return INVALID_GRANT;
     }
     const grant = await liveGrant(tx, workspaceId, code.apiKeyId);
+    if (grant === null) return INVALID_GRANT;
     const matches =
-      grant !== null &&
       grant.clientId === input.clientId &&
       code.redirectUri === input.redirectUri &&
       (input.resource === null || input.resource === code.resource) &&
       pkceMatches(input.verifier, code.codeChallenge);
-    if (grant === null || !matches) return INVALID_GRANT;
+    if (!matches) return INVALID_GRANT;
     return { kind: "issued", tokens: await issueTokens(tx, workspaceId, grant, randomUUID()) };
   });
 }

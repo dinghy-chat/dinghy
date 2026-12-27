@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, asc, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { png } from "../test/images.ts";
 import { finishDelivery } from "./alert-queue.ts";
 import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
@@ -28,6 +29,7 @@ import {
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import {
   createReplyAddress,
+  htmlText,
   inboundAddress,
   pruneReplyAddresses,
   replyText,
@@ -52,6 +54,7 @@ const logger = pino({ level: "silent" });
 const ok = async () => {};
 
 let database: TestDatabase;
+let directory: string;
 let db: Database;
 let workerDb: Database;
 let owner: Database;
@@ -62,13 +65,13 @@ let b: NewWorkspace;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   workerDb = database.connect("worker").db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
+  directory = await mkdtemp(join(tmpdir(), "dinghy-inbound-"));
   const uploads = createUploads({
-    store: localStore(await mkdtemp(join(tmpdir(), "dinghy-inbound-"))),
+    store: localStore(directory),
     secret: AUTH_SECRET,
     publicUrl: PUBLIC_URL,
   });
@@ -86,10 +89,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   valkey.disconnect();
-  await database.drop();
+  await Promise.all([database.drop(), rm(directory, { recursive: true, force: true })]);
 });
 
-/** A visitor with an email and a conversation, from their message. */
 async function newChat(space = a) {
   const [row] = await owner
     .insert(visitor)
@@ -213,11 +215,6 @@ const messagesOf = (conversationId: string) =>
     .where(eq(message.conversationId, conversationId))
     .orderBy(asc(message.seq));
 
-const png = () =>
-  sharp({ create: { width: 4, height: 4, channels: 3, background: "#e5352b" } })
-    .png()
-    .toBuffer();
-
 const pdf = Buffer.from("%PDF-1.4\n%%EOF\n");
 
 describe("the settings", () => {
@@ -228,6 +225,8 @@ describe("the settings", () => {
     const raw = mime({ to: "reply+x@reply.example.com", text: "Hi" });
     expect((await post(raw, sign(raw), off)).status).toBe(404);
     expect(() => loadConfig({ ...base, INBOUND_EMAIL_DOMAIN: DOMAIN })).not.toThrow();
+    const secretOnly = loadConfig({ ...base, INBOUND_EMAIL_SECRET: SECRET });
+    expect(() => inboundEmailFromConfig(secretOnly)).toThrow(/INBOUND_EMAIL_DOMAIN/);
     expect(inboundEmailFromConfig(loadConfig(base))).toBeUndefined();
     expect(() =>
       inboundEmailFromConfig(loadConfig({ ...base, INBOUND_EMAIL_DOMAIN: DOMAIN })),
@@ -341,6 +340,17 @@ describe("a reply", () => {
     ]);
   });
 
+  test("keeps paragraph breaks and hides styles after a capital dotted I", () => {
+    expect(htmlText("<P>İstanbul</P><STYLE>p { color: red }</STYLE><p>Order 42</p>")).toBe(
+      "İstanbul\nOrder 42",
+    );
+  });
+
+  test("keeps literal less-than signs in HTML text", () => {
+    expect(htmlText("<p>Qty < 5</p><p>Please advise.</p>")).toBe("Qty < 5\nPlease advise.");
+    expect(htmlText("1<2 and 3<")).toBe("1<2 and 3<");
+  });
+
   test("from an HTML-only mail app is read as text", async () => {
     const chat = await newChat();
     const html =
@@ -389,6 +399,26 @@ describe("a reply", () => {
     ]);
   });
 
+  test("keeps all eleven lines when breaking at every line would exceed ten messages", async () => {
+    const chat = await newChat();
+    const text = Array(11).fill("a".repeat(9010)).join("\n");
+    expect((await post(mime({ to: await addressFor(a, chat), text }))).status).toBe(200);
+    const lines = await messagesOf(chat.conversationId);
+    expect(lines).toHaveLength(10);
+    expect(lines.map((line) => line.body).join("")).toBe(text);
+  });
+
+  test("refuses a partial reply but accepts a long quote after a complete marker", async () => {
+    const chat = await newChat();
+    const to = await addressFor(a, chat);
+    const gap = " ".repeat(500_000);
+    expect((await post(mime({ to, text: `Hi\n${gap}\nLast sentence` }))).status).toBe(413);
+    expect(await messagesOf(chat.conversationId)).toEqual([]);
+    const text = `Thanks\nWrite your reply above this line\n${gap}Old text`;
+    expect((await post(mime({ to, text }))).status).toBe(200);
+    expect(await messagesOf(chat.conversationId)).toMatchObject([{ body: "Thanks" }]);
+  });
+
   test("with more than 10 messages of text is refused, and adds nothing", async () => {
     const chat = await newChat();
     const text = Array.from({ length: 11 }, () => "x".repeat(MESSAGE_MAX)).join("\n\n");
@@ -397,20 +427,30 @@ describe("a reply", () => {
     expect(await messagesOf(chat.conversationId)).toEqual([]);
   });
 
-  test("sent again by the forwarder adds nothing, with or without a Message-ID", async () => {
-    const chat = await newChat();
-    const to = await addressFor(a, chat);
-    const image = { filename: "shot.png", type: "image/png", content: await png() };
-    for (const messageId of [undefined, null]) {
+  test.each([
+    ["with a Message-ID", "<mail@example.com>", ["image", "text"]],
+    ["without a Message-ID", null, ["image", "text", "image", "text"]],
+  ])(
+    "redelivery %s uses the ID when present and the raw bytes otherwise",
+    async (_, messageId, kinds) => {
+      const chat = await newChat();
+      const to = await addressFor(a, chat);
+      const image = { filename: "shot.png", type: "image/png", content: await png() };
       const raw = mime({ to, text: "Once", attachments: [image], messageId });
       expect((await post(raw)).status).toBe(200);
       expect((await post(raw)).status).toBe(200);
-    }
-    const lines = await messagesOf(chat.conversationId);
-    expect(lines.map((line) => line.kind)).toEqual(["image", "text", "image", "text"]);
-    expect(lines[0]?.clientId).toMatch(/^email:[0-9a-f]{64}:1$/);
-    expect(lines[1]?.clientId).toMatch(/^email:[0-9a-f]{64}:text1$/);
-  });
+      expect((await messagesOf(chat.conversationId)).map((line) => line.kind)).toEqual([
+        "image",
+        "text",
+      ]);
+      const forwarded = `Received: by mx.example.com\r\n${raw}`;
+      expect((await post(forwarded)).status).toBe(200);
+      const lines = await messagesOf(chat.conversationId);
+      expect(lines.map((line) => line.kind)).toEqual(kinds);
+      expect(lines[0]?.clientId).toMatch(/^email:[0-9a-f]{64}:1$/);
+      expect(lines[1]?.clientId).toMatch(/^email:[0-9a-f]{64}:text1$/);
+    },
+  );
 
   test("sent again after the visitor's bytes for the day are spent, it adds no note about its attachment", async () => {
     const chat = await newChat();
@@ -418,11 +458,12 @@ describe("a reply", () => {
     const image = { filename: "shot.png", type: "image/png", content: await png() };
     const raw = mime({ to, text: "", attachments: [image] });
     expect((await post(raw)).status).toBe(200);
-    await spendVisitorUpload(
+    const wait = await spendVisitorUpload(
       createRateLimit(valkey, logger),
       { workspaceId: a.id, visitorId: chat.visitorId, clientAddress: null },
       100 * 1024 * 1024,
     );
+    expect(wait).toBeGreaterThan(0);
     expect((await post(raw)).status).toBe(200);
     const lines = await messagesOf(chat.conversationId);
     expect(lines.map((line) => line.kind)).toEqual(["image"]);
@@ -601,6 +642,7 @@ describe("attachments", () => {
     expect((await post(raw)).status).toBe(200);
     const lines = await messagesOf(chat.conversationId);
     expect(lines.map((line) => line.kind)).toEqual(["image", "file", "text"]);
+    expect(lines[0]?.metadata).toMatchObject({ image: { width: 96, height: 96 } });
   });
 
   test("with no text, the note stands alone", async () => {
@@ -641,6 +683,29 @@ describe("an email to the workspace's own address", () => {
       ...mail,
       headers: { [header]: to, ...mail.headers },
     });
+
+  test("oversized mail from a new sender leaves no contact or chat", async () => {
+    const { space, to } = await inbox();
+    const text = "a".repeat(10 * MESSAGE_MAX + 1);
+    expect((await post(forwarded(to, { text }))).status).toBe(413);
+    expect(await visitorsOf(space)).toEqual([]);
+    expect(await chatsOf(space)).toEqual([]);
+    await owner
+      .update(workspace)
+      .set({ suspendedAt: new Date() })
+      .where(eq(workspace.id, space.id));
+    expect((await post(forwarded(to, { text }))).status).toBe(403);
+  });
+
+  test("an earlier current inbox address wins over a later reply in the same workspace", async () => {
+    const { space, to } = await inbox();
+    const chat = await newChat(space);
+    const expired = to.replace(TOKEN, "a".repeat(25));
+    const headers = { Cc: to, "Delivered-To": await addressFor(space, chat) };
+    expect((await post(mime({ to: expired, headers, text: "New question" }))).status).toBe(200);
+    expect(await chatsOf(space)).toHaveLength(2);
+    expect(await messagesOf(chat.conversationId)).toEqual([]);
+  });
 
   test("starts a chat with a new contact, under its subject", async () => {
     const { space, to } = await inbox();
@@ -763,7 +828,7 @@ describe("an email to the workspace's own address", () => {
 
   test("one sender's emails are limited, and another's still arrive", async () => {
     const { space, to } = await inbox();
-    for (let sent = 0; sent < 20; sent += 1) await post(forwarded(to));
+    for (let sent = 0; sent < 20; sent += 1) expect((await post(forwarded(to))).status).toBe(200);
     const over = await post(forwarded(to));
     expect(over.status).toBe(429);
     expect(over.headers.get("retry-after")).not.toBeNull();
@@ -847,7 +912,7 @@ describe("an email to the workspace's own address", () => {
 
   test("the email holds every reply, and the next one only the replies after it", async () => {
     const { space, to } = await inbox();
-    const { say, emails, sent } = await answered(space, to);
+    const { chat, say, emails, sent } = await answered(space, to);
     for (let n = 1; n <= 7; n += 1) await say(`Step ${n} of the fix.`);
     const [first] = await emails();
     if (first?.plan?.channel !== "email") throw new Error("There is no email");
@@ -855,7 +920,11 @@ describe("an email to the workspace's own address", () => {
     await sent(first.row);
     // An old email's row is pruned, and an import has none.
     await owner.delete(alertDelivery).where(eq(alertDelivery.id, first.row.id));
-    await post(forwarded(to, { text: "It works, thanks." }));
+    expect((await post(forwarded(to, { text: "It works, thanks." }))).status).toBe(200);
+    expect((await messagesOf(chat?.id ?? "")).at(-1)).toMatchObject({
+      body: "Broken login\n\nIt works, thanks.",
+      fromVisitor: true,
+    });
     await say("Glad to hear it.");
     const [next] = await emails();
     if (next?.plan?.channel !== "email") throw new Error("There is no second email");
@@ -1025,6 +1094,22 @@ describe("the address", () => {
     expect(await owner.select().from(replyAddress).where(ofVisitor)).toHaveLength(1);
   });
 
+  test("skips an expired recipient and delivers only to the first current address", async () => {
+    const expired = await newChat(a);
+    const to = await addressFor(a, expired);
+    await owner
+      .update(replyAddress)
+      .set({ lastUsedAt: new Date(Date.now() - 91 * DAY_MS) })
+      .where(eq(replyAddress.conversationId, expired.conversationId));
+    const first = await newChat(b);
+    const last = await newChat(a);
+    const headers = { Cc: await addressFor(b, first), "Delivered-To": await addressFor(a, last) };
+    expect((await post(mime({ to, headers, text: "One reply" }))).status).toBe(200);
+    expect(await messagesOf(expired.conversationId)).toEqual([]);
+    expect(await messagesOf(first.conversationId)).toMatchObject([{ body: "One reply" }]);
+    expect(await messagesOf(last.conversationId)).toEqual([]);
+  });
+
   test("names its workspace, and another workspace's ID finds nothing", async () => {
     const chat = await newChat(a);
     const to = await addressFor(a, chat);
@@ -1042,12 +1127,14 @@ describe("the address", () => {
   test("goes with its conversation", async () => {
     const chat = await newChat();
     await addressFor(a, chat);
+    const addresses = () =>
+      owner
+        .select({ id: replyAddress.id })
+        .from(replyAddress)
+        .where(eq(replyAddress.conversationId, chat.conversationId));
+    expect(await addresses()).toHaveLength(1);
     await owner.delete(conversation).where(eq(conversation.id, chat.conversationId));
-    const left = await owner
-      .select({ id: replyAddress.id })
-      .from(replyAddress)
-      .where(eq(replyAddress.conversationId, chat.conversationId));
-    expect(left).toEqual([]);
+    expect(await addresses()).toEqual([]);
   });
 });
 
@@ -1060,6 +1147,11 @@ describe("the text", () => {
     ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva a sua resposta acima desta linha"],
   ])("is cut at the marker line in %s, with the line that names the quote", (_, said, marker) => {
     expect(replyText(`Merci\n\n${said}\n${marker}\n> Hi,\n> More`)).toBe("Merci");
+  });
+
+  test("does not mistake a line cut at the read limit for a quote marker", () => {
+    const start = "Hi\nWrite your reply above this line";
+    expect(replyText(`${start} is what the email says`, start.length)).toBeNull();
   });
 
   test("keeps a reply that mentions the marker in a sentence", () => {
@@ -1249,13 +1341,10 @@ describe("the text", () => {
 });
 
 test.each([
-  [
-    { via: "email", fromAddress: "ada.work@example.org" } as const,
-    { via: "email", fromAddress: "ada.work@example.org" },
-  ],
-  [{ via: "email", fromAddress: null } as const, { via: "email", fromAddress: null }],
-  [undefined, { via: null }],
-])("a stored message says how it came, with fromAddress only by email", async (source, via) => {
+  { via: "email", fromAddress: "ada.work@example.org" } as const,
+  { via: "email", fromAddress: null } as const,
+  undefined,
+])("a stored message says how it came, with fromAddress only by email", async (source) => {
   const chat = await newChat();
   const result = await withWorkspace(db, a.id, (tx) =>
     appendMessage(
@@ -1265,6 +1354,6 @@ test.each([
       { clientId: randomUUID(), body: "Hi", source },
     ),
   );
-  expect(result.message).toMatchObject(via);
+  expect(result.message).toMatchObject(source ?? { via: null });
   expect("fromAddress" in result.message).toBe(source !== undefined);
 });

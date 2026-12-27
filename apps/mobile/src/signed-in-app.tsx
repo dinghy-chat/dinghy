@@ -570,7 +570,6 @@ export function SignedInApp({
                 onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
                 query={inboxQuery}
                 onClearSearch={() => setInboxQuery("")}
-                topInset={0}
                 waiting={waiting}
                 waitingBy={waitingBy}
               />
@@ -580,7 +579,6 @@ export function SignedInApp({
                 keyboardVisible={keyboardVisible}
                 api={api}
                 palette={palette}
-                topInset={0}
                 onDetailChange={setContactOpen}
                 query={contactsQuery}
                 onQuery={setContactsQuery}
@@ -592,20 +590,18 @@ export function SignedInApp({
               <VisitorsScreen
                 api={api}
                 palette={palette}
-                topInset={0}
                 isCovered={isTabCovered || page !== "visitors"}
                 onOpenConversation={(id) => openById(id)}
                 onCount={setLiveCount}
               />
             </TabPane>
             <TabPane isShown={page === "analytics"} key={`analytics-${session.workspace.id}`}>
-              <AnalyticsScreen api={api} palette={palette} topInset={0} />
+              <AnalyticsScreen api={api} palette={palette} />
             </TabPane>
             {page === "settings" && (
               <SettingsScreen
                 api={api}
                 session={session}
-                topInset={0}
                 me={me}
                 members={members}
                 onAway={changeAway}

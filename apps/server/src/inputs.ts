@@ -18,14 +18,10 @@ export const Filename = z
     description: `The file's name, such as report.pdf. Its extension says the type, one of ${FILE_TYPES_TEXT}. An image needs none, as its bytes say what it is`,
   });
 
-/** Text of one line or a few, with no NUL byte, which Postgres text cannot hold. */
-export const boundedText = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .regex(/^[^\0]*$/);
+/** Postgres cannot store NUL in text or JSON strings. */
+export const textWithoutNul = z.string().regex(/^[^\0]*$/);
+
+export const boundedText = (max: number) => textWithoutNul.trim().min(1).max(max);
 
 /** A message or note's text, as a send and an edit take it. */
 export const Body = boundedText(MESSAGE_MAX);
@@ -90,20 +86,37 @@ const ATTRIBUTES_MAX_BYTES = 2048;
 export const CONTACT_ATTRIBUTES_MAX_BYTES = 16 * 1024;
 export const CONTACT_ATTRIBUTES_MAX = 200;
 
+function hasNoNul(value: unknown): boolean {
+  if (typeof value === "string") return !value.includes("\0");
+  if (value === null || typeof value !== "object") return true;
+  return Object.entries(value).every(([key, child]) => !key.includes("\0") && hasNoNul(child));
+}
+
 /** Custom attributes, as a host token or a server write sets them: up to 2 KB of JSON. */
 export const Attributes = z
   .record(z.string(), z.unknown())
   .refine((value) => Buffer.byteLength(JSON.stringify(value)) <= ATTRIBUTES_MAX_BYTES, {
     message: `At most ${ATTRIBUTES_MAX_BYTES} bytes of JSON`,
-  });
+    abort: true,
+  })
+  .refine(hasNoNul, "Attribute keys and values cannot contain NUL");
 
-/** A visitor's name, on one line, so it cannot add lines of its own. */
-export const VisitorName = z
+// JSON Schema patterns have no flag suffix. Publish the source while keeping Unicode matching in Zod.
+const singleLine = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u;
+const noControls = /^[^\p{Cc}]*$/u;
+export const singleLineText = z
   .string()
   .trim()
-  .min(1)
-  .max(100)
-  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
+  .regex(singleLine)
+  .openapi({ pattern: singleLine.source });
+export const controlFreeText = z
+  .string()
+  .trim()
+  .regex(noControls)
+  .openapi({ pattern: noControls.source });
+
+/** A visitor's name, on one line, so it cannot add lines of its own. */
+export const VisitorName = singleLineText.min(1).max(100);
 
 // Zod's own pattern refuses addresses that people have, such as pat=returns@example.com, and an email
 // from one would be lost. In front of the @, this refuses only what mail syntax gives a meaning:
@@ -115,7 +128,7 @@ const MAILBOX =
 export const VisitorEmail = z.email({ pattern: MAILBOX }).max(320);
 
 /** The host product's user ID. */
-export const UserId = z.string().min(1).max(255);
+export const UserId = textWithoutNul.min(1).max(255);
 
 /** What a server sets on a contact. Attributes merge key by key, and a null value removes one. */
 export const ContactFields = z.object({
@@ -141,6 +154,7 @@ export type VisitorSelector = z.infer<typeof VisitorSelector>;
 /** A business dedupe key, such as `welcome` or `dns-unverified:42`, unique per visitor. */
 export const DedupeKey = z
   .string()
+  .regex(noControls)
+  .openapi({ pattern: noControls.source })
   .min(1)
-  .max(200)
-  .regex(/^[^\p{Cc}]*$/u);
+  .max(200);

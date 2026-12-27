@@ -6,8 +6,8 @@
 // turn never smears the pixels. The row under it holds the splash. The sheet keeps 9 device pixels
 // per art pixel, as the scenes do, and its background is transparent.
 import { writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { deflateSync } from "node:zlib";
+import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import {
   FISH_ANGLES,
   FISH_CELL,
@@ -26,7 +26,7 @@ const { PALETTE, sprite } = await import("../../operator/src/pixel.ts");
 type Sprite = { w: number; h: number; rows: string[] };
 
 const SCALE = 9;
-const OUT = join(dirname(new URL(import.meta.url).pathname), "..", "assets", "analytics-leap.png");
+const OUT = join(import.meta.dirname, "..", "assets", "analytics-leap.png");
 
 // The fish swims to the right, so its belly is on its right as it climbs and on its left as it
 // dives. The belly takes the darker cream, which still shows on the cream day sky.
@@ -188,15 +188,6 @@ if (SPLASH.length !== SPLASH_FRAMES - 1) throw new Error("The splash needs one s
 SPLASH.forEach((art, index) => {
   blit(art, (index + 1) * SPLASH_W, FISH_CELL + SPLASH_H - art.h);
 });
-
-function crc32(bytes: Uint8Array): number {
-  let crc = ~0;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let k = 0; k < 8; k += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return ~crc >>> 0;
-}
 
 function chunk(type: string, data: Buffer): Buffer {
   const head = Buffer.alloc(8);

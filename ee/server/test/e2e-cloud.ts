@@ -7,13 +7,7 @@ import { startE2EServer } from "../../../apps/server/test/e2e-server.ts";
 import { AUTH_SECRET } from "../../../apps/server/test/env.ts";
 import { createBilling } from "../billing.ts";
 import { runLifecycle } from "../lifecycle.ts";
-import {
-  LARGER_PRICES,
-  STRIPE_PRICE_ID,
-  STRIPE_SECRET_KEY,
-  STRIPE_WEBHOOK_SECRET,
-  startFakeStripe,
-} from "./fake-stripe.ts";
+import { LARGER_PRICES, startFakeStripe } from "./fake-stripe.ts";
 
 /** Dinghy's own workspace and its founder, as the welcome chat's settings name them. */
 const FOUNDER_EMAIL = "julien@dinghy.example";
@@ -33,11 +27,8 @@ export async function startCloudE2EServer({
     stripe === null
       ? undefined
       : {
-          secretKey: STRIPE_SECRET_KEY,
-          webhookSecret: STRIPE_WEBHOOK_SECRET,
-          priceId: STRIPE_PRICE_ID,
+          ...stripe.billing,
           planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
-          apiBase: stripe.apiBase,
         };
   const server = await startE2EServer(
     {},
@@ -60,9 +51,7 @@ export async function startCloudE2EServer({
   const { apiOrigin, owner, workerDb, signals } = server;
 
   /** Sends Stripe's signed webhook to the real server. */
-  const sendWebhook = async (type: string, object: Record<string, unknown>) => {
-    if (stripe === null) throw new Error("Billing is off");
-    const event = stripe.event(type, object);
+  const sendWebhook = async (event: { payload: string; signature: string }) => {
     const response = await fetch(`${apiOrigin}/v1/stripe/webhook`, {
       method: "POST",
       headers: { "content-type": "application/json", "stripe-signature": event.signature },
@@ -78,13 +67,9 @@ export async function startCloudE2EServer({
     async completeCheckout(sessionId: string) {
       if (stripe === null) throw new Error("Billing is off");
       const paid = stripe.pay(sessionId);
-      await sendWebhook("checkout.session.completed", {
-        object: "checkout.session",
-        client_reference_id: paid.metadata.workspace_id,
-        subscription: paid.id,
-      });
+      await sendWebhook(stripe.completed(paid.metadata.workspace_id ?? "", paid.id));
     },
-    /** Ends a workspace's subscription at Stripe, and runs the worker's pass that makes it read-only. */
+    /** Ends a workspace's subscription at Stripe before the worker runs. */
     async endSubscription(workspaceId: string) {
       if (stripe === null || keys === undefined) throw new Error("Billing is off");
       const ended = [...stripe.subscriptions.values()].find(
@@ -92,11 +77,16 @@ export async function startCloudE2EServer({
       );
       if (ended === undefined) throw new Error("The workspace has no subscription");
       ended.status = "canceled";
-      await sendWebhook("customer.subscription.deleted", {
-        id: ended.id,
-        object: "subscription",
-        metadata: ended.metadata,
-      });
+      await sendWebhook(
+        stripe.event("customer.subscription.deleted", {
+          id: ended.id,
+          object: "subscription",
+          metadata: ended.metadata,
+        }),
+      );
+    },
+    async runLifecycle() {
+      if (keys === undefined) throw new Error("Billing is off");
       const logger = pino({ level: "silent" });
       await runLifecycle({
         db: workerDb,

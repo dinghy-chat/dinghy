@@ -34,11 +34,11 @@ const PICTURE_TEXT: UploadText = {
   tooLarge: "pictureTooLarge",
 };
 
-export const THEMES: Option<Theme>[] = [
+export const THEMES = [
   { value: "system", label: "themeSystem", icon: "monitor" },
   { value: "light", label: "themeLight", icon: "sun" },
   { value: "dark", label: "themeDark", icon: "moon" },
-];
+] satisfies Option<Theme>[];
 
 /** Light, dark, or the device's own setting. It applies at once, on this device only. */
 function ThemeChoice() {

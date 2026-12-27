@@ -53,6 +53,7 @@ test("an open inbox shows the read-only banner without a reload, and paying agai
 }) => {
   const workspaceId = await paidWorkspace(page, "Quiet Shop");
   await server.endSubscription(workspaceId);
+  await server.runLifecycle();
   const banner = page.getByRole("status").filter({ hasText: "Visitor chat is off" });
   await expect(banner).toBeVisible();
 
@@ -65,6 +66,22 @@ test("an open inbox shows the read-only banner without a reload, and paying agai
   await server.completeCheckout(sessionId);
   await expect(page.getByRole("heading", { name: "Quiet Shop" })).toBeVisible();
   await expect(banner).toHaveCount(0);
+  await openSettings(page, "Billing");
+  await expect(page.getByRole("region", { name: "Cloud Plus", exact: true })).toBeVisible();
+});
+
+test("the owner can restart a canceled plan before the worker makes it read-only", async ({
+  page,
+}) => {
+  const workspaceId = await paidWorkspace(page, "Ended Shop");
+  await server.endSubscription(workspaceId);
+  const banner = page.getByRole("status").filter({ hasText: "Your subscription has ended" });
+  await expect(banner.getByRole("button", { name: "Restart subscription" })).toBeVisible();
+  await openSettings(page, "Billing");
+  const plan = page.getByRole("region", { name: "Cloud", exact: true });
+  await plan.getByRole("button", { name: "Restart subscription" }).click();
+  await page.getByRole("button", { name: "Pay on Stripe" }).click();
+  expect((await onCheckout(page)).workspaceId).toBe(workspaceId);
 });
 
 test("a write refused as read-only shows the banner, when the page missed the change", async ({
@@ -91,7 +108,6 @@ test("the owner's Billing page shows the plan, the card and the invoices, and op
   await expect(page).toHaveURL(`${server.apiOrigin}/`);
   await openSettings(page, "Billing");
   const plan = page.getByRole("region", { name: "Cloud", exact: true });
-  await expect(plan).toContainText("Active");
   await expect(plan).toContainText("$9");
   await expect(plan.getByText(/^Active\. Renews on /)).toBeVisible();
   await expect(page.getByText("Visa ending in 4242")).toBeVisible();
@@ -102,7 +118,6 @@ test("the owner's Billing page shows the plan, the card and the invoices, and op
     "href",
     /\/invoice\/in_/,
   );
-  // The Workspace page no longer shows billing.
   await openSettings(page, "Workspace");
   await expect(page.getByRole("button", { name: "Manage billing" })).toHaveCount(0);
   await openSettings(page, "Billing");

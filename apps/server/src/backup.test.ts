@@ -1,18 +1,22 @@
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
 import {
   chmod,
+  type FileHandle,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
+  rm,
   stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { BadArchiveError, extractTar, readTar, tarEnd, tarEntry, tarHeader } from "./archive.ts";
 import {
   BackupKeyError,
@@ -26,7 +30,12 @@ import {
   unpackBackup,
 } from "./backup.ts";
 
-const newDirectory = () => mkdtemp(join(tmpdir(), "dinghy-backup-"));
+async function newDirectory() {
+  const directory = await mkdtemp(join(tmpdir(), "dinghy-backup-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
 const fakeDump =
   (contents = "the database") =>
   async (file: string) => {
@@ -60,6 +69,75 @@ describe("the encrypted copy", () => {
     await decryptFile(output, opened, keys.privateKey);
     expect((await readFile(opened)).equals(contents)).toBe(true);
   });
+
+  test("short reads still give a complete backup and restore", async () => {
+    const directory = await newDirectory();
+    const input = join(directory, "plain");
+    const output = join(directory, "sealed");
+    const opened = join(directory, "opened");
+    const contents = randomBytes(101);
+    await writeFile(input, contents);
+    const keys = generateBackupKeys();
+    // Limit each real read, including the magic, chunk length and encrypted data.
+    await using handle = await open(input);
+    const prototype: { read(buffer: Buffer, offset: number, length: number): Promise<unknown> } =
+      Object.getPrototypeOf(handle);
+    const read = prototype.read;
+    using short = vi.spyOn(prototype, "read").mockImplementation(function (
+      this: FileHandle,
+      buffer,
+      offset,
+      length,
+    ) {
+      return read.call(this, buffer, offset, Math.min(3, length));
+    });
+    await encryptFile(input, output, keys.publicKey);
+    expect(await isEncrypted(output)).toBe(true);
+    await decryptFile(output, opened, keys.privateKey);
+    expect(await readFile(opened)).toEqual(contents);
+
+    // A zero-byte read before the advertised size means the file shrank.
+    short.mockResolvedValueOnce({ bytesRead: 0 });
+    await expect(encryptFile(input, join(directory, "cut"), keys.publicKey)).rejects.toThrow(
+      "changed during the backup",
+    );
+    short.mockResolvedValueOnce({ bytesRead: 0 });
+    await expect(
+      decryptFile(output, join(directory, "cut-open"), keys.privateKey),
+    ).rejects.toBeInstanceOf(BackupKeyError);
+  });
+
+  test.runIf(process.platform === "linux")(
+    "a short write fails the upload and reports the disk error on restore",
+    async () => {
+      const { directory, keys } = await sealed(randomBytes(2048));
+      // The limit allows the header and only part of the last chunk. Keep it local to a child.
+      const script = `
+        import { readFileSync } from "node:fs";
+        import { decryptFile, uploadBackup } from "${new URL("./backup.ts", import.meta.url)}";
+        process.on("SIGXFSZ", () => {});
+        const { publicKey, privateKey } = JSON.parse(readFileSync(0, "utf8"));
+        await uploadBackup("plain", publicKey, {}).catch(error => console.log("upload", error.code));
+        await decryptFile("sealed", "opened", privateKey).catch(error => console.log("restore", error.code));
+      `;
+      const result = spawnSync(
+        "sh",
+        [
+          "-c",
+          'ulimit -f 1 && exec "$@"',
+          "test",
+          process.execPath,
+          "--input-type=module",
+          "-e",
+          script,
+        ],
+        { cwd: directory, encoding: "utf8", input: JSON.stringify(keys) },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim().split("\n")).toEqual(["upload EFBIG", "restore EFBIG"]);
+      expect((await readdir(directory)).sort()).toEqual(["opened", "plain", "sealed"]);
+    },
+  );
 
   test("the result holds no plaintext, and two copies differ", async () => {
     const marker = Buffer.from("A VERY RECOGNIZABLE CHAT MESSAGE");
@@ -141,22 +219,21 @@ describe("the archive", () => {
     await writeFile(join(secrets, "vapid_private_key"), "the push key");
     await writeFile(join(secrets, "database_url"), "postgres://dinghy_app:password@db/dinghy");
     await writeFile(join(images, "workspace-a", "one.png"), "an image");
-    return { root, secrets, images, directory: join(root, "backups") };
+    const options = {
+      dump: fakeDump(),
+      directory: join(root, "backups"),
+      secretsDirectory: secrets,
+      imagesDirectory: images,
+      lastMigration: null,
+    };
+    return { root, options };
   }
 
   test("it holds the database, images and the app's secrets, and no database password", async () => {
-    const { root, secrets, images, directory } = await world();
-    const file = await createBackup({
-      dump: fakeDump(),
-      directory,
-      secretsDirectory: secrets,
-      imagesDirectory: images,
-      lastMigration: "0016_x",
-    });
+    const { root, options } = await world();
+    const file = await createBackup({ ...options, lastMigration: "0016_x" });
     expect((await stat(file)).mode & 0o077).toBe(0);
-    const work = join(root, "work");
-    await mkdir(work);
-    const unpacked = await unpackBackup(file, work, undefined);
+    const unpacked = await unpackBackup(file, join(root, "work"), undefined);
     expect(unpacked.manifest.storage).toBe("local");
     expect(unpacked.manifest.lastMigration).toBe("0016_x");
     expect(await readFile(unpacked.dumpPath, "utf8")).toBe("the database");
@@ -174,56 +251,41 @@ describe("the archive", () => {
   });
 
   test("with images in a bucket, it says so and holds none", async () => {
-    const { root, secrets, directory } = await world();
-    const file = await createBackup({
-      dump: fakeDump(),
-      directory,
-      secretsDirectory: secrets,
-      imagesDirectory: undefined,
-      lastMigration: null,
-    });
-    const work = join(root, "work");
-    await mkdir(work);
-    const unpacked = await unpackBackup(file, work, undefined);
+    const { root, options } = await world();
+    const file = await createBackup({ ...options, imagesDirectory: undefined });
+    const unpacked = await unpackBackup(file, join(root, "work"), undefined);
     expect(unpacked.manifest.storage).toBe("s3");
     await expect(readdir(unpacked.imagesPath)).rejects.toThrow();
   });
 
   test("a failed dump leaves nothing that looks like a backup, or any working files", async () => {
-    const { secrets, images, directory } = await world();
+    const { options } = await world();
     await expect(
       createBackup({
+        ...options,
         dump: async () => {
           throw new Error("pg_dump failed");
         },
-        directory,
-        secretsDirectory: secrets,
-        imagesDirectory: images,
-        lastMigration: null,
       }),
     ).rejects.toThrow("pg_dump failed");
-    expect(await readdir(directory)).toEqual([]);
+    expect(await readdir(options.directory)).toEqual([]);
   });
 
   test("too little free disk space stops it with a clear message, and leaves nothing", async () => {
-    const { secrets, images, directory } = await world();
+    const { options } = await world();
     await expect(
       createBackup({
+        ...options,
         dump: fakeDump("x".repeat(1000)),
-        directory,
-        secretsDirectory: secrets,
-        imagesDirectory: images,
-        lastMigration: null,
         freeBytes: async () => 1500,
       }),
     ).rejects.toThrow(/Not enough free disk space for a backup: it needs about/);
-    expect(await readdir(directory)).toEqual([]);
+    expect(await readdir(options.directory)).toEqual([]);
   });
 
   test("with a previous backup that would not fit twice, it stops before the dump", async () => {
-    const { secrets, images, directory } = await world();
-    const options = { directory, secretsDirectory: secrets, imagesDirectory: images };
-    await createBackup({ ...options, dump: fakeDump(), lastMigration: null });
+    const { options } = await world();
+    await createBackup(options);
     let dumped = false;
     await expect(
       createBackup({
@@ -232,84 +294,52 @@ describe("the archive", () => {
           dumped = true;
           await writeFile(file, "the database");
         },
-        lastMigration: null,
         freeBytes: async () => 10,
       }),
     ).rejects.toThrow(/Not enough free disk space/);
     expect(dumped).toBe(false);
-    expect((await readdir(directory)).filter((name) => name.endsWith(".tar"))).toHaveLength(1);
+    expect((await readdir(options.directory)).filter((name) => name.endsWith(".tar"))).toHaveLength(
+      1,
+    );
   });
 
   test("a file it cannot read while it writes the archive leaves nothing either", async () => {
-    const { secrets, images, directory } = await world();
-    await chmod(join(secrets, "auth_secret"), 0);
-    await expect(
-      createBackup({
-        dump: async (path) => writeFile(path, "dump"),
-        directory,
-        secretsDirectory: secrets,
-        imagesDirectory: images,
-        lastMigration: null,
-      }),
-    ).rejects.toThrow();
-    expect(await readdir(directory)).toEqual([]);
+    const { options } = await world();
+    await chmod(join(options.secretsDirectory, "auth_secret"), 0);
+    await expect(createBackup(options)).rejects.toThrow("EACCES");
+    expect(await readdir(options.directory)).toEqual([]);
   });
 
   test("an image with a long name comes back under that name, and an upload in progress stays out", async () => {
-    const { root, secrets, images, directory } = await world();
+    const { root, options } = await world();
+    const images = options.imagesDirectory;
     // The shape of an imported image's key, which is longer than a tar name field.
     const uuid = "00000000-0000-4000-8000-000000000000";
     const key = `${uuid}/${uuid}-${uuid}`;
     await mkdir(join(images, uuid));
     await writeFile(join(images, key), "the long one");
     await writeFile(join(images, `${key}.123.tmp`), "half an upload");
-    const file = await createBackup({
-      dump: fakeDump(),
-      directory,
-      secretsDirectory: secrets,
-      imagesDirectory: images,
-      lastMigration: null,
-    });
-    const work = join(root, "work");
-    await mkdir(work);
-    const unpacked = await unpackBackup(file, work, undefined);
+    const file = await createBackup(options);
+    const unpacked = await unpackBackup(file, join(root, "work"), undefined);
     expect(await readFile(join(unpacked.imagesPath, key), "utf8")).toBe("the long one");
     expect(await readdir(join(unpacked.imagesPath, uuid))).toEqual([`${uuid}-${uuid}`]);
   });
 
   test("two backups in the same second get their own files", async () => {
-    const { secrets, images, directory } = await world();
-    const now = new Date();
-    const options = {
-      dump: fakeDump(),
-      directory,
-      secretsDirectory: secrets,
-      imagesDirectory: images,
-      lastMigration: null,
-      now,
-    };
-    const made = await Promise.all([createBackup(options), createBackup(options)]);
+    const { options } = await world();
+    const sameTime = { ...options, now: new Date() };
+    const made = await Promise.all([createBackup(sameTime), createBackup(sameTime)]);
     expect(new Set(made).size).toBe(2);
   });
 
   test("it keeps the newest ones, and deletes the rest", async () => {
-    const { secrets, images, directory } = await world();
+    const { options } = await world();
     const stamps = [1, 2, 3, 4].map((day) => new Date(Date.UTC(2030, 0, day)));
     const made: string[] = [];
     for (const now of stamps) {
-      made.push(
-        await createBackup({
-          dump: fakeDump(),
-          directory,
-          secretsDirectory: secrets,
-          imagesDirectory: images,
-          lastMigration: null,
-          keep: 2,
-          now,
-        }),
-      );
+      made.push(await createBackup({ ...options, keep: 2, now }));
     }
-    expect((await readdir(directory)).sort()).toEqual(
+    expect((await readdir(options.directory)).sort()).toEqual(
       made
         .slice(2)
         .map((file) => file.split("/").at(-1))
@@ -318,28 +348,22 @@ describe("the archive", () => {
   });
 
   test("an encrypted backup needs its key, and opens with it", async () => {
-    const { root, secrets, images, directory } = await world();
-    const file = await createBackup({
-      dump: fakeDump(),
-      directory,
-      secretsDirectory: secrets,
-      imagesDirectory: images,
-      lastMigration: null,
-    });
+    const { root, options } = await world();
+    const file = await createBackup(options);
     const keys = generateBackupKeys();
     const sealed = `${file}.sealed`;
     await encryptFile(file, sealed, keys.publicKey);
-    const first = join(root, "first");
-    await mkdir(first);
-    await expect(unpackBackup(sealed, first, undefined)).rejects.toThrow("BACKUP_PRIVATE_KEY");
+    await expect(unpackBackup(sealed, join(root, "first"), undefined)).rejects.toThrow(
+      "BACKUP_PRIVATE_KEY",
+    );
     const second = join(root, "second");
     await mkdir(second);
     const unpacked = await unpackBackup(sealed, second, keys.privateKey);
     expect(await readFile(unpacked.dumpPath, "utf8")).toBe("the database");
     // With a key, a plain file in the encrypted one's place is refused.
-    const third = join(root, "third");
-    await mkdir(third);
-    await expect(unpackBackup(file, third, keys.privateKey)).rejects.toThrow("not encrypted");
+    await expect(unpackBackup(file, join(root, "third"), keys.privateKey)).rejects.toThrow(
+      "not encrypted",
+    );
   });
 });
 
@@ -352,6 +376,7 @@ test("restoring files replaces a read-only secret, and leaves no partial file", 
   const staged = await stageFiles(from, to);
   expect(staged.count).toBe(1);
   await staged.commit();
+  await staged.finish();
   expect(await readFile(join(to, "auth_secret"), "utf8")).toBe("from the backup");
   expect(await readFile(join(to, "database_url"), "utf8")).toBe("this host's own login");
   expect((await readdir(to)).sort()).toEqual(["auth_secret", "database_url"]);
@@ -368,6 +393,7 @@ test("a restore stages only the secrets a backup writes", async () => {
   const staged = await stageFiles(from, to, SECRET_FILES);
   expect(staged.count).toBe(1);
   await staged.commit();
+  await staged.finish();
   expect(await readFile(join(to, "auth_secret"), "utf8")).toBe("from the backup");
   expect(await readFile(join(to, "database_url"), "utf8")).toBe("this host's own login");
   expect((await readdir(to)).sort()).toEqual(["auth_secret", "database_url"]);
@@ -390,8 +416,24 @@ test("staged secrets stay out of place until the commit, and an abort removes th
 
   const kept = await stageFiles(from, to);
   await kept.commit();
+  await kept.finish();
   expect(await readdir(to)).toEqual(["auth_secret"]);
   expect(await readFile(join(to, "auth_secret"), "utf8")).toBe("from the backup");
+});
+
+test("a failed database commit puts back read-only files and removes new ones", async () => {
+  const from = await newDirectory();
+  const to = await newDirectory();
+  await writeFile(join(from, "auth_secret"), "backup secret");
+  await writeFile(join(from, "vapid_private_key"), "backup key");
+  await writeFile(join(to, "auth_secret"), "original", { mode: 0o400 });
+  const staged = await stageFiles(from, to);
+  await staged.commit();
+  expect(await readFile(join(to, "auth_secret"), "utf8")).toBe("backup secret");
+  await staged.abort();
+  expect(await readdir(to)).toEqual(["auth_secret"]);
+  expect(await readFile(join(to, "auth_secret"), "utf8")).toBe("original");
+  expect((await stat(join(to, "auth_secret"))).mode & 0o777).toBe(0o400);
 });
 
 describe("names in an archive", () => {
@@ -413,7 +455,9 @@ describe("names in an archive", () => {
         yield bytes.subarray(start, start + 4096);
     }
     const started = Date.now();
-    for await (const entry of readTar(pieces())) expect(entry.bytes.length).toBe(size);
+    const lengths: number[] = [];
+    for await (const entry of readTar(pieces())) lengths.push(entry.bytes.length);
+    expect(lengths).toEqual([size]);
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
@@ -490,7 +534,7 @@ describe("unpacking", () => {
   });
 
   test("a damaged header is refused", async () => {
-    const whole = Buffer.from(archiveWith("a"));
+    const whole = archiveWith("a");
     whole[3] = 0x58;
     await expect(extractTar(once(whole), await newDirectory())).rejects.toThrow("damaged");
   });

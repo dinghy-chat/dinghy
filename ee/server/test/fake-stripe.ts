@@ -93,8 +93,9 @@ export async function startFakeStripe() {
     expire: 0,
     planUpdate: 0,
   };
-  /** Runs once, right after the next list of Checkout sessions, to land a payment between reads. */
+  /** The session list hooks land a payment just before or after one read. */
   const hooks: {
+    beforeSessionList: (() => void) | null;
     afterSessionList: (() => void) | null;
     /** Runs once, before the next Checkout create is handled, and holds it until it settles. */
     beforeCheckoutCreate: (() => Promise<void>) | null;
@@ -103,6 +104,7 @@ export async function startFakeStripe() {
     /** Runs after each cancel and before its answer, as Stripe sends its webhook meanwhile. */
     afterCancel: ((subscription: FakeSubscription) => Promise<void>) | null;
   } = {
+    beforeSessionList: null,
     afterSessionList: null,
     beforeCheckoutCreate: null,
     beforeCustomerCreate: null,
@@ -151,6 +153,9 @@ export async function startFakeStripe() {
     }
     if (method === "GET" && path === "/v1/checkout/sessions") {
       const customer = params.get("customer");
+      const before = hooks.beforeSessionList;
+      hooks.beforeSessionList = null;
+      before?.();
       // Newest first, as Stripe lists them.
       const data = [...sessions.values()]
         .reverse()
@@ -238,21 +243,22 @@ export async function startFakeStripe() {
       if (subscription === undefined) return [404, { error: { type: "invalid_request_error" } }];
       // As Stripe answers with the expansions billing asks for: the card is the customer's default.
       const card = { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 };
-      const expanded = params.getAll("expand[]").length > 0;
-      return expanded
-        ? [
-            200,
-            {
-              ...subscription,
-
-              default_payment_method: paymentMethods.subscription,
-              customer: {
-                id: subscription.customer,
-                invoice_settings: { default_payment_method: { id: "pm_1", card } },
-              },
+      const expand = params.getAll("expand[]");
+      return [
+        200,
+        {
+          ...subscription,
+          ...(expand.includes("default_payment_method") && {
+            default_payment_method: paymentMethods.subscription,
+          }),
+          ...(expand.includes("customer.invoice_settings.default_payment_method") && {
+            customer: {
+              id: subscription.customer,
+              invoice_settings: { default_payment_method: { id: "pm_1", card } },
             },
-          ]
-        : [200, subscription];
+          }),
+        },
+      ];
     }
     return [404, { error: { type: "invalid_request_error" } }];
   };
@@ -318,8 +324,20 @@ export async function startFakeStripe() {
   const address = server.address();
   origin = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
 
+  /** A signed webhook body and header. */
+  function event(type: string, object: Record<string, unknown>) {
+    const id = `evt_${++next}`;
+    const payload = JSON.stringify({ id, object: "event", type, data: { object } });
+    return { id, payload, signature: signStripePayload(payload) };
+  }
+
   return {
-    apiBase: origin,
+    billing: {
+      secretKey: STRIPE_SECRET_KEY,
+      webhookSecret: STRIPE_WEBHOOK_SECRET,
+      priceId: STRIPE_PRICE_ID,
+      apiBase: origin,
+    },
     customers,
     sessions,
     subscriptions,
@@ -376,11 +394,14 @@ export async function startFakeStripe() {
       if (session === undefined) throw new Error(`No session ${sessionId}`);
       session.expired = true;
     },
-    /** A signed webhook body and header. */
-    event(type: string, object: Record<string, unknown>, id = `evt_${++next}`) {
-      const payload = JSON.stringify({ id, object: "event", type, data: { object } });
-      return { id, payload, signature: signStripePayload(payload) };
+    completed(workspaceId: string, subscriptionId: string) {
+      return event("checkout.session.completed", {
+        object: "checkout.session",
+        client_reference_id: workspaceId,
+        subscription: subscriptionId,
+      });
     },
+    event,
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

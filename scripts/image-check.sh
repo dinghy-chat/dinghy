@@ -9,15 +9,10 @@ name="dinghy-check-$$"
 network="$name"
 work="$(mktemp -d)"
 secrets="$work/secrets"
-failures=0
 platform_args=()
 [ -n "$platform" ] && platform_args=(--platform "$platform")
-
-pass() { echo "ok - $1"; }
-fail() {
-  echo "FAILED - $1"
-  failures=$((failures + 1))
-}
+# shellcheck source=scripts/links.sh
+. "$(dirname "$0")/links.sh"
 
 cleanup() {
   docker ps -aq --filter "name=$name" | xargs -r docker rm -f >/dev/null 2>&1 || true
@@ -115,7 +110,6 @@ case "$mode" in
 *00) pass "the backup is private ($mode)" ;;
 *) fail "the backup has mode $mode" ;;
 esac
-docker run --rm "${platform_args[@]}" -v "$work/backups:/data/backups" --entrypoint sh "$image" -c 'rm -f /data/backups/*'
 
 # A role cannot do more than it should.
 superuser="$(sql "select rolsuper from pg_roles where rolname = 'dinghy_app'")"
@@ -137,8 +131,7 @@ run_role() {
 for role in web worker all; do
   run_role "$role"
   case "$role" in
-  worker) wanted='worker started' ;;
-  all) wanted='worker started' ;;
+  worker | all) wanted='worker started' ;;
   *) wanted='listening' ;;
   esac
   started=0
@@ -166,8 +159,7 @@ page="$(curl -sf "http://127.0.0.1:$port/" || true)"
 grep -q 'id="root"' <<<"$page" && pass "it serves the operator app" || fail "it does not serve the operator app"
 
 # A stop drains. A workspace and an open stream make this real.
-docker exec -e DATABASE_URL="$app_url" -e VALKEY_URL=redis://valkey:6379 -e AUTH_SECRET="$auth_secret" \
-  -e PUBLIC_URL=http://localhost:3000 "$name-web" chat create-operator owner@example.com Owner \
+docker exec "$name-web" chat create-operator owner@example.com Owner \
   --workspace Check --origin http://check.example.com >"$work/operator.log"
 key="$(sql "select public_key from workspace limit 1")"
 token="$(curl -sf -X POST -H 'Origin: http://check.example.com' "http://127.0.0.1:$port/v1/widget/$key/visitors" | sed 's/.*"token":"\([^"]*\)".*/\1/')"
@@ -201,9 +193,4 @@ else
   pass "the image's environment holds no secret"
 fi
 
-echo
-if [ "$failures" != 0 ]; then
-  echo "$failures checks failed"
-  exit 1
-fi
-echo "All checks passed"
+finish_checks

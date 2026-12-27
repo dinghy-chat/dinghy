@@ -6,7 +6,6 @@ import { readStored, store } from "./stored.ts";
 
 const KEY = "dinghy:sound";
 
-/** Without storage, the sound stays on. */
 export function soundOn(): boolean {
   return readStored(KEY) !== "off";
 }

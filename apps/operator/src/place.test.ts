@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 import { countryName, flag, localTime, zoneCity, zoneClock } from "./place.ts";
 
+const winter = new Date("2026-01-15T18:52:00Z");
+
 test("flag turns a country code into its emoji, and anything else into nothing", () => {
   expect(flag("PT")).toBe("🇵🇹");
   expect(flag("US")).toBe("🇺🇸");
@@ -9,19 +11,22 @@ test("flag turns a country code into its emoji, and anything else into nothing",
 });
 
 test("countryName names a country, and keeps a code it cannot name", () => {
-  expect(countryName("FR")).toMatch(/France|Frankreich|Francia/);
+  expect(countryName("FR")).toBe(new Intl.DisplayNames([], { type: "region" }).of("FR"));
   expect(countryName("not a code")).toBe("not a code");
 });
 
 test("localTime gives the time there and the offset from UTC", () => {
-  const winter = new Date("2026-01-15T18:52:00Z");
-  expect(localTime("Europe/Paris", winter)).toMatch(/7:52.*UTC\+1$|19:52, UTC\+1$/);
+  const paris = winter.toLocaleTimeString([], {
+    timeZone: "Europe/Paris",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  expect(localTime("Europe/Paris", winter)).toBe(`${paris}, UTC+1`);
   expect(localTime("UTC", winter)).toMatch(/UTC$/);
   expect(localTime("Mars/Olympus", winter)).toBeNull();
 });
 
 test("zoneClock splits the time from the offset, and zoneCity names the zone's place", () => {
-  const winter = new Date("2026-01-15T18:52:00Z");
   expect(zoneClock("Asia/Kolkata", winter)?.utc).toBe("UTC+5:30");
   expect(zoneClock("Mars/Olympus", winter)).toBeNull();
   expect(zoneCity("America/Sao_Paulo")).toBe("Sao Paulo");
@@ -32,7 +37,6 @@ test("a zone's formatters are made once, and follow the time, a clock change and
   vi.resetModules();
   const made = vi.spyOn(Intl, "DateTimeFormat");
   const { localHour, zoneClock: clock } = await import("./place.ts");
-  const winter = new Date("2026-01-15T18:52:00Z");
   const summer = new Date("2026-07-15T18:52:00Z");
   expect(clock("Europe/Paris", winter)?.utc).toBe("UTC+1");
   expect(localHour("Europe/Paris", winter)).toBe(19);

@@ -35,7 +35,6 @@ const LOGO_TEXT: UploadText = {
   tooLarge: "logoTooLarge",
 };
 
-/** Whether operators see what visitors type before they send it. */
 function TypingPreviewRow({ api }: { api: WorkspaceApi }) {
   const widget = useLoad(() => api.widget(), [api]);
   const [failure, setFailure] = useState<TextId | null>(null);
@@ -67,11 +66,10 @@ function TypingPreviewRow({ api }: { api: WorkspaceApi }) {
   );
 }
 
-/** The address that a team forwards its support email to, so each email starts a conversation. */
 function EmailInboxRow({ api }: { api: WorkspaceApi }) {
   const inbox = useLoad(() => api.emailInbox(), [api]);
   const [turnsOff, setTurnsOff] = useState(false);
-  const { busy, failure, run } = useAction(() => {});
+  const { busy, failure, run } = useAction();
   const address = inbox.data?.address ?? null;
   return (
     <PageRow
@@ -123,11 +121,10 @@ function EmailInboxRow({ api }: { api: WorkspaceApi }) {
   );
 }
 
-/** The version of a self-hosted server, and the newest one when the owner asks. */
 function VersionRow({ api }: { api: WorkspaceApi }) {
   const meta = useLoad(getMeta, []);
   const [found, setFound] = useState<UpdateCheck | null>(null);
-  const { busy, failure, run } = useAction(() => {});
+  const { busy, failure, run } = useAction();
   // Dinghy Cloud updates itself.
   if (meta.data === null || meta.data.billing || meta.data.signup !== null) return null;
   return (
@@ -167,19 +164,18 @@ function formatBytes(bytes: number): string {
   return `${Number((bytes / 1e6).toFixed(1))} MB`;
 }
 
-/** How full one limit is, as a thin bar and words. Near or at the limit, both say so. */
 function Meter({
   label,
   used,
   limit,
-  text,
+  format = String,
   note,
   full,
 }: {
   label: string;
   used: number;
   limit: number;
-  text: string;
+  format?(value: number): string;
   note: TextId;
   /** What to do once nothing is left, which differs for people and for uploads. */
   full: TextId;
@@ -190,7 +186,9 @@ function Meter({
     <div className={`meter ${level}`}>
       <div className="meter-top">
         <span className="meter-label">{label}</span>
-        <span className="meter-value">{text}</span>
+        <span className="meter-value">
+          {t("usageOf", { used: format(used), limit: format(limit) })}
+        </span>
       </div>
       {/* The words above say the same, for screen readers too. */}
       <div className="meter-bar" aria-hidden="true">
@@ -206,18 +204,6 @@ function Meter({
   );
 }
 
-const operatorsText = (usage: Usage) =>
-  t("usageOf", {
-    used: String(usage.operators.used),
-    limit: String(usage.operators.limit),
-  });
-const imagesText = (usage: Usage) =>
-  t("usageOf", {
-    used: formatBytes(usage.uploadBytes.used),
-    limit: formatBytes(usage.uploadBytes.limit),
-  });
-
-/** The plan's limits and how much of each is used, on Dinghy Cloud. */
 export function PlanRow({ usage, workspaceId }: { usage: Usage; workspaceId: string }) {
   return (
     <PageRow
@@ -229,7 +215,6 @@ export function PlanRow({ usage, workspaceId }: { usage: Usage; workspaceId: str
           label={t("usageOperators")}
           used={usage.operators.used}
           limit={usage.operators.limit}
-          text={operatorsText(usage)}
           note="usageOperatorsNote"
           full="usageFullTeam"
         />
@@ -237,7 +222,7 @@ export function PlanRow({ usage, workspaceId }: { usage: Usage; workspaceId: str
           label={t("usageFiles")}
           used={usage.uploadBytes.used}
           limit={usage.uploadBytes.limit}
-          text={imagesText(usage)}
+          format={formatBytes}
           note="usageFilesNote"
           full="usageFullFiles"
         />
@@ -251,7 +236,6 @@ export function PlanRow({ usage, workspaceId }: { usage: Usage; workspaceId: str
 
 type Deletion = WorkspaceSettings["deletion"];
 
-/** "This permanently deletes 312 conversations and 40 images and files. It removes workspace access for 3 team members, ..." */
 function deletionText({ conversations, uploads, members }: Deletion): string {
   return t("deleteWorkspaceCounts", {
     conversations: plural(conversations, "deleteCountConversationsOne", "deleteCountConversations"),
@@ -260,7 +244,6 @@ function deletionText({ conversations, uploads, members }: Deletion): string {
   });
 }
 
-/** The owner deletes the workspace by typing its name, in a dialog. */
 function DeleteRow({
   api,
   name,
@@ -271,7 +254,6 @@ function DeleteRow({
   api: WorkspaceApi;
   name: string;
   endsSubscription: boolean;
-  /** What the delete removes, once the settings have loaded. */
   deletion: Deletion | null;
   onDeleted(): void;
 }) {
@@ -321,9 +303,7 @@ export function DeleteWorkspaceDialog({
 }: {
   api: Pick<WorkspaceApi, "deleteWorkspace">;
   name: string;
-  /** A cloud workspace with a subscription, which the delete ends. */
   endsSubscription: boolean;
-  /** What the delete removes, when it is known. */
   deletion: Deletion | null;
   /** Where to download an export first, when the workspace can export. */
   exportUrl: string | null;
@@ -341,13 +321,7 @@ export function DeleteWorkspaceDialog({
       onDeleted();
     } catch (failure) {
       setBusy(false);
-      setError(
-        failureText(
-          failure,
-          { 400: "deleteWorkspaceFailed", 429: "tooManyRequests" },
-          "deleteWorkspaceFailed",
-        ),
-      );
+      setError(failureText(failure, { 400: "deleteWorkspaceFailed" }, "deleteWorkspaceFailed"));
     }
   };
   const only = deletion?.onlyWorkspace ?? false;
@@ -430,21 +404,19 @@ export function WorkspacePage({
       <TypingPreviewRow api={api} />
       <EmailInboxRow api={api} />
       {usage !== null && <PlanRow usage={usage} workspaceId={api.workspaceId} />}
-      {team.blocked.length > 0 && <BlockedRow api={api} team={team} />}
-      {isOwner && <VersionRow api={api} />}
-      {isOwner && (
-        <PageRow
-          title={t("exportTitle")}
-          help={t("exportHelp")}
-          docs={[{ path: "self-hosting#moving-a-workspace", text: "exportDocsLink" }]}
-        >
-          <a className="pill" href={api.exportUrl} download>
-            {t("exportDownload")}
-          </a>
-        </PageRow>
-      )}
+      <BlockedRow api={api} team={team} />
       {isOwner && (
         <>
+          <VersionRow api={api} />
+          <PageRow
+            title={t("exportTitle")}
+            help={t("exportHelp")}
+            docs={[{ path: "self-hosting#moving-a-workspace", text: "exportDocsLink" }]}
+          >
+            <a className="pill" href={api.exportUrl} download>
+              {t("exportDownload")}
+            </a>
+          </PageRow>
           <h3 className="settings-group">{t("permanentActions")}</h3>
           <DeleteRow
             api={api}

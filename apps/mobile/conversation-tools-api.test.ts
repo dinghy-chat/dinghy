@@ -1,24 +1,11 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { jsonResponse, session } from "./api-fixture.ts";
 import { ConnectionError, DinghyApi, MAX_IMAGE_BYTES } from "./src/api.ts";
-import type { Session } from "./src/types.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 
 const mockedFetch = vi.mocked(fetch);
-const session: Session = {
-  origin: "https://chat.example.com",
-  session: "__Secure-better-auth.session_token=native-session",
-  operator: { id: "operator-1", name: "Ana" },
-  workspace: { id: "workspace-1", name: "Support" },
-};
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 beforeEach(() => {
   mockedFetch.mockReset();

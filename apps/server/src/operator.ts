@@ -13,17 +13,20 @@ import { type Auth, confirmUrl, deliverLinks, redeemSignInToken, signInLink } fr
 import { operator, operatorPicture, operatorTwoFactor, twoFactorRemoval } from "./db/schema.ts";
 import { accessFlags, type Database, operatorWorkspaces, withWorkspace } from "./db/tenant.ts";
 import {
+  binaryBody,
   errorAnswer,
   FORBIDDEN,
   failure,
+  jsonAnswer,
   LINK_INVALID,
   OPERATOR_ERRORS,
   OPERATOR_POST_ERRORS,
+  SMALL_BODY_BYTES,
   TWO_FACTOR_REQUIRED,
   UNAUTHORIZED,
   WRONG_ORIGIN,
 } from "./errors.ts";
-import { emailAddressHash } from "./identity.ts";
+import { auditAccount } from "./identity.ts";
 import { IMPORT_BODY_MAX_BYTES } from "./imports/index.ts";
 import { waitingByWorkspace } from "./inbox-queries.ts";
 import { signInMail, signupMail } from "./letter.ts";
@@ -58,73 +61,69 @@ const meRoute = createRoute({
   security: SESSION,
   summary: "Get the signed-in operator and its workspaces",
   responses: {
-    200: {
-      description: "The operator",
-      content: {
-        "application/json": {
-          schema: z
-            .object({
-              id: z.string(),
+    200: jsonAnswer(
+      "The operator",
+      z
+        .object({
+          id: z.string(),
+          name: z.string(),
+          email: z.string(),
+          // The operator's picture, the same in every workspace. Null with none.
+          pictureUrl: z.string().nullable(),
+          // Set Away, in every workspace: the widget does not count this operator online.
+          away: z.boolean(),
+          workspaces: z.array(
+            z.object({
+              workspaceId: z.string(),
+              role: z.string(),
               name: z.string(),
-              email: z.string(),
-              // The operator's picture, the same in every workspace. Null with none.
-              pictureUrl: z.string().nullable(),
-              // Set Away, in every workspace: the widget does not count this operator online.
-              away: z.boolean(),
-              workspaces: z.array(
-                z.object({
-                  workspaceId: z.string(),
-                  role: z.string(),
-                  name: z.string(),
-                  // The workspace's logo, for the workspace menu. Null with no logo.
-                  logoUrl: z.string().nullable(),
-                  // An owner or admin paused every bot: API keys may not reply or type.
-                  botsPaused: z.boolean(),
-                  // The name of who paused them. Null when bots run, or that account is gone.
-                  botsPausedBy: z.string().nullable(),
-                  // When they were paused. Null when bots run.
-                  botsPausedAt: z.string().nullable(),
-                  // False while a cloud signup waits for payment.
-                  active: z.boolean(),
-                  // True after a cloud subscription ended: operators can read and export only.
-                  readOnly: z.boolean(),
-                  // True for an early cloud signup that waits for the cloud to open. Everything
-                  // works except the widget.
-                  waiting: z.boolean(),
-                  // True while the server's admin has suspended it: nobody can send, the widget
-                  // is off, and operators can read.
-                  suspended: z.boolean(),
-                  // True when the operator is its only owner, so they cannot leave it.
-                  soleOwner: z.boolean(),
-                  // For an only owner: who becomes the owner if they delete their account. Null
-                  // when nobody else is in the workspace, which is then deleted with the account.
-                  heir: z.string().nullable(),
-                }),
-              ),
-              billing: z.boolean(),
-              // How this account's delete is confirmed: `email`, by a link sent to it, or `typed`,
-              // at once after the operator types their email. The app review account is `typed`,
-              // because the reviewer cannot read its mail.
-              deleteConfirmation: z.enum(["email", "typed"]),
-              // Who a suspended workspace's operators write to: Dinghy Cloud's address, or null on
-              // a self-hosted server, whose admin they already know.
-              contact: z.string().nullable(),
-              // `required`: two-step sign-in is on and this session has not passed it yet, so
-              // only the check, this route and sign-out work.
-              twoFactor: z.enum(["off", "on", "required"]),
-              // How many recovery codes are not used yet. Null unless `twoFactor` is `on`.
-              recoveryCodesLeft: z.number().int().nullable(),
-              // When a waiting request removes two-step sign-in, unless someone cancels it. Null
-              // when none waits.
-              removalCompletesAt: z.string().nullable(),
-              // True when a removal request or a reset removed two-step sign-in, and the operator
-              // has not turned it on again or skipped the prompt. Only while `twoFactor` is `off`.
-              asksTwoFactorAgain: z.boolean(),
-            })
-            .openapi("Operator"),
-        },
-      },
-    },
+              // The workspace's logo, for the workspace menu. Null with no logo.
+              logoUrl: z.string().nullable(),
+              // An owner or admin paused every bot: API keys may not reply or type.
+              botsPaused: z.boolean(),
+              // The name of who paused them. Null when bots run, or that account is gone.
+              botsPausedBy: z.string().nullable(),
+              // When they were paused. Null when bots run.
+              botsPausedAt: z.string().nullable(),
+              // False while a cloud signup waits for payment.
+              active: z.boolean(),
+              // True after a cloud subscription ended: operators can read and export only.
+              readOnly: z.boolean(),
+              // True for an early cloud signup that waits for the cloud to open. Everything
+              // works except the widget.
+              waiting: z.boolean(),
+              // True while the server's admin has suspended it: nobody can send, the widget
+              // is off, and operators can read.
+              suspended: z.boolean(),
+              // True when the operator is its only owner, so they cannot leave it.
+              soleOwner: z.boolean(),
+              // For an only owner: who becomes the owner if they delete their account. Null
+              // when nobody else is in the workspace, which is then deleted with the account.
+              heir: z.string().nullable(),
+            }),
+          ),
+          billing: z.boolean(),
+          // How this account's delete is confirmed: `email`, by a link sent to it, or `typed`,
+          // at once after the operator types their email. The app review account is `typed`,
+          // because the reviewer cannot read its mail.
+          deleteConfirmation: z.enum(["email", "typed"]),
+          // Who a suspended workspace's operators write to: Dinghy Cloud's address, or null on
+          // a self-hosted server, whose admin they already know.
+          contact: z.string().nullable(),
+          // `required`: two-step sign-in is on and this session has not passed it yet, so
+          // only the check, this route and sign-out work.
+          twoFactor: z.enum(["off", "on", "required"]),
+          // How many recovery codes are not used yet. Null unless `twoFactor` is `on`.
+          recoveryCodesLeft: z.number().int().nullable(),
+          // When a waiting request removes two-step sign-in, unless someone cancels it. Null
+          // when none waits.
+          removalCompletesAt: z.string().nullable(),
+          // True when a removal request or a reset removed two-step sign-in, and the operator
+          // has not turned it on again or skipped the prompt. Only while `twoFactor` is `off`.
+          asksTwoFactorAgain: z.boolean(),
+        })
+        .openapi("Operator"),
+    ),
     ...OPERATOR_ERRORS,
   },
 });
@@ -136,26 +135,20 @@ const waitingRoute = createRoute({
   summary:
     "Count, in each of the operator's workspaces, the open conversations that wait for a reply",
   responses: {
-    200: {
-      description: "One count for each workspace, as the Inbox counts it",
-      content: {
-        "application/json": {
-          schema: z.object({
-            workspaces: z.array(z.object({ workspaceId: z.string(), waiting: z.number().int() })),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "One count for each workspace, as the Inbox counts it",
+      z.object({
+        workspaces: z.array(z.object({ workspaceId: z.string(), waiting: z.number().int() })),
+      }),
+    ),
     ...OPERATOR_ERRORS,
   },
 });
 
-const pictureAnswer = {
-  description: "The picture's new address, or null with none",
-  content: {
-    "application/json": { schema: z.object({ pictureUrl: z.string().nullable() }) },
-  },
-};
+const pictureAnswer = jsonAnswer(
+  "The picture's new address, or null with none",
+  z.object({ pictureUrl: z.string().nullable() }),
+);
 
 const setPictureRoute = createRoute({
   method: "put",
@@ -163,6 +156,7 @@ const setPictureRoute = createRoute({
   security: SESSION,
   summary:
     "Set your picture from a PNG, JPEG or WebP of at most 2 MB, as the raw request body. The server cuts it to a 128-pixel square and stores it as WebP. Visitors see it next to your replies.",
+  request: { body: binaryBody },
   responses: {
     200: pictureAnswer,
     ...OPERATOR_POST_ERRORS,
@@ -192,7 +186,7 @@ const PUBLIC_IMAGE_PATH = /\/(logo|picture)$/;
 const REPLY_PATH = /\/conversations\/[^/]+\/messages$/;
 /** An import's files travel in its body. */
 const IMPORT_PATH = /\/workspaces\/[^/]+\/imports(\/check)?$/;
-const SMALL_BODY_BYTES = 64 * 1024;
+
 const TEST_PATHS = ["/v1/operator/push-test", "/v1/operator/telegram/test"];
 const TESTS_PER_MINUTE = 5;
 
@@ -253,8 +247,7 @@ export function registerOperatorRoutes(
   const nativeEmailCodes = createNativeEmailCodeLimit(valkey, logger);
 
   /** Sends a link to an operator. On the cloud, any other email gets the signup link instead. */
-  const sendLink = async (email: string, ip: string) => {
-    if (mailer === undefined) return;
+  const sendLink = async (mailer: Mailer, email: string, ip: string) => {
     const [known] = await db
       .select({ id: operator.id })
       .from(operator)
@@ -267,7 +260,7 @@ export function registerOperatorRoutes(
       if ((await rateLimit.hit(name, ip, max, seconds)) !== null) return;
       const mail = signupMail(await signInLink(auth, email, "signup", "email"));
       await mailer.send(email, mail.subject, mail.body, { html: mail.html });
-      audit(logger, "sign_in.no_account", { account: emailAddressHash(email).slice(0, 16), ip });
+      audit(logger, "sign_in.no_account", { account: auditAccount(email), ip });
       return;
     }
     await deliverLinks(
@@ -372,15 +365,10 @@ export function registerOperatorRoutes(
     const ip = c.get("clientIp");
     if (!(await links.attempt(email, ip))) {
       // The account as a short hash, so a log can link attempts without holding anyone's email.
-      audit(
-        logger,
-        "sign_in.limited",
-        { account: emailAddressHash(email).slice(0, 16), ip },
-        "warn",
-      );
+      audit(logger, "sign_in.limited", { account: auditAccount(email), ip }, "warn");
       return tooManyAttempts(c, links);
     }
-    sendLink(email, ip).catch((err: unknown) => {
+    sendLink(mailer, email, ip).catch((err: unknown) => {
       // The owner needs to see a broken mail server.
       logSendFailure(logger, err, "could not send a sign-in link");
     });

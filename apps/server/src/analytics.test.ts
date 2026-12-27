@@ -4,18 +4,16 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
-import { addOperator, signIn } from "../test/operators.ts";
+import { signedInOperator } from "../test/operators.ts";
 import { type AnalyticsResult, readAnalytics } from "./analytics.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { apiKey, conversation, message, operator, visitor } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { isTimeZone } from "./time.ts";
+import { DAY_MS, isTimeZone, MINUTE_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const ORIGIN = new URL(PUBLIC_URL).origin;
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -28,7 +26,6 @@ let seq = 0n;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -39,9 +36,8 @@ afterAll(async () => {
   await database.drop();
 });
 
-async function person(workspaceId: string, name: string, role: "owner" | "member" = "owner") {
-  const added = await addOperator({ auth, owner, name, workspaceId, role });
-  return { id: added.id, cookie: await signIn(app, auth, added.email) };
+function person(workspaceId: string, name: string, role: "owner" | "member" = "owner") {
+  return signedInOperator({ app, auth, owner, name, workspaceId, role });
 }
 
 /** The reply delay starts when the visitor writes, even if the team wrote first. */
@@ -55,7 +51,7 @@ async function seed(
   }: {
     startedAt: Date;
     outreach?: { by: string; visitorAfterMs?: number };
-    reply?: { by: string; afterMs: number };
+    reply?: { by: string; afterMs: number; followedBy?: string };
     status?: "open" | "closed";
   },
 ) {
@@ -100,11 +96,12 @@ async function seed(
   await owner.insert(message).values(line(askedAt, { visitorId }));
   if (reply !== undefined) {
     const at = new Date(askedAt.getTime() + reply.afterMs);
-    await owner.insert(message).values(line(at, { operatorId: reply.by }));
-    // A later reply by someone else changes nothing: only the first one counts.
     await owner
       .insert(message)
-      .values(line(new Date(at.getTime() + MINUTE), { operatorId: reply.by }));
+      .values([
+        line(at, { operatorId: reply.by }),
+        line(new Date(at.getTime() + MINUTE_MS), { operatorId: reply.followedBy ?? reply.by }),
+      ]);
   }
   return conversationId;
 }
@@ -141,7 +138,7 @@ const total = (grid: number[][]) => grid.flat().reduce((sum, value) => sum + val
 test("ratings count each chat once, by its newest answer", async () => {
   const space = await createWorkspace(db, "Rated", []);
   const rae = await person(space.id, "Rae");
-  const startedAt = new Date(Date.now() - DAY);
+  const startedAt = new Date(Date.now() - DAY_MS);
   const rate = async (ratings: ("good" | "bad")[]) => {
     const conversationId = await seed(space.id, { startedAt });
     for (const rating of ratings) {
@@ -195,7 +192,7 @@ describe("a workspace with conversations", () => {
   let sam: { id: string; cookie: string };
   let lea: { id: string; cookie: string };
   const now = Date.now();
-  const recent = new Date(now - 60 * MINUTE);
+  const recent = new Date(now - 60 * MINUTE_MS);
 
   beforeAll(async () => {
     space = await createWorkspace(db, "Busy", []);
@@ -203,38 +200,37 @@ describe("a workspace with conversations", () => {
     lea = await person(space.id, "Lea", "member");
     await seed(space.id, {
       startedAt: recent,
-      reply: { by: sam.id, afterMs: MINUTE },
+      reply: { by: sam.id, afterMs: MINUTE_MS, followedBy: lea.id },
       status: "closed",
     });
     await seed(space.id, {
-      startedAt: new Date(now - 2 * DAY),
-      reply: { by: sam.id, afterMs: 10 * MINUTE },
+      startedAt: new Date(now - 2 * DAY_MS),
+      reply: { by: sam.id, afterMs: 10 * MINUTE_MS },
     });
     await seed(space.id, {
-      startedAt: new Date(now - 3 * DAY),
-      reply: { by: lea.id, afterMs: 2 * MINUTE },
+      startedAt: new Date(now - 3 * DAY_MS),
+      reply: { by: lea.id, afterMs: 2 * MINUTE_MS },
       status: "closed",
     });
-    await seed(space.id, { startedAt: new Date(now - 4 * DAY) });
-    // In the 30-day period only.
+    await seed(space.id, { startedAt: new Date(now - 4 * DAY_MS) });
     await seed(space.id, {
-      startedAt: new Date(now - 20 * DAY),
+      startedAt: new Date(now - 20 * DAY_MS),
       reply: { by: lea.id, afterMs: 30_000 },
       status: "closed",
     });
     // In the 7-day period just before the last 7 days.
     await seed(space.id, {
-      startedAt: new Date(now - 10 * DAY),
-      reply: { by: sam.id, afterMs: 4 * MINUTE },
+      startedAt: new Date(now - 10 * DAY_MS),
+      reply: { by: sam.id, afterMs: 4 * MINUTE_MS },
     });
     // In no period, nor in the 90 days before the 90-day one.
     await seed(space.id, {
-      startedAt: new Date(now - 200 * DAY),
-      reply: { by: sam.id, afterMs: 30 * MINUTE },
+      startedAt: new Date(now - 200 * DAY_MS),
+      reply: { by: sam.id, afterMs: 30 * MINUTE_MS },
     });
     // In the 90 days before the 90-day period only.
     await seed(space.id, {
-      startedAt: new Date(now - 100 * DAY),
+      startedAt: new Date(now - 100 * DAY_MS),
       reply: { by: sam.id, afterMs: 1000 },
     });
   }, 30_000);
@@ -291,8 +287,8 @@ describe("a workspace with conversations", () => {
     expect(perDay).toHaveLength(30);
     expect(perDay.reduce((sum, day) => sum + day.conversations, 0)).toBe(6);
     const counts = new Map(perDay.map((day) => [day.date, day.conversations]));
-    expect(counts.get(localDate(new Date(now - 20 * DAY), "UTC"))).toBe(1);
-    expect(counts.get(localDate(new Date(now - 4 * DAY), "UTC"))).toBe(1);
+    expect(counts.get(localDate(new Date(now - 20 * DAY_MS), "UTC"))).toBe(1);
+    expect(counts.get(localDate(new Date(now - 4 * DAY_MS), "UTC"))).toBe(1);
   });
 
   test("reads days and hours in the operator's time zone", async () => {
@@ -345,7 +341,7 @@ test("a first reply sent with an API key counts under the key's name", async () 
     })
     .returning({ id: apiKey.id });
   const keyId = key?.id ?? "";
-  const startedAt = new Date(Date.now() - DAY);
+  const startedAt = new Date(Date.now() - DAY_MS);
   const conversationId = await seed(space.id, { startedAt });
   seq += 1n;
   await owner.insert(message).values({
@@ -355,7 +351,7 @@ test("a first reply sent with an API key counts under the key's name", async () 
     kind: "text",
     clientId: randomUUID(),
     body: "An answer from the bot",
-    createdAt: new Date(startedAt.getTime() + MINUTE),
+    createdAt: new Date(startedAt.getTime() + MINUTE_MS),
     authorApiKeyId: keyId,
   });
   const { body } = await analytics(space.id, owen.cookie, "days=7&tz=UTC");
@@ -372,8 +368,8 @@ test("a deleted operator's first replies count as a former operator's", async ()
   const owen = await person(space.id, "Owen");
   const gone = await person(space.id, "Gone");
   await seed(space.id, {
-    startedAt: new Date(Date.now() - DAY),
-    reply: { by: gone.id, afterMs: MINUTE },
+    startedAt: new Date(Date.now() - DAY_MS),
+    reply: { by: gone.id, afterMs: MINUTE_MS },
   });
   await owner.update(operator).set({ deletedAt: new Date() }).where(eq(operator.id, gone.id));
   const { body } = await analytics(space.id, owen.cookie, "days=7&tz=UTC");
@@ -384,9 +380,9 @@ test("the previous period is as long as the current one, which ends now", async 
   const space = await createWorkspace(db, "Lengths", []);
   const owen = await person(space.id, "Owen");
   // Before the 7-day period's first day, but within the last 7 days: in neither period.
-  await seed(space.id, { startedAt: new Date(Date.now() - 7 * DAY + MINUTE) });
+  await seed(space.id, { startedAt: new Date(Date.now() - 7 * DAY_MS + MINUTE_MS) });
   // Just over 7 days ago: in the previous period.
-  await seed(space.id, { startedAt: new Date(Date.now() - 7 * DAY - MINUTE) });
+  await seed(space.id, { startedAt: new Date(Date.now() - 7 * DAY_MS - MINUTE_MS) });
   const { body } = await analytics(space.id, owen.cookie, "days=7&tz=UTC");
   expect(body.previous.started).toBe(1);
 });
@@ -419,16 +415,16 @@ test("a time zone is an IANA name that this Node knows", () => {
 test("service rates and report links exclude outreach without a visitor message", async () => {
   const { id } = await createWorkspace(db, "Service", []);
   const { cookie, id: jo } = await person(id, "Jo");
-  const startedAt = new Date(Date.now() - DAY);
+  const startedAt = new Date(Date.now() - DAY_MS);
   const open = await seed(id, { startedAt });
   const closed = await seed(id, { startedAt, status: "closed" });
   const outreach = await seed(id, { startedAt, outreach: { by: jo } });
   const answered = await seed(id, {
     startedAt,
-    outreach: { by: jo, visitorAfterMs: 10 * MINUTE },
-    reply: { by: jo, afterMs: MINUTE },
+    outreach: { by: jo, visitorAfterMs: 10 * MINUTE_MS },
+    reply: { by: jo, afterMs: MINUTE_MS },
   });
-  await seed(id, { startedAt: new Date(Date.now() - 10 * DAY) });
+  await seed(id, { startedAt: new Date(Date.now() - 10 * DAY_MS) });
   const query = "days=7&tz=America/New_York";
   const { body } = await analytics(id, cookie, query);
   expect(body).toMatchObject({

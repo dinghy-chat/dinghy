@@ -147,14 +147,14 @@ const routes = () =>
     ],
     [
       `${API}/v2/mailboxes/85/saved-replies?includeChatReplies=true`,
-      { json: [{ id: 3, name: "Refund policy", preview: "Our refund" }] },
+      { json: [{ id: 3, name: "Refund policy!", preview: "Our refund" }] },
     ],
     [
       `${API}/v2/mailboxes/85/saved-replies/3`,
       {
         json: {
           id: 3,
-          name: "Refund policy",
+          name: "Refund policy!",
           text: "Our refund policy<br />is 30 days.",
           chatText: null,
         },
@@ -305,6 +305,25 @@ describe("the Help Scout source", () => {
     ]);
   });
 
+  test("saved replies continue across mailbox pages", async () => {
+    const map = routes();
+    const next = `${API}/v2/mailboxes?page=2`;
+    map.set(
+      `${API}/v2/mailboxes`,
+      hal("mailboxes", [{ id: 85 }], { _links: { next: { href: next } } }),
+    );
+    map.set(next, hal("mailboxes", [{ id: 86 }]));
+    map.set(`${API}/v2/mailboxes/86/saved-replies?includeChatReplies=true`, { json: [{ id: 4 }] });
+    map.set(`${API}/v2/mailboxes/86/saved-replies/4`, {
+      json: { name: "Welcome!", chatText: "Hi" },
+    });
+    const { items } = await readAll(["savedReplies"], fakeTool(map));
+    expect(items).toEqual([
+      { kind: "savedReply", shortcut: "refund-policy", text: "Our refund policy\nis 30 days." },
+      { kind: "savedReply", shortcut: "welcome", text: "Hi" },
+    ]);
+  });
+
   test("a long thread comes in pages of at most 100 messages, following the threads' next link", async () => {
     const long = Array.from({ length: 130 }, (_, index) =>
       thread(5000 + index, {
@@ -325,6 +344,8 @@ describe("the Help Scout source", () => {
       ]),
     );
     const { items, pages } = await readAll(["conversations"], tool);
+    expect(messagesOf(pages.at(-1) ?? [])).toHaveLength(10);
+    expect(messagesOf(items)).toHaveLength(130);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(130);
     for (const one of pages) expect(messagesOf(one).length).toBeLessThanOrEqual(100);
   });

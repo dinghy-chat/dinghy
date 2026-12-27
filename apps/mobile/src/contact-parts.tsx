@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { t } from "../../operator/src/text.ts";
-import { elapsedLabel } from "./common";
+import { elapsedLabel, visitorName } from "./common";
 import {
   type DetailRow,
   detailRows,
@@ -28,16 +28,9 @@ import { Icon } from "./icon";
 import { useHardwareBack } from "./tab-pane";
 import type { Palette } from "./theme";
 
-// The parts of a contact's page that show pages and details: one line each, then everything on
-// a screen of its own. Also the compact bar and the copy feedback the contact uses.
-
 type ContactDetail = components["schemas"]["ContactDetail"];
 
 const COPIED_MS = 1400;
-
-function contactName(contact: Pick<ContactDetail, "email" | "name">): string {
-  return contact.name || contact.email || t("visitorAnonymous");
-}
 
 function dateTime(value: string): string {
   return new Date(value).toLocaleString([], {
@@ -80,7 +73,6 @@ export function CopiedToast({ palette, visible }: { palette: Palette; visible: b
   );
 }
 
-/** The bar on top of a contact and of its full lists: back, the title and an optional action. */
 export function CompactBar({
   backLabel,
   onBack,
@@ -130,7 +122,6 @@ function openLink(link: string) {
   void Linking.openURL(link).catch(() => undefined);
 }
 
-/** One page, or one run of the same page, on a single line: its name, its path, and when. */
 export function PageLine({
   copy,
   palette,
@@ -193,7 +184,6 @@ function detailKey(row: DetailRow): string {
   return row.userId ? t("userIdTitle") : row.key;
 }
 
-/** One detail from the site on one line: the key, and the value cut in the middle. */
 export function DetailLine({
   copy,
   palette,
@@ -286,7 +276,7 @@ export function FullList({
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.paper }]}>
       <CompactBar
-        backLabel={contactName(contact)}
+        backLabel={visitorName(contact)}
         onBack={onBack}
         palette={palette}
         title={t(kind === "pages" ? "pagesVisited" : "contactDetails")}

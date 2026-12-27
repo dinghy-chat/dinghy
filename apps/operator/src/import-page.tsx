@@ -2,27 +2,17 @@
 import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ImportJob, ImportKind, ImportPreview, Member, Role, WorkspaceApi } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { ConnectionField, FileField } from "./import-fields.tsx";
+import { ConnectionField, FailureNote, FileField } from "./import-fields.tsx";
 import { countText, ImportJobView, importFailure, KIND_TEXT, PastImports } from "./import-job.tsx";
 import { IMPORT_TOOLS, type ImportTool, importTool, offeredKinds } from "./import-tools.ts";
 import { useLoad, usePolling } from "./load.ts";
 import { InviteDialog } from "./team.tsx";
 import { oneOrMany, t } from "./text.ts";
-import { Choices, ErrorNote, Loading, Page, PageRow } from "./ui.tsx";
+import { Choices, Loading, Page, PageRow } from "./ui.tsx";
 
 type Credential = Record<string, string>;
 
 type Step = { at: "pick" } | { at: "setup"; tool: ImportTool } | { at: "job"; job: ImportJob };
-
-function FailureNote({ text }: { text: string | null }) {
-  if (text === null) return null;
-  if (text === t("offInDemo")) return <ErrorNote text="offInDemo" />;
-  return (
-    <p className="bad" role="alert">
-      {text}
-    </p>
-  );
-}
 
 function ToolIcon({ tool }: { tool: ImportTool }) {
   return (
@@ -553,10 +543,7 @@ export function ImportPage(props: ImportPageProps) {
           <ImportJobView
             api={api}
             jobId={step.job.id}
-            onAgain={(source) => {
-              const tool = importTool(source);
-              setStep(tool === undefined ? { at: "pick" } : { at: "setup", tool });
-            }}
+            onAgain={(tool) => setStep({ at: "setup", tool })}
             onDone={toPick}
             onEnded={jobs.reload}
           />

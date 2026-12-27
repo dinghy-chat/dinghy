@@ -1,10 +1,11 @@
 import { z } from "@hono/zod-openapi";
+import { readAs } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
   type ImportSource,
   PAGE_MESSAGES_MAX,
-  SourceError,
+  UNKNOWN,
 } from "./source.ts";
 
 const CUSTOMERS_PER_PAGE = 100;
@@ -55,7 +56,6 @@ type PapercupsMessage = z.infer<typeof Message>;
 const ConversationHeader = z.object({ id: z.string() });
 const Conversation = z.object({
   id: z.string(),
-  status: z.string().nullish(),
   subject: z.string().nullish(),
   created_at: z.string(),
   closed_at: z.string().nullish(),
@@ -67,16 +67,8 @@ const Conversation = z.object({
 
 const base = (credential: PapercupsCredential) => `${credential.instanceUrl}/api/v1`;
 
-async function read<T extends z.ZodType>(
-  http: ImportHttp,
-  url: string,
-  schema: T,
-): Promise<z.infer<T>> {
-  const parsed = schema.safeParse(await http.json(url));
-  if (!parsed.success)
-    throw new SourceError("Papercups' answer was not in the shape Dinghy reads.");
-  return parsed.data;
-}
+const read = <T extends z.ZodType>(http: ImportHttp, url: string, schema: T) =>
+  readAs(http, url, schema, "Papercups");
 
 /** Papercups writes most times without a zone, in UTC. */
 const utc = (value: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
@@ -87,7 +79,7 @@ function contactItem(customer: z.infer<typeof Customer>): Imported {
     sourceId: customer.id,
     email: customer.email || null,
     name: customer.name || null,
-    appUserId: customer.external_id || null,
+    appUserId: customer.external_id === undefined ? UNKNOWN : customer.external_id || null,
     attributes: customer.phone ? { phone: customer.phone } : {},
     createdAt: customer.created_at ? utc(customer.created_at) : null,
   };

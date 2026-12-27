@@ -40,6 +40,11 @@ describe("aroundWords", () => {
     expect(aroundWords("Where is my invoice?", "invoice")).toBe("Where is my invoice?");
   });
 
+  test("a lead without spaces never starts with half an emoji", () => {
+    const tail = `${"a".repeat(23)}invoice`;
+    expect(aroundWords(`😀${tail}`, "invoice")).toBe(`…${tail}`);
+  });
+
   test("starts a long lead at a whole word", () => {
     const text = "Hello there, I bought the yearly plan last week and the invoice is wrong";
     expect(aroundWords(text, "invoice")).toBe("…plan last week and the invoice is wrong");

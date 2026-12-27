@@ -51,7 +51,6 @@ function onCampaign<S extends z.ZodObject>(
 ): Tool {
   return tool({
     ...spec,
-    input: spec.input,
     run(input, { workspaceId, actor }) {
       const ref = refFromInput(input as z.infer<typeof Ref>);
       return ref === null

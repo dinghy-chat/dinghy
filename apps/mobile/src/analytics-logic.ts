@@ -131,10 +131,16 @@ export function medianChange(numbers: Analytics, days: AnalyticsDays): Change {
   };
 }
 
+// Older self-hosted servers only returned the number of chats started.
+export const replyTotal = (period: Pick<Analytics, "withVisitor" | "started">) =>
+  period.withVisitor ?? period.started;
+
 export function fastChange(numbers: Analytics, days: AnalyticsDays): Change {
-  if (numbers.started === 0 || numbers.previous.started === 0) return null;
-  const now = shareOf(numbers.firstReply.fast, numbers.started);
-  const before = shareOf(numbers.previous.firstReply.fast, numbers.previous.started);
+  const total = replyTotal(numbers);
+  const previousTotal = replyTotal(numbers.previous);
+  if (total === 0 || previousTotal === 0) return null;
+  const now = shareOf(numbers.firstReply.fast, total);
+  const before = shareOf(numbers.previous.firstReply.fast, previousTotal);
   const points = Math.round((now - before) * 100);
   if (points === 0) {
     return { text: `${t("changeSame")} ${t("vsPrevious", { days })}`, kind: "neutral" };
@@ -166,6 +172,7 @@ export function metricCell(metric: Metric, numbers: Analytics, days: AnalyticsDa
       change: startedChange(numbers, days),
     };
   }
+  const total = replyTotal(numbers);
   if (metric === "median") {
     return {
       title: t("statMedian"),
@@ -175,7 +182,7 @@ export function metricCell(metric: Metric, numbers: Analytics, days: AnalyticsDa
           : replyTime(firstReply.medianSeconds),
       detail:
         firstReply.p90Seconds === null
-          ? countOf(answered, started)
+          ? countOf(answered, total)
           : t("mobileStatP90", { time: replyTime(firstReply.p90Seconds) }),
       change: medianChange(numbers, days),
     };
@@ -183,15 +190,15 @@ export function metricCell(metric: Metric, numbers: Analytics, days: AnalyticsDa
   if (metric === "fast") {
     return {
       title: t("statFast"),
-      value: percent(shareOf(firstReply.fast, started)),
-      detail: countOf(firstReply.fast, started),
+      value: total === 0 ? "—" : percent(shareOf(firstReply.fast, total)),
+      detail: countOf(firstReply.fast, total),
       change: fastChange(numbers, days),
     };
   }
   return {
     title: t("statAnswered"),
-    value: percent(shareOf(answered, started)),
-    detail: countOf(answered, started),
+    value: total === 0 ? "—" : percent(shareOf(answered, total)),
+    detail: countOf(answered, total),
     change: null,
   };
 }
@@ -215,6 +222,7 @@ export function metricDetail(
       ],
     };
   }
+  const total = replyTotal(numbers);
   if (metric === "median") {
     const time = (seconds: number | null) =>
       seconds === null ? t("mobileMetricNone") : replyTime(seconds);
@@ -223,26 +231,34 @@ export function metricDetail(
       rows: [
         [t("mobileMetricMedian"), time(firstReply.medianSeconds)],
         [t("mobileMetricP90"), time(firstReply.p90Seconds)],
-        [t("mobileMetricAnsweredCount"), countOf(answered, started)],
+        [t("mobileMetricAnsweredCount"), countOf(answered, total)],
         [before, time(previous.firstReply.medianSeconds)],
       ],
     };
   }
   if (metric === "fast") {
-    const rows: [string, string][] = [[t("mobileMetricFast"), countOf(firstReply.fast, started)]];
-    if (previous.started > 0) {
+    const rows: [string, string][] = [[t("mobileMetricFast"), countOf(firstReply.fast, total)]];
+    const previousTotal = replyTotal(previous);
+    if (previousTotal > 0) {
       rows.push([
         before,
-        `${percent(shareOf(previous.firstReply.fast, previous.started))}, ${countOf(previous.firstReply.fast, previous.started)}`,
+        `${percent(shareOf(previous.firstReply.fast, previousTotal))}, ${countOf(previous.firstReply.fast, previousTotal)}`,
       ]);
     }
-    return { help: t("mobileMetricFastHelp"), rows };
+    return {
+      help: t(numbers.withVisitor === undefined ? "mobileMetricFastHelp" : "statFastHelp"),
+      rows,
+    };
   }
   return {
-    help: t("mobileMetricAnsweredHelp"),
+    help: t(
+      numbers.withVisitor === undefined
+        ? "mobileMetricAllAnsweredHelp"
+        : "mobileMetricAnsweredHelp",
+    ),
     rows: [
-      [t("mobileMetricGotReply"), countOf(answered, started)],
-      [t("mobileMetricNoReply"), countOf(started - answered, started)],
+      [t("mobileMetricGotReply"), countOf(answered, total)],
+      [t("mobileMetricNoReply"), countOf(total - answered, total)],
     ],
   };
 }

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { type BusinessHours, WEEKDAYS } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { untilWaiting } from "../test/locks.ts";
+import { seededRandom } from "../test/random.ts";
 import { SITE } from "../test/visitors.ts";
 import { type CampaignRow, campaignRow } from "./campaign-checks.ts";
 import { enterBatch, enterCampaign } from "./campaign-entry.ts";
@@ -28,7 +30,7 @@ import {
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import { noLive } from "./live.ts";
-import { DAY_MS, HOUR_MS } from "./time.ts";
+import { HOUR_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 let database: TestDatabase;
@@ -40,7 +42,6 @@ let formerMember: string;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 5).db;
   owner = database.connect("migrator").db;
@@ -59,9 +60,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-afterAll(async () => {
-  await database.drop();
-});
+afterAll(() => database.drop());
 
 /** A workspace with one member, and one who left. */
 async function newSpace(name: string): Promise<NewWorkspace> {
@@ -88,7 +87,7 @@ type Author = { authorOperatorId: string } | { authorApiKeyId: string };
 async function newCampaign(
   workspaceId: string,
   definition: CampaignDefinition,
-  { status = "live", ...author }: { status?: CampaignStatus } & Author,
+  { status = "live", ...author }: { status?: CampaignStatus; id?: string } & Author,
 ) {
   const [made] = await owner
     .insert(campaign)
@@ -100,15 +99,8 @@ async function newCampaign(
 
 // The same rules as one contact at a time --------------------------------------------------------
 
-/** Numbers that look random and are the same on each run, so a failure repeats (mulberry32). */
 function randomFrom(seed: number) {
-  let state = seed;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
+  const next = seededRandom(seed);
   const chance = (part: number) => next() < part;
   const upTo = (most: number) => Math.floor(next() * (most + 1));
   const pick = <T>(from: readonly T[]): T => {
@@ -122,19 +114,23 @@ type Random = ReturnType<typeof randomFrom>;
 
 const SEED = 42;
 const SCENARIOS = 16;
+// Variant assignment hashes both IDs, so each scenario needs stable campaign and visitor IDs.
+const scenarioId = (scenario: number, index: number) =>
+  `00000000-0000-4000-8000-${String(scenario).padStart(6, "0")}${String(index).padStart(6, "0")}`;
 const CONTACTS = 30;
 const ZONES = ["Europe/Paris", "America/Los_Angeles", "Asia/Tokyo", "Pacific/Auckland", null];
 
 /** Contacts whose fields, conversations and events differ, some of them blocked. */
-async function randomContacts(workspaceId: string, random: Random) {
+async function randomContacts(workspaceId: string, random: Random, scenario: number) {
   const contacts = await owner
     .insert(visitor)
     .values(
-      Array.from({ length: CONTACTS }, () => ({
+      Array.from({ length: CONTACTS }, (_, index) => ({
+        id: scenarioId(scenario, index + 1),
         workspaceId,
         ...(random.chance(0.7) ? { userId: randomUUID() } : { tokenHash: randomUUID() }),
         name: random.pick(["Ada Lovelace", " Bob ", "", null]),
-        email: random.chance(0.6) ? `${randomUUID()}@example.com` : null,
+        email: random.chance(0.6) ? `contact-${scenario}-${index}@example.com` : null,
         locale: random.pick(["en", "fr", "de", null] as const),
         country: random.pick(["FR", "US", null]),
         timeZone: random.pick(ZONES),
@@ -167,8 +163,9 @@ async function randomContacts(workspaceId: string, random: Random) {
         visitorId,
         name: "export.finished",
         count: 1 + random.upTo(5),
-        firstAt: new Date(Date.now() - 90 * HOUR_MS),
-        lastAt: new Date(Date.now() - random.upTo(80) * HOUR_MS),
+        // The older_than condition compares these times with the database clock.
+        firstAt: sql`now() - interval '90 hours'`,
+        lastAt: sql`now() - ${random.upTo(80)}::int * interval '1 hour'`,
       })),
   );
   return { ids, conversations: new Map(conversations.map((one) => [one.visitorId, one.id])) };
@@ -356,10 +353,7 @@ describe("a batch of a run", () => {
   test("writes what each contact alone would, for random campaigns and contacts", async () => {
     const random = randomFrom(SEED);
     const outcomes = new Set<string>();
-    // One clock for both ways, so the times they write are the same ones. It stands at noon, so a
-    // run at another hour meets the same send windows.
-    const noon = Date.now() - (Date.now() % DAY_MS) + DAY_MS / 2;
-    vi.useFakeTimers({ toFake: ["Date"], now: noon });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-16T12:00:00Z") });
     for (let scenario = 0; scenario < SCENARIOS; scenario += 1) {
       const space = await newSpace(`Company ${scenario}`);
       const keys = await owner
@@ -384,12 +378,11 @@ describe("a batch of a run", () => {
         ...keys.map((key) => ({ authorApiKeyId: key.id })),
       ]);
       const hours = random.pick([[], [["00:00", "24:00"]]] as [string, string][][]);
-      const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
       await owner.insert(businessHours).values({
         workspaceId: space.id,
         enabled: true,
         timeZone: "Europe/Paris",
-        week: { ...Object.fromEntries(days.map((day) => [day, hours])) } as never,
+        week: Object.fromEntries(WEEKDAYS.map((day) => [day, hours])) as BusinessHours["week"],
       });
       if (random.chance(0.5)) {
         await owner.insert(webhook).values({
@@ -409,15 +402,16 @@ describe("a batch of a run", () => {
           campaignsPausedAt: random.chance(0.1) ? new Date() : null,
         })
         .where(eq(workspace.id, space.id));
-      const contacts = await randomContacts(space.id, random);
+      const contacts = await randomContacts(space.id, random, scenario);
       const definition = randomDefinition(random);
       const id = await newCampaign(space.id, definition, {
+        id: scenarioId(scenario, 0),
         status: random.pick(["live", "live", "live", "live", "live", "paused", "ended"] as const),
         ...author,
       });
       const other = await newCampaign(space.id, definitionOf(), { authorOperatorId: member });
       await randomHistory(space.id, [id, other, null], contacts, random);
-      const options = { runId: null, delay: random.chance(0.2) ? "1h" : undefined };
+      const options = { delay: random.chance(0.2) ? "1h" : undefined };
       const ids = contacts.ids.toSorted();
 
       const alone = await writesOf(space.id, id, ids, async (tx, found, botsPaused) => {
@@ -504,9 +498,6 @@ describe("a run", () => {
       while (idle < 5) idle = (await runCampaignRuns(workerDb, db, noLive, 5)) ? 0 : idle + 1;
     };
     await Promise.all([work(), work()]);
-    while (await runCampaignRuns(workerDb, db, noLive, 5)) {
-      /* The last contacts, when both workers gave up while the other held the run. */
-    }
     await expectEachOnce(space.id, campaignId);
   });
 
@@ -549,14 +540,8 @@ describe("a run", () => {
 
   test("a pause that commits while a batch waits for the lock writes nothing, and the resume goes on", async () => {
     const { space, campaignId } = await newRun();
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let ready = () => {};
-    const locked = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { promise: locked, resolve: ready } = Promise.withResolvers<void>();
     const pausing = withWorkspace(db, space.id, async (tx) => {
       await lockForSend(tx, space.id, []);
       await tx.update(campaign).set({ status: "paused" }).where(eq(campaign.id, campaignId));
@@ -566,10 +551,12 @@ describe("a run", () => {
     await locked;
     // The batch read the campaign as live, and now waits for the workspace.
     const running = runCampaignRuns(workerDb, db, noLive, 5);
-    await untilWaiting(db);
-    release();
-    await pausing;
-    await running;
+    try {
+      await untilWaiting(db);
+    } finally {
+      release();
+      await Promise.all([pausing, running]);
+    }
     expect(await messagesOf(campaignId)).toHaveLength(0);
     await owner.update(campaign).set({ status: "live" }).where(eq(campaign.id, campaignId));
     while (await runCampaignRuns(workerDb, db, noLive, 5)) {

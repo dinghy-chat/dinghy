@@ -41,7 +41,6 @@ test("every file in ee/ points to ee/LICENSE", () => {
   expect(missing).toEqual([]);
 });
 
-// Core reaches the cloud's code only through its entry point and the cloud's screens.
 test("core imports ee/ only through ee/server/index.ts and ee/operator/", () => {
   const imports = sourceFiles("apps")
     .filter((file) => !file.includes("node_modules"))

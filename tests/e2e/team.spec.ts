@@ -3,14 +3,10 @@ import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { openLink, signedIn, signInOn, signOut } from "./links.ts";
 import { openSettings, settingsList } from "./settings.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
-
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
 test.beforeAll(async () => {
-  server = await startE2EServer({
-    "/plain": { html: `<!doctype html><title>Host</title>${SNIPPET}` },
-  });
+  server = await startE2EServer({});
   await server.createOperator("owner@example.com");
 });
 
@@ -25,14 +21,14 @@ async function pick(page: Page, label: string, choice: string) {
 }
 
 /** Invites an email from Settings. The server emails the invite, and this returns its link. */
-async function invite(page: Page, email: string, role: "Member" | "Admin" = "Member") {
+async function invite(page: Page, email: string) {
   const before = server.mail.filter((one) => one.to === email).length;
   await openSettings(page, "Team");
   await page.getByRole("button", { name: "Invite someone" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("We'll email them a link to join.")).toBeVisible();
   await dialog.getByLabel("Email").fill(email);
-  await dialog.getByRole("radio", { name: role }).check();
+  await dialog.getByRole("radio", { name: "Member" }).check();
   await dialog.getByRole("button", { name: "Send invite" }).click();
   await expect(dialog.getByRole("status")).toHaveText(`Invite sent${email} has 7 days to join.`);
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -49,7 +45,7 @@ async function joinAsNew(browser: Browser, url: string, name: string): Promise<P
   await page.goto(url);
   await expect(page.getByRole("heading", { name: /^Join / })).toBeVisible();
   await expect(
-    page.getByText(`invited ${name.toLowerCase()}@example.com to join as`, { exact: false }),
+    page.getByText(`invited ${name.toLowerCase()}@example.com to join as`),
   ).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveCount(0);
   await expect(page.getByLabel(/password/i)).toHaveCount(0);
@@ -66,14 +62,12 @@ test("an owner invites a member, assigns a chat to them, then removes them @smok
   const url = await invite(boss, "ben@example.com");
   const member = await joinAsNew(browser, url, "Ben");
 
-  // A member sees the team, and no settings for the widget.
   await openSettings(member, "Team");
   await expect(member.locator(".members .email-cell").getByText("ben@example.com")).toBeVisible();
   await expect(settingsList(member).getByRole("link", { name: "Install" })).toHaveCount(0);
   await expect(member.getByText("Invite someone")).toHaveCount(0);
   await member.getByRole("button", { name: "Inbox", exact: true }).click();
 
-  // The same link does not work twice.
   const stranger = await (await browser.newContext()).newPage();
   await stranger.goto(url);
   await expect(
@@ -83,11 +77,10 @@ test("an owner invites a member, assigns a chat to them, then removes them @smok
 
   await server.seedConversations(1, "assign me");
   await boss.reload();
-  await boss.locator(".row", { hasText: "assign me" }).click();
+  const assigned = boss.locator(".row", { hasText: "assign me" });
+  await assigned.click();
   await pick(boss, "Who answers", "Ben");
-  await expect(
-    boss.locator(".row", { hasText: "assign me" }).getByRole("img", { name: "Ben" }),
-  ).toBeVisible();
+  await expect(assigned.getByRole("img", { name: "Ben" })).toBeVisible();
   // The member's open app learns this from the stream.
   await expect(
     member.locator(".row", { hasText: "assign me" }).getByRole("img", { name: "Ben" }),
@@ -99,9 +92,8 @@ test("an owner invites a member, assigns a chat to them, then removes them @smok
   await boss.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(boss.locator(".members .email-cell").getByText("ben@example.com")).toHaveCount(0);
   await boss.getByRole("button", { name: "Inbox", exact: true }).click();
-  await expect(
-    boss.locator(".row", { hasText: "assign me" }).getByRole("img", { name: "Ben" }),
-  ).toHaveCount(0);
+  await expect(assigned).toBeVisible();
+  await expect(assigned.getByRole("img", { name: "Ben" })).toHaveCount(0);
 
   await member.reload();
   await expect(member.getByText("You are not in a workspace on this server.")).toBeVisible();
@@ -117,13 +109,11 @@ test("an owner changes the allowed sites and replaces the secret", async ({ brow
       .locator("pre"),
   ).toContainText("data-key=");
 
-  // Each saved site is a card, and the field shows only after "Add a site".
   const cards = boss.locator(".site-card");
   await expect(cards).toHaveCount(1);
   const field = boss.getByRole("textbox", { name: "Website address" });
   await expect(field).toHaveCount(0);
 
-  // A bad site is refused, and Cancel closes the field.
   await boss.getByRole("button", { name: "Add a site" }).click();
   await expect(field).toBeFocused();
   await field.fill("not a site");
@@ -135,7 +125,6 @@ test("an owner changes the allowed sites and replaces the secret", async ({ brow
   await boss.getByRole("button", { name: "Cancel" }).click();
   await expect(field).toHaveCount(0);
 
-  // A good one saves at once and becomes a card.
   await boss.getByRole("button", { name: "Add a site" }).click();
   await field.fill("https://second.example.com");
   await field.press("Enter");
@@ -146,7 +135,6 @@ test("an owner changes the allowed sites and replaces the secret", async ({ brow
   await expect(boss).toHaveURL(/\/settings\/install\?workspace=/);
   await expect(cards.nth(1)).toHaveText("https://second.example.com");
 
-  // Remove a site.
   await boss.getByRole("button", { name: "Remove https://second.example.com" }).click();
   await expect(boss.locator(".toast")).toHaveText("Site removed.");
   await expect(cards).toHaveCount(1);
@@ -154,7 +142,6 @@ test("an owner changes the allowed sites and replaces the secret", async ({ brow
   await expect(boss).toHaveURL(/\/settings\/install\?workspace=/);
   await expect(cards).toHaveCount(1);
 
-  // The secret is masked until the eye shows it, and replacing it asks first.
   const secret = boss.getByRole("textbox", { name: "Identity signing secret" });
   await expect(secret).toHaveAttribute("type", "password");
   await boss.getByRole("button", { name: "Show the secret" }).click();
@@ -215,7 +202,6 @@ test("revoking an invite asks first, and someone signed in as another email cann
   await expect(
     other.getByText(
       "This invite is for rex@example.com, but you are signed in as owner@example.com.",
-      { exact: false },
     ),
   ).toBeVisible();
   await expect(other.getByRole("button", { name: /^Join / })).toHaveCount(0);
@@ -244,12 +230,9 @@ test("someone with an account joins a second workspace and switches between them
   const other = await server.createSecondWorkspace("Other", "multi@example.com");
   const page = await signedIn(browser, server, "multi@example.com");
   await page.goto(url);
-  await expect(
-    page.getByText("invited multi@example.com to join as", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByText("invited multi@example.com to join as")).toBeVisible();
   await page.getByRole("button", { name: /^Join / }).click();
 
-  // The workspace pill opens a menu of both, with a check on the current one.
   const switcher = page.getByRole("button", { name: /^Workspace:/ });
   await expect(switcher).toHaveAccessibleName("Workspace: E2E");
   await switcher.click();
@@ -269,7 +252,9 @@ test("someone with an account joins a second workspace and switches between them
   await expect(switcher).toHaveAccessibleName("Workspace: Other");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Other" })).toBeVisible();
-  expect(other.id).not.toBe(server.workspaceId());
+  // An inbox with no selected chat omits the workspace from its address.
+  await openSettings(page, "Team");
+  await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === other.id);
 });
 
 test("an open app sees team changes, and a removal opens the other workspace", async ({
@@ -321,7 +306,6 @@ test("an open app sees team changes, and a removal opens the other workspace", a
     }
   }).toPass();
 
-  // A removal ends this workspace for them and leaves them signed in to the other one.
   await boss.getByRole("button", { name: "Remove two@example.com" }).click();
   await boss.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(boss.locator(".members .email-cell").getByText("two@example.com")).toHaveCount(0);
@@ -332,26 +316,30 @@ test("an open app sees team changes, and a removal opens the other workspace", a
   await server.closeConversations();
 });
 
-test("a window whose session ended elsewhere reconnects with the new one", async ({ browser }) => {
-  const first = await signedIn(browser, server, "owner@example.com");
-  const second = await first.context().newPage();
+test("a window whose session ended elsewhere reconnects with the new one", async ({
+  page: first,
+  context,
+}) => {
+  const connected = () =>
+    first.waitForResponse((response) => response.url().includes("/stream") && response.ok());
+  const original = connected();
+  await signInOn(first, server, "owner@example.com");
+  await original;
+  const second = await context.newPage();
   await second.goto(server.apiOrigin);
   await signOut(second);
+  const reconnected = connected();
   await signInOn(second, server, "owner@example.com");
 
   // The next event ends the first window's old stream, and a later one must still arrive.
   await server.seedConversations(1, "after sign in");
   await server.wakeOperators();
   await expect(first.getByRole("button", { name: "Your account" })).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        await server.wakeOperators();
-        return first.locator(".row", { hasText: "after sign in" }).count();
-      },
-      { timeout: 10_000 },
-    )
-    .toBe(1);
+  await reconnected;
+  await expect(first.locator(".row", { hasText: "after sign in" })).toBeVisible();
+  await server.seedConversations(1, "after reconnect");
+  await server.wakeOperators();
+  await expect(first.locator(".row", { hasText: "after reconnect" })).toBeVisible();
   await server.closeConversations();
 });
 
@@ -457,7 +445,6 @@ test("the user menu opens the profile, which saves a new name", async ({ browser
   await expect(page.getByRole("status")).toHaveText("Saved.");
   await expect(page.locator(".me")).toContainText("Olive Owner");
 
-  // The menu's other item signs out.
   await signOut(page);
   await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
   await page.context().close();

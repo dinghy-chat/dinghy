@@ -1,27 +1,29 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { pino } from "pino";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { captureAudit } from "../test/audit.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, fromOwnAddress, withKey } from "../test/requests.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
-import { apiKey, message, workspace } from "./db/schema.ts";
+import { apiKey, event, message, workspace } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { noLive } from "./live.ts";
 import { localStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const logger = pino({ level: "silent" });
+const { logger, lines } = captureAudit();
+const wakes: string[] = [];
+let directory: string;
 const ok = async () => {};
 
 let database: TestDatabase;
@@ -36,10 +38,10 @@ let ownerA: { id: string; cookie: string };
 let agentA: { id: string; cookie: string };
 let ownerB: { id: string; cookie: string };
 
-const inA = (path = "") => `/v1/operator/workspaces/${a.id}${path}`;
-const inB = (path = "") => `/v1/operator/workspaces/${b.id}${path}`;
+const inA = (path: string) => `/v1/operator/workspaces/${a.id}${path}`;
+const inB = (path: string) => `/v1/operator/workspaces/${b.id}${path}`;
 
-async function makeKey(name: string, space = a, as = ownerA.cookie) {
+async function makeKey(name: string, replyMode?: "send", space = a, as = ownerA.cookie) {
   const response = await asOperator(
     app,
     as,
@@ -47,39 +49,42 @@ async function makeKey(name: string, space = a, as = ownerA.cookie) {
     `/v1/operator/workspaces/${space.id}/api-keys`,
     {
       name,
+      replyMode,
     },
   );
   expect(response.status).toBe(201);
-  const made = (await response.json()) as { id: string; name: string; token: string };
-  // A new key drafts. These tests are about what a key that sends can reach.
-  await setReplyMode(owner, made.id, "send");
-  return made;
+  return (await response.json()) as { id: string; name: string; token: string };
 }
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   valkey = new Redis(VALKEY_URL);
+  directory = await mkdtemp(join(tmpdir(), "dinghy-keys-"));
   app = createApp({
+    alerts: { emailAvailable: false, secret: AUTH_SECRET },
+    live: {
+      ...noLive,
+      wake(id) {
+        wakes.push(id);
+      },
+    },
     db,
     logger,
     auth,
     checks: { postgres: ok, valkey: ok },
     uploads: createUploads({
-      store: localStore(await mkdtemp(join(tmpdir(), "dinghy-keys-"))),
+      store: localStore(directory),
       secret: AUTH_SECRET,
       publicUrl: PUBLIC_URL,
     }),
   });
   a = await createWorkspace(db, "Acme", [SITE]);
   b = await createWorkspace(db, "Beta", [SITE]);
-  const person = async (workspaceId: string, name: string, role: "owner" | "member") => {
-    const made = await signedInOperator({ app, auth, owner, name, workspaceId, role });
-    return { id: made.id, cookie: made.cookie };
-  };
+  const person = (workspaceId: string, name: string, role: "owner" | "member") =>
+    signedInOperator({ app, auth, owner, name, workspaceId, role });
   ownerA = await person(a.id, "Olivia", "owner");
   agentA = await person(a.id, "Abel", "member");
   ownerB = await person(b.id, "Bruno", "owner");
@@ -87,7 +92,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   valkey.disconnect();
-  await database.drop();
+  await Promise.all([database.drop(), rm(directory, { recursive: true, force: true })]);
 });
 
 describe("managing keys", () => {
@@ -107,6 +112,18 @@ describe("managing keys", () => {
     ).toBe(200);
     const after = await (await asOperator(app, ownerA.cookie, "GET", inA("/api-keys"))).text();
     expect(after).not.toContain(made.id);
+  });
+
+  test("revoking twice or revoking a missing key logs only the actual revocation", async () => {
+    const key = await makeKey("Revoke once");
+    const before = lines.length;
+    for (const id of [key.id, key.id, randomUUID()]) {
+      const answer = await asOperator(app, ownerA.cookie, "DELETE", inA(`/api-keys/${id}`));
+      expect(answer.status).toBe(200);
+    }
+    expect(lines.slice(before).filter((line) => line.event === "api_key.revoked")).toMatchObject([
+      { apiKeyId: key.id },
+    ]);
   });
 
   test("a member can neither see nor make keys", async () => {
@@ -171,6 +188,41 @@ describe("reply mode and changes", () => {
     expect(row).toMatchObject({ name: "Changed", replyMode: "send", level: "setup" });
   });
 
+  test("only a change to draft rewrites refreshes waiting drafts", async () => {
+    const key = await makeKey("Waiting");
+    const { conversationId } = await visitorStarts(app, a.publicKey, "Help");
+    const draft = await withKey(
+      app,
+      key.token,
+      "POST",
+      inA(`/conversations/${conversationId}/messages`),
+      {
+        clientId: randomUUID(),
+        body: "A draft",
+      },
+    );
+    expect(draft.status).toBe(202);
+    const changes = () =>
+      owner.$count(event, and(eq(event.workspaceId, a.id), eq(event.kind, "draft.changed")));
+    const before = await changes();
+    wakes.length = 0;
+    const patch = (rewritesDrafts: boolean) =>
+      asOperator(app, ownerA.cookie, "PATCH", inA(`/api-keys/${key.id}`), {
+        level: "setup",
+        rewritesDrafts,
+      });
+    expect(await (await patch(false)).json()).toMatchObject({
+      level: "setup",
+      rewritesDrafts: false,
+    });
+    expect(await changes()).toBe(before);
+    expect(wakes).toEqual([]);
+    expect((await patch(true)).status).toBe(200);
+    expect((await patch(true)).status).toBe(200);
+    expect(await changes()).toBe(before + 1);
+    expect(wakes).toEqual([a.id]);
+  });
+
   test("a change needs a field, an owner or admin, and a key that is not revoked", async () => {
     const made = await makeKey("Fixed");
     const path = inA(`/api-keys/${made.id}`);
@@ -191,7 +243,7 @@ describe("reply mode and changes", () => {
 
 describe("what a key can do", () => {
   test("it reads, searches, replies, closes, reopens and assigns in its own workspace", async () => {
-    const key = await makeKey("Helper bot");
+    const key = await makeKey("Helper bot", "send");
     const { conversationId } = await visitorStarts(app, a.publicKey, "Where is my parcel?");
     const list = (await (await withKey(app, key.token, "GET", inA("/conversations"))).json()) as {
       conversations: { id: string }[];
@@ -258,7 +310,7 @@ describe("what a key can do", () => {
   });
 
   test("it sends an image under its own name", async () => {
-    const key = await makeKey("Image bot");
+    const key = await makeKey("Image bot", "send");
     const { conversationId } = await visitorStarts(app, a.publicKey, "Show me");
     const png = await sharp({
       create: { width: 2, height: 2, channels: 3, background: "#123456" },
@@ -298,14 +350,14 @@ describe("what a key can do", () => {
       ["DELETE", inA(`/api-keys/${key.id}`), undefined],
       ["GET", inA("/webhooks"), undefined],
       ["POST", inA("/webhooks"), { url: "https://93.184.215.14/x", events: ["message.created"] }],
+      ["GET", inA("/export"), undefined],
+      ["GET", "/v1/operator/me", undefined],
+      ["POST", "/v1/operator/push-test", {}],
       ["GET", inA("/stream"), undefined],
       ["DELETE", inA(""), { name: "Acme" }],
     ] as const) {
       const response = await withKey(app, key.token, method, path, body);
       expect([method, path, response.status]).toEqual([method, path, 403]);
-    }
-    for (const path of ["/v1/operator/me", "/v1/operator/push-test"]) {
-      expect((await withKey(app, key.token, "GET", path)).status).toBe(403);
     }
     const [row] = await owner.select().from(workspace).where(eq(workspace.id, a.id));
     expect(row?.deletedAt).toBeNull();
@@ -336,7 +388,7 @@ describe("what a key can do", () => {
   });
 
   test("a revoked key's replies keep its name", async () => {
-    const key = await makeKey("Retired bot");
+    const key = await makeKey("Retired bot", "send");
     const { conversationId } = await visitorStarts(app, a.publicKey, "Hello?");
     const path = inA(`/conversations/${conversationId}/messages`);
     await withKey(app, key.token, "POST", path, { clientId: "r1", body: "Hi there" });
@@ -348,7 +400,7 @@ describe("what a key can do", () => {
   });
 
   test("the visitor gets a key's reply as a bot's, unread, with its name and without its ID", async () => {
-    const key = await makeKey("Helper bot");
+    const key = await makeKey("Helper bot", "send");
     const { token, conversationId } = await visitorStarts(app, a.publicKey, "Anyone?");
     await withKey(app, key.token, "POST", inA(`/conversations/${conversationId}/messages`), {
       clientId: "w1",
@@ -369,7 +421,7 @@ describe("what a key can do", () => {
   test("a key in a suspended workspace can read but not write", async () => {
     const space = await createWorkspace(db, "Paused", [SITE]);
     const boss = await signedInOperator({ app, auth, owner, name: "Pat", workspaceId: space.id });
-    const key = await makeKey("Paused bot", space, boss.cookie);
+    const key = await makeKey("Paused bot", "send", space, boss.cookie);
     const { conversationId } = await visitorStarts(app, space.publicKey, "Hi");
     await owner
       .update(workspace)

@@ -8,7 +8,7 @@ import pg from "pg";
 import { medianFirstReplySeconds, readAnalytics } from "../src/analytics.ts";
 import { ROLES } from "../src/db/roles.ts";
 import * as schema from "../src/db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "../src/db/tenant.ts";
+import { type Transaction, withWorkspace } from "../src/db/tenant.ts";
 import {
   countWaiting,
   inboxCounts,
@@ -26,6 +26,9 @@ const [url, conversationsArg, messagesArg] = process.argv.slice(2);
 if (url === undefined) throw new Error("Usage: reads.ts <url> [conversations] [messages each]");
 const CONVERSATIONS = Number(conversationsArg ?? 10_000);
 const MESSAGES_EACH = Number(messagesArg ?? 10);
+if (!Number.isSafeInteger(MESSAGES_EACH) || MESSAGES_EACH < 1) {
+  throw new Error("Messages each must be a positive integer");
+}
 const OPEN_SHARE = 0.3;
 const RUNS = 20;
 const WARMUP_RUNS = 3;
@@ -37,7 +40,7 @@ const asRole = (role: string) => {
 };
 
 const appPool = new pg.Pool({ connectionString: asRole(ROLES.app), max: 2 });
-const db = drizzle(appPool, { schema }) as Database;
+const db = drizzle(appPool, { schema });
 const created = await createWorkspace(db, "Reads", ["https://load.example.com"]);
 const workspaceId = created.id;
 const operatorId = randomUUID();
@@ -127,16 +130,17 @@ await admin.query(
 await admin.query(
   "VACUUM ANALYZE visitor, conversation, message, imported_contact, imported_conversation, imported_message",
 );
+const probePosition = Math.min(3, MESSAGES_EACH);
 const rareWord = (
   await admin.query<{ word: string }>(
-    "SELECT substr(md5(id::text || 3), 1, 8) AS word FROM conversation WHERE workspace_id = $1 LIMIT 1",
-    [workspaceId],
+    "SELECT substr(md5(id::text || $2::int), 1, 8) AS word FROM conversation WHERE workspace_id = $1 LIMIT 1",
+    [workspaceId, probePosition],
   )
 ).rows[0]?.word;
 const rareImportedWord = (
   await admin.query<{ word: string }>(
-    "SELECT substr(md5(id::text || 3), 1, 8) AS word FROM imported_conversation WHERE workspace_id = $1 LIMIT 1",
-    [workspaceId],
+    "SELECT substr(md5(id::text || $2::int), 1, 8) AS word FROM imported_conversation WHERE workspace_id = $1 LIMIT 1",
+    [workspaceId, probePosition],
   )
 ).rows[0]?.word;
 await admin.end();

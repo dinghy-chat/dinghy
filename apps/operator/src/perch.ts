@@ -109,7 +109,7 @@ export function createPerch(
   const TOP = POND - POST_ABOVE_POND;
   const widths = POND_HALF_WIDTHS.map((half) => Math.round(half * pondScale));
   const clouds: Cloud[] = SIZES[size].clouds.map((cloud) => ({ ...cloud }));
-  const leaps: Leap[] = [];
+  const leaps = new Set<Leap>();
   const skiff = { x: CX + SKIFF_RANGE.from, way: 1 };
   const s = {
     mode: "idle" as PerchMode,
@@ -207,12 +207,10 @@ export function createPerch(
 
   /** A fish leaps from the water, with a splash where it goes in and one where it comes out. */
   function drawLeaps(now: number) {
-    for (let index = leaps.length - 1; index >= 0; index -= 1) {
-      const leap = leaps[index];
-      if (leap === undefined) continue;
+    for (const leap of leaps) {
       const age = (now - leap.start) / 1000;
       if (age > LEAP_S) {
-        leaps.splice(index, 1);
+        leaps.delete(leap);
         continue;
       }
       const air = age / LEAP_AIR_S;
@@ -329,12 +327,13 @@ export function createPerch(
   function pokePond(x: number) {
     const at = Math.round(Math.max(CX + LEAP_RANGE.from, Math.min(CX + LEAP_RANGE.to, x)));
     const now = performance.now();
-    leaps.push({ x: at, waterY: POND + 4, start: now });
+    const leap = { x: at, waterY: POND + 4, start: now };
+    leaps.add(leap);
     face(x < CX);
     // The second fish in a row is one too many for the gull.
     if (s.lastLeap > 0 && now - s.lastLeap < SECOND_LEAP_MS && s.mode === "idle" && !s.isAway) {
       s.lastLeap = 0;
-      perch.onSecondLeap?.(toScreen(at + 5, POND - 10), () => leaps.pop());
+      perch.onSecondLeap?.(toScreen(at + 5, POND - 10), () => leaps.delete(leap));
     } else s.lastLeap = now;
   }
 

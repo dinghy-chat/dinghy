@@ -1,7 +1,6 @@
 import { type Database, withWorkspace } from "../src/db/tenant.ts";
 import { appendMessage, type StoredMessage } from "../src/messages.ts";
 
-/** Writes an operator reply through the normal transaction, until the operator app exists. */
 export async function sendOperatorMessage(
   db: Database,
   workspaceId: string,

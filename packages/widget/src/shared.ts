@@ -188,11 +188,8 @@ export const firstName = (name: string) => name.trim().split(/[\s@]+/)[0] ?? "";
  * undefined that the server gave no answer, so WIDGET_DEFAULTS apply. The loader has no bytes for
  * that object, so it leaves those values to its CSS, which holds the same ones.
  */
-export const loadAppearance = (
-  base: string,
-  publicKey: string,
-): Promise<SavedAppearance | null | undefined> =>
-  fetch(`${base}../v1/widget/${publicKey}/appearance`)
+export const loadAppearance = (url: string): Promise<SavedAppearance | null | undefined> =>
+  fetch(`${url}appearance`)
     .then((response) =>
       response.ok ? response.json() : response.status === 404 ? null : undefined,
     )

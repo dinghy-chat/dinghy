@@ -9,7 +9,7 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { asOperator, withKey } from "../test/requests.ts";
+import { asOperator, callTool, withKey } from "../test/requests.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
@@ -20,6 +20,7 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { rateConversation } from "./message-changes.ts";
 import {
   claimWebhookDeliveries,
+  createWebhooks,
   deliverWebhook,
   fanOutWebhooksOne,
   isPrivateAddress,
@@ -60,14 +61,23 @@ const answers: number[] = [];
 /** The bodies the receiver answers with, in turn. Empty means "thanks". */
 const bodies: string[] = [];
 
-const inSpace = (path = "") => `/v1/operator/workspaces/${space.id}${path}`;
+const inSpace = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
+const makeKey = async (level?: "conversations" | "setup", name = "Agent") => {
+  const response = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
+    name,
+    ...(level === undefined ? {} : { level }),
+  });
+  expect(response.status).toBe(201);
+  return (await response.json()) as { id: string; token: string; level: string };
+};
+
 async function addWebhook(events: string[], url = receiverUrl) {
   const response = await asOperator(app, boss.cookie, "POST", inSpace("/webhooks"), {
     url,
     events,
   });
   expect(response.status).toBe(201);
-  return (await response.json()) as { id: string; secret: string; url: string };
+  return (await response.json()) as { id: string; secret: string };
 }
 
 /** Runs the worker's webhook steps once: fan out every event, then send what is due. */
@@ -112,7 +122,6 @@ function verified(request: Received, secret: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 5).db;
   owner = database.connect("migrator").db;
@@ -134,8 +143,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   // Each test has a workspace of its own, so the five-webhook limit and the events stay apart.
   space = await createWorkspace(db, "Hooks", [SITE]);
-  const made = await signedInOperator({ app, auth, owner, name: "Hana", workspaceId: space.id });
-  boss = { id: made.id, cookie: made.cookie };
+  boss = await signedInOperator({ app, auth, owner, name: "Hana", workspaceId: space.id });
+
   received.length = 0;
   answers.length = 0;
   bodies.length = 0;
@@ -148,6 +157,25 @@ afterAll(async () => {
 });
 
 describe("managing webhooks", () => {
+  test("only a webhook update writes a change to the audit log", async () => {
+    const { id } = await addWebhook(["message.created"]);
+    const events: string[] = [];
+    const log = pino(
+      {},
+      {
+        write(line: string) {
+          events.push(JSON.parse(line).event);
+        },
+      },
+    );
+    const webhooks = createWebhooks({ db, logger: log, policy: LOCAL });
+    const actor = { kind: "operator", operatorId: boss.id, name: "Hana" } as const;
+    expect(await webhooks.change(space.id, actor, id, {})).toMatchObject({ id, enabled: true });
+    expect(events).toEqual([]);
+    await webhooks.change(space.id, actor, id, { enabled: false });
+    expect(events).toEqual(["webhook.changed"]);
+  });
+
   test("an owner adds, lists, changes, tests, rotates and deletes a webhook", async () => {
     const made = await addWebhook(["message.created"]);
     expect(made.secret).toMatch(/^whsec_[A-Za-z0-9_-]{43}$/);
@@ -271,10 +299,6 @@ describe("managing webhooks", () => {
       "172.16.0.1",
       "192.168.1.1",
       "169.254.169.254",
-    ]) {
-      expect([address, isPrivateAddress(address)]).toEqual([address, true]);
-    }
-    for (const address of [
       "::1",
       "fe80::1",
       "fd00:ec2::254",
@@ -374,8 +398,7 @@ describe("delivery", () => {
       "conversation.handoff",
       "conversation.given_back",
     ]);
-    const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), { name: "Bot" });
-    const { id: keyId, token } = (await made.json()) as { id: string; token: string };
+    const { id: keyId, token } = await makeKey(undefined, "Bot");
     await setReplyMode(owner, keyId, "send");
     const { conversationId } = await visitorStarts(app, space.publicKey, "Refund please");
     const path = inSpace(`/conversations/${conversationId}`);
@@ -384,10 +407,9 @@ describe("delivery", () => {
       body: "Known customer",
       note: true,
     });
-    const handed = await app.request(`${path}/handoff`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ clientId: "h1", reason: "Refund" }),
+    const handed = await withKey(app, token, "POST", `${path}/handoff`, {
+      clientId: "h1",
+      reason: "Refund",
     });
     expect(handed.status).toBe(201);
     await asOperator(app, boss.cookie, "POST", `${path}/give-back`);
@@ -627,7 +649,7 @@ describe("delivery", () => {
 
   test("a delivery goes with its conversation, and old finished ones are pruned", async () => {
     const hook = await addWebhook(["message.created"]);
-    const { conversationId } = await visitorStarts(app, space.publicKey, "Delete me");
+    await visitorStarts(app, space.publicKey, "Delete me");
     await runWorker();
     expect(await deliveriesOf(hook.id)).toHaveLength(1);
     await owner
@@ -638,8 +660,9 @@ describe("delivery", () => {
     expect(await deliveriesOf(hook.id)).toEqual([]);
 
     // A delivery that waits goes when its conversation is deleted.
-    await visitorStarts(app, space.publicKey, "Another");
-    await fanOutWebhooksOne(workerDb);
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Another");
+    while (await fanOutWebhooksOne(workerDb)) {}
+    expect(await deliveriesOf(hook.id)).toMatchObject([{ conversationId, finishedAt: null }]);
     const deleted = await asOperator(
       app,
       boss.cookie,
@@ -647,8 +670,7 @@ describe("delivery", () => {
       inSpace(`/conversations/${conversationId}`),
     );
     expect(deleted.status).toBe(200);
-    const left = await deliveriesOf(hook.id);
-    expect(left.every((row) => row.conversationId !== conversationId)).toBe(true);
+    expect(await deliveriesOf(hook.id)).toEqual([]);
   });
 });
 
@@ -692,19 +714,20 @@ describe("replays and refusals", () => {
     expect(responseExcerpt(Buffer.from(" \r\n "))).toBeNull();
     expect(responseExcerpt(Buffer.alloc(5000, "a"))).toHaveLength(2048);
   });
-
+  const replayDelivery = (hookId: string, deliveryId: string) =>
+    asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      inSpace(`/webhooks/${hookId}/deliveries/${deliveryId}/replay`),
+      {},
+    );
   test("a replay sends the same event again, now, with its own delivery", async () => {
     const hook = await addWebhook(["message.created"]);
     await visitorStarts(app, space.publicKey, "Replay me");
     await runWorker();
     const [first] = await deliveries(hook.id);
-    const replayed = await asOperator(
-      app,
-      boss.cookie,
-      "POST",
-      inSpace(`/webhooks/${hook.id}/deliveries/${first?.id}/replay`),
-      {},
-    );
+    const replayed = await replayDelivery(hook.id, first?.id ?? "");
     expect(replayed.status).toBe(201);
     const { delivery } = (await replayed.json()) as { delivery: Record<string, unknown> };
     expect(delivery).toMatchObject({
@@ -718,20 +741,15 @@ describe("replays and refusals", () => {
       first?.eventId,
       first?.eventId,
     ]);
-    expect((await deliveries(hook.id)).map((one) => one.status)).toEqual(["sent", "sent"]);
+    const listed = await deliveries(hook.id);
+    expect(listed.map((one) => one.status)).toEqual(["sent", "sent"]);
+
     // Both say when the change happened, and the replay lists first, by when it was replayed.
     const [original, again] = received.slice(-2).map((one) => JSON.parse(one.body).createdAt);
     expect(again).toBe(original);
-    const listed = await deliveries(hook.id);
     expect(listed[0]?.replayOf).toBe(first?.id);
     expect(listed[0]?.replayedAt).not.toBeNull();
-    const unknown = await asOperator(
-      app,
-      boss.cookie,
-      "POST",
-      inSpace(`/webhooks/${hook.id}/deliveries/${crypto.randomUUID()}/replay`),
-      {},
-    );
+    const unknown = await replayDelivery(hook.id, crypto.randomUUID());
     expect(unknown.status).toBe(404);
   });
 
@@ -757,16 +775,16 @@ describe("replays and refusals", () => {
     ]);
     expect(bodies[0]?.data.conversation).toMatchObject({ id: conversationId, labelIds: [] });
     const [first] = await deliveries(hook.id);
-    await asOperator(
-      app,
-      boss.cookie,
-      "POST",
-      inSpace(`/webhooks/${hook.id}/deliveries/${first?.id}/replay`),
-      {},
-    );
+    expect((await replayDelivery(hook.id, first?.id ?? "")).status).toBe(201);
     await runWorker();
-    const replayed = verified(received.at(-1) as Received, hook.secret);
-    expect(replayed.data).toMatchObject({ label: billing });
+    expect(received).toHaveLength(3);
+    const original = bodies.find((body) => body.id === first?.eventId);
+    expect(original).toBeDefined();
+    const replayed = verified(received[2] as Received, hook.secret);
+    expect(replayed).toMatchObject({
+      id: first?.eventId,
+      data: { label: billing, action: original?.data.action },
+    });
   });
 
   test("a label deleted before the send has nothing to send", async () => {
@@ -799,13 +817,7 @@ describe("replays and refusals", () => {
       .update(webhookDelivery)
       .set({ createdAt: twoDaysAgo })
       .where(eq(webhookDelivery.id, first?.id ?? ""));
-    await asOperator(
-      app,
-      boss.cookie,
-      "POST",
-      inSpace(`/webhooks/${hook.id}/deliveries/${first?.id}/replay`),
-      {},
-    );
+    expect((await replayDelivery(hook.id, first?.id ?? "")).status).toBe(201);
     answers.push(500);
     await runWorker();
     const replay = (await deliveriesOf(hook.id)).find((one) => one.replayOf === first?.id);
@@ -819,25 +831,9 @@ describe("replays and refusals", () => {
     const hook = await addWebhook(["message.created"]);
     await visitorStarts(app, space.publicKey, "Through MCP");
     await runWorker();
-    const key = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name: "Bot",
-      level: "setup",
-    });
-    const { token } = (await key.json()) as { token: string };
-    const call = async (name: string, args: Record<string, unknown>) => {
-      const response = await app.request("/v1/mcp", {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
-      });
-      return ((await response.json()) as { result: { structuredContent: Record<string, unknown> } })
-        .result.structuredContent;
-    };
+    const { token } = await makeKey("setup", "Bot");
+    const call = async (name: string, args: Record<string, unknown>) =>
+      (await callTool(app, token, name, args)).structuredContent;
     const listed = (await call("list_webhook_deliveries", { webhookId: hook.id })) as {
       deliveries: { id: string; eventId: string }[];
     };
@@ -859,16 +855,8 @@ describe("replays and refusals", () => {
     received.length = 0;
     const hook = await addWebhook(["message.created"]);
     await visitorStarts(app, space.publicKey, "A person");
-    const key = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name: "Bot",
-      level: "setup",
-    });
-    const { token } = (await key.json()) as { token: string };
-    await app.request(inSpace("/test-visitors/messages"), {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ body: "A test" }),
-    });
+    const { token } = await makeKey("setup", "Bot");
+    await withKey(app, token, "POST", inSpace("/test-visitors/messages"), { body: "A test" });
     await runWorker();
     const isTest = Object.fromEntries(
       received
@@ -970,14 +958,6 @@ test("the signature is the HMAC-SHA256 of the time and the body", () => {
 });
 
 describe("Setup API keys", () => {
-  const makeKey = async (level?: "conversations" | "setup", name = "Agent") => {
-    const response = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name,
-      ...(level === undefined ? {} : { level }),
-    });
-    expect(response.status).toBe(201);
-    return (await response.json()) as { id: string; token: string; level: string };
-  };
   const mcpTools = async (token: string) => {
     const response = await withKey(app, token, "POST", "/v1/mcp", {
       jsonrpc: "2.0",
@@ -1095,15 +1075,11 @@ describe("Setup API keys", () => {
 
   test("a Setup key's MCP tools add, test and delete a webhook; a Conversations key's cannot", async () => {
     const call = async (token: string, name: string, args: Record<string, unknown>) => {
-      const response = await app.request("/v1/mcp", {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        }),
+      const response = await withKey(app, token, "POST", "/v1/mcp", {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
       });
       return (await response.json()) as {
         result?: { isError: boolean; structuredContent: Record<string, unknown> };
@@ -1126,7 +1102,11 @@ describe("Setup API keys", () => {
     const tested = await call(key.token, "test_webhook", { webhookId: created.webhook.id });
     expect(tested.result?.structuredContent).toMatchObject({ delivered: true, status: 200 });
     const listed = await call(key.token, "list_webhooks", {});
+    expect(listed.result?.structuredContent).toMatchObject({
+      webhooks: [{ id: created.webhook.id }],
+    });
     expect(JSON.stringify(listed.result?.structuredContent)).not.toContain(created.secret);
+
     const gone = await call(key.token, "delete_webhook", { webhookId: created.webhook.id });
     expect(gone.result?.isError).toBe(false);
     expect(await owner.select().from(webhook).where(eq(webhook.id, created.webhook.id))).toEqual(

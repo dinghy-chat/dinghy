@@ -35,7 +35,6 @@ export function pngSize(contents: Buffer) {
   return { width: contents.readUInt32BE(16), height: contents.readUInt32BE(20) };
 }
 
-/** Versions that push may write to. */
 const PUSHABLE_STATES = new Set([
   "PREPARE_FOR_SUBMISSION",
   "DEVELOPER_REJECTED",
@@ -201,7 +200,7 @@ export const isFullSet = (current: Screenshot[], slideCount: number) =>
  * still processing or failed matches nothing, so push uploads it again. `order` holds a kept id or
  * the file to upload.
  */
-export function screenshotPlan(current: Screenshot[], wanted: WantedScreenshot[]) {
+export function screenshotPlan<T extends WantedScreenshot>(current: Screenshot[], wanted: T[]) {
   const unmatched = [...current];
   const order = wanted.map((file) => {
     const index = unmatched.findIndex(
@@ -252,7 +251,6 @@ export function submissionStep(open: OpenSubmission[], versionId: string): Submi
       reason: `Submission ${reviewing.id} is already open (${reviewing.state}).`,
     };
   }
-  // A draft, or a submission App Review sent back, that holds only this version is resumed.
   const own = open
     .filter((item) => item.itemVersionIds.every((id) => id === versionId))
     .sort((a, b) => b.itemVersionIds.length - a.itemVersionIds.length)[0];

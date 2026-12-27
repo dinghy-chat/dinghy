@@ -35,16 +35,12 @@ test("storage that throws lets the device decide and still changes the page", ()
   vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
   const root = stubPage();
   expect(savedTheme()).toBe("system");
-  expect(() => setTheme("light")).not.toThrow();
+  setTheme("light");
   expect(root.dataset.theme).toBe("light");
 });
 
 test("a change tells every view that shows the theme", () => {
-  vi.stubGlobal("localStorage", {
-    getItem: () => null,
-    setItem: () => undefined,
-    removeItem: () => undefined,
-  });
+  vi.stubGlobal("localStorage", { setItem: () => undefined });
   stubPage();
   const heard = vi.fn();
   const stop = subscribeTheme(heard);
@@ -56,7 +52,7 @@ test("a change tells every view that shows the theme", () => {
 });
 
 test("a full storage that refuses the write still shows the theme on the page", () => {
-  stubPage();
+  const root = stubPage();
   setTheme("light");
   expect(currentTheme()).toBe("light");
   vi.stubGlobal("localStorage", {
@@ -64,9 +60,8 @@ test("a full storage that refuses the write still shows the theme on the page", 
     setItem: () => {
       throw new Error("QuotaExceededError");
     },
-    removeItem: () => undefined,
   });
-  stubPage();
   setTheme("dark");
   expect(currentTheme()).toBe("dark");
+  expect(root.dataset.theme).toBe("dark");
 });

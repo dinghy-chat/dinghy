@@ -9,7 +9,8 @@ import {
   type WorkspaceApi,
 } from "./api.ts";
 import { clockTime, shortDate } from "./format.ts";
-import { importTool } from "./import-tools.ts";
+import { FailureNote } from "./import-fields.tsx";
+import { type ImportTool, importTool } from "./import-tools.ts";
 import { toolInSentence } from "./imported.tsx";
 import { useLoad, usePolling } from "./load.ts";
 import { oneOrMany, type TextId, t } from "./text.ts";
@@ -69,9 +70,7 @@ export const countText = (kind: CountKind, count: number) => {
 };
 
 const countLines = (counts: ImportJob["counts"]) =>
-  Object.entries(counts).flatMap(([kind, count]) =>
-    count === undefined ? [] : [countText(kind as CountKind, count)],
-  );
+  Object.entries(counts).map(([kind, count]) => countText(kind as CountKind, count));
 
 /** A refusal from the tool, in its own words, or the app's text for any other failure. */
 export function importFailure(error: unknown): string {
@@ -111,18 +110,21 @@ function Progress({ job, onCancel }: { job: ImportJob; onCancel(): void }) {
   );
 }
 
-function Summary({ job, onAgain, onDone }: { job: ImportJob; onAgain(): void; onDone(): void }) {
+function Summary({
+  job,
+  onAgain,
+  onDone,
+}: {
+  job: ImportJob;
+  onAgain(tool: ImportTool): void;
+  onDone(): void;
+}) {
   const lines = countLines(job.counts);
-  const error = errorText(job);
   const tool = importTool(job.source);
   return (
     <div className="stack">
       <h3>{t(STATUS_TEXT[job.status])}</h3>
-      {error !== null && (
-        <p className="bad" role="alert">
-          {error}
-        </p>
-      )}
+      <FailureNote text={errorText(job)} />
       <p>
         {lines.length === 0 ? t("importNothingCame") : t("importCame", { list: lines.join(", ") })}
       </p>
@@ -150,7 +152,7 @@ function Summary({ job, onAgain, onDone }: { job: ImportJob; onAgain(): void; on
       )}
       <div className="actions">
         {tool && (
-          <button type="button" className="pill dark" onClick={onAgain}>
+          <button type="button" className="pill dark" onClick={() => onAgain(tool)}>
             {t("importAgain")}
           </button>
         )}
@@ -172,7 +174,7 @@ export function ImportJobView({
 }: {
   api: WorkspaceApi;
   jobId: string;
-  onAgain(source: string): void;
+  onAgain(tool: ImportTool): void;
   onDone(): void;
   /** It has ended, so the list of imports may have changed. */
   onEnded(): void;
@@ -201,18 +203,13 @@ export function ImportJobView({
       {isRunning ? (
         <Progress job={job} onCancel={() => void cancel()} />
       ) : (
-        <Summary job={job} onAgain={() => onAgain(job.source)} onDone={onDone} />
+        <Summary job={job} onAgain={onAgain} onDone={onDone} />
       )}
-      {failure !== null && (
-        <p className="bad" role="alert">
-          {failure}
-        </p>
-      )}
+      <FailureNote text={failure} />
     </>
   );
 }
 
-/** The latest imports, newest first, each opening its summary. */
 export function PastImports({ jobs, onOpen }: { jobs: ImportJob[]; onOpen(job: ImportJob): void }) {
   if (jobs.length === 0) return <p className="hint">{t("importNoneYet")}</p>;
   return (

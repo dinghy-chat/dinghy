@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { png } from "../test/images.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { signedInOperator } from "../test/operators.ts";
@@ -56,6 +56,11 @@ const inChat = (conversationId: string, path: string) =>
 const keyReply = (conversationId: string, body: string, clientId: string = randomUUID()) =>
   withKey(app, key.token, "POST", inChat(conversationId, "/messages"), { clientId, body });
 
+async function makeKey(name: string) {
+  const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), { name });
+  return (await made.json()) as { id: string; token: string };
+}
+
 async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code;
 }
@@ -70,6 +75,7 @@ async function widgetText(token: string) {
   const response = await app.request(`/v1/widget/${space.publicKey}/messages`, {
     headers: { origin: SITE, authorization: `Bearer ${token}` },
   });
+  expect(response.status).toBe(200);
   return response.text();
 }
 
@@ -120,7 +126,6 @@ function listen(response: Response) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 2).db;
   owner = database.connect("migrator").db;
@@ -159,10 +164,7 @@ beforeAll(async () => {
     .update(workspaceMember)
     .set({ alertEmail: true })
     .where(eq(workspaceMember.workspaceId, space.id));
-  const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-    name: "Support bot",
-  });
-  key = (await made.json()) as { id: string; token: string };
+  key = await makeKey("Support bot");
 }, 30_000);
 
 beforeEach(async () => {
@@ -177,10 +179,7 @@ afterAll(async () => {
 
 describe("reply modes", () => {
   test("a new key drafts, as the migration left only the old keys sending", async () => {
-    const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name: "New bot",
-    });
-    const { id } = (await made.json()) as { id: string };
+    const { id } = await makeKey("New bot");
     const [row] = await owner.select().from(apiKey).where(eq(apiKey.id, id));
     expect(row?.replyMode).toBe("draft");
   });
@@ -216,18 +215,19 @@ describe("reply modes", () => {
   test("a draft-mode key's image answers drafts_text_only, and nothing is stored", async () => {
     await setReplyMode(owner, key.id, "draft");
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
-    const png = await sharp({
-      create: { width: 2, height: 2, channels: 3, background: "#123456" },
-    })
-      .png()
-      .toBuffer();
     const response = await app.request(inChat(chat.conversationId, "/uploads?clientId=img1"), {
       method: "POST",
       headers: { authorization: `Bearer ${key.token}`, "content-type": "image/png" },
-      body: png,
+      body: await png(2, 2),
     });
     expect(response.status).toBe(409);
     expect(await errorCode(response)).toBe("drafts_text_only");
+    expect(
+      await owner
+        .select()
+        .from(message)
+        .where(and(eq(message.workspaceId, space.id), eq(message.clientId, "img1"))),
+    ).toEqual([]);
   });
 });
 
@@ -309,6 +309,7 @@ describe("a person handling a conversation", () => {
       clientId: randomUUID(),
       body: "Let me look.",
     });
+    expect((await conversationRow(chat.conversationId))?.humanSince).toBeInstanceOf(Date);
     expect(
       (await withKey(app, key.token, "POST", inChat(chat.conversationId, "/give-back"))).status,
     ).toBe(403);
@@ -321,19 +322,19 @@ describe("a person handling a conversation", () => {
   });
 });
 
-describe("who handles a conversation", () => {
-  /** The handler as the list and the read show it, which must agree. */
-  async function handlerOf(conversationId: string) {
-    const list = await asOperator(app, boss.cookie, "GET", inSpace("/conversations?limit=100"));
-    const { conversations } = (await list.json()) as {
-      conversations: { id: string; handler: unknown }[];
-    };
-    const read = await asOperator(app, boss.cookie, "GET", inChat(conversationId, "/messages"));
-    const { conversation: shown } = (await read.json()) as { conversation: { handler: unknown } };
-    expect(conversations.find((one) => one.id === conversationId)?.handler).toEqual(shown.handler);
-    return shown.handler;
-  }
+/** The handler as the list and the read show it, which must agree. */
+async function handlerOf(conversationId: string) {
+  const list = await asOperator(app, boss.cookie, "GET", inSpace("/conversations?limit=100"));
+  const { conversations } = (await list.json()) as {
+    conversations: { id: string; handler: unknown }[];
+  };
+  const read = await asOperator(app, boss.cookie, "GET", inChat(conversationId, "/messages"));
+  const { conversation: shown } = (await read.json()) as { conversation: { handler: unknown } };
+  expect(conversations.find((one) => one.id === conversationId)?.handler).toEqual(shown.handler);
+  return shown.handler;
+}
 
+describe("who handles a conversation", () => {
   test("no one, then the bot that took part, the team after a handoff, the bot again", async () => {
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
     expect(await handlerOf(chat.conversationId)).toBeNull();
@@ -363,11 +364,18 @@ describe("who handles a conversation", () => {
 
   test("a key's note makes it the bot that took part, and an operator's note does not", async () => {
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
-    await asOperator(app, boss.cookie, "POST", inChat(chat.conversationId, "/messages"), {
-      clientId: randomUUID(),
-      body: "Watch this one.",
-      note: true,
-    });
+    const note = await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      inChat(chat.conversationId, "/messages"),
+      {
+        clientId: randomUUID(),
+        body: "Watch this one.",
+        note: true,
+      },
+    );
+    expect(note.status).toBe(201);
     expect(await handlerOf(chat.conversationId)).toBeNull();
     await withKey(app, key.token, "POST", inChat(chat.conversationId, "/messages"), {
       clientId: randomUUID(),
@@ -385,7 +393,6 @@ describe("who handles a conversation", () => {
 describe("picking who handles a conversation", () => {
   /** A conversation that the key answered last, so the bot handles it. */
   async function botChat() {
-    await setReplyMode(owner, key.id, "send");
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
     await keyReply(chat.conversationId, "Let me check.");
     return chat;
@@ -395,25 +402,19 @@ describe("picking who handles a conversation", () => {
       (await (
         await asOperator(app, boss.cookie, "GET", inChat(conversationId, "/messages"))
       ).json()) as {
-        conversation: {
-          assigneeOperatorId: string | null;
-          handler: { kind: string } | null;
-          bot: { apiKeyId: string; name: string } | null;
-        };
+        conversation: { handler: unknown };
       }
     ).conversation;
   /** The kinds of the events written for this conversation after `seq`, in order. */
   async function eventsSince(conversationId: string, seq: bigint) {
     const rows = await owner
-      .select({ kind: event.kind, payload: event.payload, seq: event.seq })
+      .select({ kind: event.kind, payload: event.payload })
       .from(event)
-      .where(eq(event.workspaceId, space.id))
+      .where(and(eq(event.workspaceId, space.id), gt(event.seq, seq)))
       .orderBy(event.seq);
     return rows
       .filter(
-        (row) =>
-          row.seq > seq &&
-          (row.payload as { conversationId?: string }).conversationId === conversationId,
+        (row) => (row.payload as { conversationId?: string }).conversationId === conversationId,
       )
       .map(
         (row) =>
@@ -508,6 +509,7 @@ describe("picking who handles a conversation", () => {
   test("picking Team takes over with nobody assigned", async () => {
     const chat = await botChat();
     await assign(chat.conversationId, agent.id);
+    expect(await read(chat.conversationId)).toMatchObject({ assigneeOperatorId: agent.id });
     expect((await assign(chat.conversationId, null)).status).toBe(200);
     expect(await read(chat.conversationId)).toMatchObject({
       assigneeOperatorId: null,
@@ -602,6 +604,8 @@ describe("drafts", () => {
     await asOperator(app, boss.cookie, "PATCH", inChat(chat.conversationId, ""), {
       status: "closed",
     });
+    expect((await conversationRow(chat.conversationId))?.status).toBe("closed");
+    expect(await listed(chat.conversationId)).toMatchObject([{ status: "open" }]);
     const again = await visitorSays(app, space.publicKey, chat.token, "It broke again.");
     expect(again.conversationId).toBe(chat.conversationId);
     expect((await listed(chat.conversationId)).map((one) => one.status)).toEqual(["stale"]);
@@ -705,6 +709,7 @@ describe("drafts", () => {
     });
     expect(await widgetText(chat.token)).toContain("Your order left this morning.");
     expect((await conversationRow(chat.conversationId))?.humanSince).toBeNull();
+    expect(await handlerOf(chat.conversationId)).toMatchObject({ kind: "bot", apiKeyId: key.id });
     const [row] = await owner.select().from(draftReply).where(eq(draftReply.id, chat.draftId));
     expect(row).toMatchObject({ resolved: "sent", sentMessageId: shown.id, apiKeyId: key.id });
     const again = await asOperator(app, boss.cookie, "POST", path, {});
@@ -735,7 +740,6 @@ describe("drafts", () => {
 
 describe("notes", () => {
   test("a key writes a note while a person handles the conversation", async () => {
-    await setReplyMode(owner, key.id, "send");
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
     await asOperator(app, boss.cookie, "POST", inChat(chat.conversationId, "/messages"), {
       clientId: randomUUID(),
@@ -846,7 +850,8 @@ describe("handoff", () => {
     expect(first.status).toBe(201);
     const notSent = { visitorMessage: { status: "not_sent", reason: "bots_paused" } };
     expect(await first.json()).toEqual(notSent);
-    await asOperator(app, boss.cookie, "PUT", paused, { paused: false });
+    const resumed = await asOperator(app, boss.cookie, "PUT", paused, { paused: false });
+    expect(await resumed.json()).toMatchObject({ paused: false });
     const retry = await withKey(app, key.token, "POST", handoffPath(chat.conversationId), body);
     expect(retry.status).toBe(200);
     expect(await retry.json()).toEqual(notSent);
@@ -1049,44 +1054,28 @@ describe("the event stream for keys", () => {
   });
 
   test("one page of several events reads as it did one event at a time", async () => {
-    const send = (headers: Record<string, string>, path: string, body: unknown) =>
-      app.request(path, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const asBoss = { cookie: boss.cookie, origin: new URL(PUBLIC_URL).origin };
-    const asBot = { authorization: `Bearer ${key.token}` };
-    const made = await app.request(`/v1/widget/${space.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: SITE },
-    });
-    const visitor = (await made.json()) as { token: string };
-    const asVisitor = { origin: SITE, authorization: `Bearer ${visitor.token}` };
-    const says = (body: string) =>
-      send(asVisitor, `/v1/widget/${space.publicKey}/messages`, { clientId: randomUUID(), body });
     // The cursor of the first message, so the rest comes as one page.
-    const start = listen(await app.request("/v1/events", { headers: asBot }));
+    const start = listen(await open());
     await start.waitFor((one) => one.event === "ready");
-    const first = (await (await says("Where is order #1042?")).json()) as {
-      conversationId: string;
-    };
+    const first = await visitorStarts(app, space.publicKey, "Where is order #1042?");
     const marker = await start.waitFor((one) => one.event === "message.created");
     await start.stop();
     const chat = (path: string) => inChat(first.conversationId, path);
-    await says("It was due Monday.");
-    await send(asBot, chat("/messages"), { clientId: randomUUID(), body: "Let me check." });
-    await send(asBoss, chat("/messages"), { clientId: randomUUID(), body: "VIP", note: true });
-    await send(asBot, chat("/handoff"), {
+    await visitorSays(app, space.publicKey, first.token, "It was due Monday.");
+    await keyReply(first.conversationId, "Let me check.");
+    await asOperator(app, boss.cookie, "POST", chat("/messages"), {
+      clientId: randomUUID(),
+      body: "VIP",
+      note: true,
+    });
+    await withKey(app, key.token, "POST", chat("/handoff"), {
       clientId: randomUUID(),
       reason: "Shipping question",
       operatorId: boss.id,
       visitorMessage: "A person takes over now.",
     });
-    await send(asBoss, chat("/give-back"), {});
-    const page = listen(
-      await app.request("/v1/events", { headers: { ...asBot, "last-event-id": marker.id ?? "" } }),
-    );
+    await asOperator(app, boss.cookie, "POST", chat("/give-back"), {});
+    const page = listen(await open("", { "last-event-id": marker.id ?? "" }));
     await page.waitFor((one) => one.event === "ready");
     await page.stop();
     const names = new Map<string, string>();
@@ -1103,7 +1092,16 @@ describe("the event stream for keys", () => {
         const [, seq, part] = cursor.slice(1, -1).split(".");
         return `"+${sinceMarker(seq)}${part === undefined ? "" : `.${part}`}"`;
       });
-    expect(JSON.parse(normalized)).toMatchInlineSnapshot(`
+    const events = JSON.parse(normalized) as StreamEvent[];
+    // Keep one full conversation in the snapshot and verify each later copy before omitting it.
+    const firstData = events[0]?.data.data as Record<string, unknown>;
+    for (const entry of events.slice(1)) {
+      if (entry.event === "ready") continue;
+      const payload = entry.data.data as Record<string, unknown>;
+      expect(payload.conversation, entry.id).toStrictEqual(firstData.conversation);
+      delete payload.conversation;
+    }
+    expect(events).toMatchInlineSnapshot(`
       [
         {
           "data": {
@@ -1181,44 +1179,6 @@ describe("the event stream for keys", () => {
         {
           "data": {
             "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
               "message": {
                 "attachment": null,
                 "authorApiKeyId": "<id 2>",
@@ -1254,44 +1214,6 @@ describe("the event stream for keys", () => {
         {
           "data": {
             "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
               "message": {
                 "attachment": null,
                 "authorApiKeyId": null,
@@ -1327,44 +1249,6 @@ describe("the event stream for keys", () => {
         {
           "data": {
             "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
               "message": {
                 "attachment": null,
                 "authorApiKeyId": "<id 2>",
@@ -1400,44 +1284,6 @@ describe("the event stream for keys", () => {
         {
           "data": {
             "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
               "message": {
                 "attachment": null,
                 "authorApiKeyId": "<id 2>",
@@ -1474,46 +1320,7 @@ describe("the event stream for keys", () => {
         },
         {
           "data": {
-            "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
-            },
+            "data": {},
             "type": "conversation.assigned",
             "workspaceId": "<id 0>",
           },
@@ -1522,46 +1329,7 @@ describe("the event stream for keys", () => {
         },
         {
           "data": {
-            "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
-            },
+            "data": {},
             "type": "conversation.handoff",
             "workspaceId": "<id 0>",
           },
@@ -1570,46 +1338,7 @@ describe("the event stream for keys", () => {
         },
         {
           "data": {
-            "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
-            },
+            "data": {},
             "type": "conversation.assigned",
             "workspaceId": "<id 0>",
           },
@@ -1618,46 +1347,7 @@ describe("the event stream for keys", () => {
         },
         {
           "data": {
-            "data": {
-              "conversation": {
-                "assigneeOperatorId": null,
-                "bot": {
-                  "apiKeyId": "<id 2>",
-                  "name": "Support bot",
-                },
-                "handler": {
-                  "apiKeyId": "<id 2>",
-                  "kind": "bot",
-                  "name": "Support bot",
-                },
-                "id": "<id 1>",
-                "labelIds": [],
-                "lastMessage": null,
-                "pageContext": null,
-                "snooze": null,
-                "startedBy": "visitor",
-                "startedPage": null,
-                "status": "open",
-                "updatedAt": "<time>",
-                "visitor": {
-                  "attributes": null,
-                  "blocked": false,
-                  "country": null,
-                  "device": "Unknown",
-                  "email": null,
-                  "id": "<id 3>",
-                  "isTest": false,
-                  "lastPage": null,
-                  "lastSeenAt": null,
-                  "locale": null,
-                  "name": null,
-                  "pictureUrl": null,
-                  "timeZone": null,
-                  "userId": null,
-                },
-                "welcome": false,
-              },
-            },
+            "data": {},
             "type": "conversation.given_back",
             "workspaceId": "<id 0>",
           },
@@ -1675,10 +1365,7 @@ describe("the event stream for keys", () => {
   });
 
   test("a revoked key's stream closes at the next heartbeat", async () => {
-    const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name: "Short-lived",
-    });
-    const temporary = (await made.json()) as { id: string; token: string };
+    const temporary = await makeKey("Short-lived");
     const stream = listen(await open("", {}, temporary.token));
     await stream.waitFor((one) => one.event === "ready");
     await asOperator(app, boss.cookie, "DELETE", inSpace(`/api-keys/${temporary.id}`));
@@ -1687,10 +1374,7 @@ describe("the event stream for keys", () => {
   });
 
   test("a key revoked between wakes reads nothing more", async () => {
-    const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
-      name: "Revoked quietly",
-    });
-    const temporary = (await made.json()) as { id: string; token: string };
+    const temporary = await makeKey("Revoked quietly");
     const stream = listen(await open("", {}, temporary.token));
     await stream.waitFor((one) => one.event === "ready");
     // Straight in the table, so no signal closes the stream first: only the read's own check can.

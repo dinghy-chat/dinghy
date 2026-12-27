@@ -1,17 +1,18 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool } from "../test/requests.ts";
-import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
+import { SITE, visitorSays, visitorStarts, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { conversation, message, visitor } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { UNTRUSTED_TEXT } from "./inputs.ts";
+import { noLive, type Session } from "./live.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -40,8 +41,13 @@ const post = (body: unknown, headers: Record<string, string> = {}) =>
     body: JSON.stringify(body),
   });
 
-async function rpc(method: string, params?: Record<string, unknown>) {
-  const response = await post({ jsonrpc: "2.0", id: 7, method, params });
+async function rpc(method: string, params?: Record<string, unknown>, key = token) {
+  const response = await post(
+    { jsonrpc: "2.0", id: 7, method, params },
+    {
+      authorization: `Bearer ${key}`,
+    },
+  );
   expect(response.status).toBe(200);
   return (await response.json()) as {
     jsonrpc: string;
@@ -53,14 +59,12 @@ async function rpc(method: string, params?: Record<string, unknown>) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   app = createApp({ db, logger, auth, checks: { postgres: ok, valkey: ok } });
   space = await createWorkspace(db, "Acme", [SITE]);
-  const made = await signedInOperator({ app, auth, owner, name: "Mona", workspaceId: space.id });
-  boss = { id: made.id, cookie: made.cookie };
+  boss = await signedInOperator({ app, auth, owner, name: "Mona", workspaceId: space.id });
   const key = await asOperator(
     app,
     boss.cookie,
@@ -81,11 +85,7 @@ beforeAll(async () => {
   conversationId = visitor.conversationId;
   await app.request(`/v1/widget/${space.publicKey}/context`, {
     method: "POST",
-    headers: {
-      origin: SITE,
-      authorization: `Bearer ${visitor.token}`,
-      "content-type": "application/json",
-    },
+    headers: widgetHeaders(SITE, visitor.token),
     body: JSON.stringify({ context: { plan: "pro", orders: 3 } }),
   });
 }, 30_000);
@@ -172,6 +172,9 @@ describe("the protocol", () => {
       "send_campaign",
       "track_event",
     ]);
+    expect(tools.find((tool) => tool.name === "get_conversation")?.description).toContain(
+      'A message of `kind: "file"` has `attachment`',
+    );
     const reply = tools.find((tool) => tool.name === "reply");
     expect(reply?.inputSchema).toMatchObject({
       type: "object",
@@ -182,6 +185,25 @@ describe("the protocol", () => {
     expect(tools.find((tool) => tool.name === "get_conversation")?.annotations.readOnlyHint).toBe(
       true,
     );
+  });
+
+  test("OpenAPI describes the JSON-RPC errors clients receive", async () => {
+    const spec = await app.request("/v1/openapi.json");
+    const document = await spec.json();
+    for (const status of ["400", "404"]) {
+      const schema = `paths./v1/mcp.post.responses.${status}.content.application/json.schema`;
+      expect(document).toHaveProperty(
+        `${schema}.required`,
+        expect.arrayContaining(["jsonrpc", "id", "error"]),
+      );
+      expect(document).toHaveProperty(
+        `${schema}.properties.error.properties`,
+        expect.objectContaining({
+          code: expect.objectContaining({ type: "integer" }),
+          message: expect.objectContaining({ type: "string" }),
+        }),
+      );
+    }
   });
 
   test("an unknown method or tool is a JSON-RPC error", async () => {
@@ -406,6 +428,7 @@ describe("protocol 2026-07-28, with no session", () => {
       { "mcp-protocol-version": VERSION, "mcp-method": "notifications/cancelled" },
     );
     expect(response.status).toBe(202);
+    expect(await response.text()).toBe("");
   });
 });
 
@@ -430,7 +453,7 @@ describe("the tools", () => {
     }
     const seen: string[] = [];
     let cursor: string | undefined;
-    for (let page = 0; page < 5; page++) {
+    for (let page = 0; page < 2; page++) {
       const answer = await callTool(app, token, "list_conversations", {
         limit: 2,
         ...(cursor === undefined ? {} : { cursor }),
@@ -439,9 +462,14 @@ describe("the tools", () => {
         conversations: { id: string }[];
         nextCursor: string | null;
       };
+      expect(conversations).toHaveLength(2);
       seen.push(...conversations.map((one) => one.id));
-      if (nextCursor === null) break;
-      cursor = nextCursor;
+      if (page === 0) {
+        expect(nextCursor).toMatch(/\S/);
+        cursor = nextCursor ?? undefined;
+      } else {
+        expect(nextCursor).toBeNull();
+      }
     }
     expect(seen).toHaveLength(4);
     expect(new Set(seen).size).toBe(4);
@@ -492,20 +520,13 @@ describe("the tools", () => {
   });
 
   test("reply writes under the key's name, and the same clientId does not write twice", async () => {
-    const first = await callTool(app, token, "reply", {
-      conversationId,
-      body: "Sorry! A new one ships today.",
-      clientId: "claude-1",
-    });
+    const args = { conversationId, body: "Sorry! A new one ships today.", clientId: "claude-1" };
+    const first = await callTool(app, token, "reply", args);
     expect(first.isError).toBe(false);
     expect(first.structuredContent).toMatchObject({
       message: { authorName: "Claude", fromVisitor: false, clientId: "claude-1" },
     });
-    await callTool(app, token, "reply", {
-      conversationId,
-      body: "Sorry! A new one ships today.",
-      clientId: "claude-1",
-    });
+    expect(await callTool(app, token, "reply", args)).toEqual(first);
     const rows = await owner.select().from(message).where(eq(message.clientId, "claude-1"));
     expect(rows).toHaveLength(1);
     // A random fallback would let a retry after a lost answer send twice, so the ID is required.
@@ -611,9 +632,57 @@ describe("answering chats", () => {
     });
   });
 
+  test("wait_for_events returns its cursor when live delivery stops", async () => {
+    const subscribed = Promise.withResolvers<Session>();
+    const server = createApp({
+      db,
+      logger,
+      auth,
+      checks: { postgres: ok, valkey: ok },
+      live: {
+        ...noLive,
+        async subscribe(_workspaceId, _subscriber, session) {
+          subscribed.resolve(session);
+          return () => {};
+        },
+      },
+    });
+    const first = await callTool(server, token, "wait_for_events");
+    const poll = callTool(server, token, "wait_for_events", {
+      cursor: first.structuredContent.cursor,
+      timeoutSeconds: 30,
+    });
+    (await subscribed.promise).close("stopping");
+    expect((await poll).structuredContent).toEqual({
+      events: [],
+      cursor: first.structuredContent.cursor,
+    });
+  }, 5000);
+
+  test("Markdown gives the sequence to read the next page", async () => {
+    const chat = await visitorStarts(app, space.publicKey, "First page");
+    await visitorSays(app, space.publicKey, chat.token, "Second page");
+    const args = { conversationId: chat.conversationId, format: "markdown", limit: 1 };
+    const first = await callTool(app, token, "get_conversation", args);
+    const text = String(first.structuredContent.markdown);
+    expect(text).toContain("Visitor: First page");
+    const after = text.match(/`after` set to `(\d+)`/)?.[1];
+    expect(after).toBeDefined();
+    const second = await callTool(app, token, "get_conversation", { ...args, after });
+    expect(second.structuredContent.markdown).toContain("Visitor: Second page");
+    expect(second.structuredContent.markdown).not.toContain("More messages follow");
+  });
+
   test("wait_for_events gives a visitor's message that reopens a closed conversation", async () => {
     const chat = await visitorStarts(app, space.publicKey, "Hello?");
-    await callTool(app, token, "close_conversation", { conversationId: chat.conversationId });
+    const closed = await callTool(app, token, "close_conversation", {
+      conversationId: chat.conversationId,
+    });
+    expect(closed.isError).toBe(false);
+    const read = await callTool(app, token, "get_conversation", {
+      conversationId: chat.conversationId,
+    });
+    expect(read.structuredContent.conversation).toMatchObject({ status: "closed" });
     const first = await callTool(app, token, "wait_for_events", {});
     await visitorSays(app, space.publicKey, chat.token, "Back again");
     const second = await callTool(app, token, "wait_for_events", {
@@ -626,6 +695,33 @@ describe("answering chats", () => {
         message: expect.objectContaining({ body: "Back again" }),
       }),
     ]);
+  });
+
+  test("a legacy status line cannot make a draft-mode key send directly", async () => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "One more question");
+    for (const action of ["close_conversation", "reopen_conversation"]) {
+      expect((await callTool(app, token, action, { conversationId })).isError).toBe(false);
+    }
+    const [line] = await owner
+      .update(message)
+      .set({ clientId: sql`'status-' || ${message.seq}` })
+      .where(and(eq(message.conversationId, conversationId), eq(message.kind, "closed")))
+      .returning({ clientId: message.clientId });
+    if (!line) throw new Error("Missing close line");
+    await setReplyMode(owner, keyId, "draft");
+    try {
+      const result = await callTool(app, token, "reply", {
+        conversationId,
+        clientId: line.clientId,
+        body: "For review",
+      });
+      expect(result.structuredContent).toMatchObject({
+        status: "drafted",
+        draft: { body: "For review" },
+      });
+    } finally {
+      await setReplyMode(owner, keyId, "send");
+    }
   });
 
   test("a draft-mode key's reply is a draft, which list_drafts shows", async () => {
@@ -736,6 +832,10 @@ describe("answering chats", () => {
       .update(visitor)
       .set({ timeZone: "Europe/Paris", name: "Ada" })
       .where(eq(visitor.id, chat.visitorId));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const byChat = await callTool(app, token, "get_contact", {
       conversationId: chat.conversationId,
     });
@@ -792,18 +892,8 @@ describe("prompts, and a Full access key", () => {
     setupToken = ((await made.json()) as { token: string }).token;
   });
 
-  const asSetup = async (method: string, params?: Record<string, unknown>) => {
-    const response = await post(
-      { jsonrpc: "2.0", id: 3, method, params },
-      {
-        authorization: `Bearer ${setupToken}`,
-      },
-    );
-    return (await response.json()) as {
-      result?: Record<string, unknown>;
-      error?: { code: number; message: string };
-    };
-  };
+  const asSetup = (method: string, params?: Record<string, unknown>) =>
+    rpc(method, params, setupToken);
   const namesOf = (list: unknown) => ((list ?? []) as { name: string }[]).map((one) => one.name);
 
   test("a Chats key that calls a Full access tool is told what it needs", async () => {

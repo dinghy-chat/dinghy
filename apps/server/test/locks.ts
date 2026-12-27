@@ -17,8 +17,9 @@ export async function lockWaiters(db: Database): Promise<number> {
  * Resolves once this many connections to this test's database wait on a lock, so a race test knows
  * its requests raced. It throws when they never do, where a fixed sleep would let the test pass alone.
  */
-export async function untilWaiting(db: Database, count = 1, timeoutMs = 3000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+export async function untilWaiting(db: Database, count = 1): Promise<void> {
+  const TIMEOUT_MS = 3000;
+  const deadline = Date.now() + TIMEOUT_MS;
   while ((await lockWaiters(db)) < count) {
     if (Date.now() > deadline) throw new Error(`Fewer than ${count} requests waited for the lock`);
     await delay(10);

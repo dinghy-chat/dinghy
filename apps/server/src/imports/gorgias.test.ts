@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { gorgiasSource } from "./gorgias.ts";
 import { sourceHttp } from "./http.ts";
-import { RetryLater, SourceError } from "./source.ts";
+import { SourceError, UNKNOWN } from "./source.ts";
+import { expectRetryAfter } from "./test-answers.ts";
 import type { ImportKind } from "./types.ts";
 
 const API = "https://acme.gorgias.com/api";
@@ -13,8 +14,8 @@ const credential = gorgiasSource.credential.parse({
 });
 
 /** Gorgias's list envelope. */
-const page = (data: unknown[], next: string | null = null, uri = "/api/x"): ToolAnswer => ({
-  json: { object: "list", uri, data, meta: { prev_cursor: null, next_cursor: next } },
+const page = (data: unknown[], next: string | null = null): ToolAnswer => ({
+  json: { object: "list", data, meta: { prev_cursor: null, next_cursor: next } },
 });
 
 const ada = {
@@ -192,6 +193,17 @@ const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
   readAllPages(gorgiasSource, credential, bring, tool);
 
 describe("the Gorgias source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/users?limit=100`;
+    const map = routes()
+      .set(url, page([ada], "two="))
+      .set(`${url}&cursor=two%3D`, page([{ ...ada, id: 2 }]));
+    const http = await sourceHttp(gorgiasSource, credential, fakeTool(map).transport);
+    const { teammates } = await gorgiasSource.check(credential, http);
+    expect(teammates).toHaveLength(2);
+    expect(teammates.at(-1)?.sourceId).toBe("2");
+  });
+
   test("Check reads the users without bots and a customer sample, with the email and key", async () => {
     expect(gorgiasSource.credential.parse(credential)).toEqual({ ...credential, domain: "acme" });
     const tool = fakeTool(routes());
@@ -230,6 +242,10 @@ describe("the Gorgias source", () => {
       `${API}/tickets?limit=100&order_by=created_datetime:asc`,
       `${API}/messages?ticket_id=12&limit=100&order_by=created_datetime:asc`,
     ]);
+    expect(items.filter((one) => one.kind === "contact").map((one) => one.appUserId)).toEqual([
+      "app-user-3",
+      UNKNOWN,
+    ]);
     expect(items[0]).toEqual({
       kind: "contact",
       sourceId: "3924",
@@ -262,7 +278,11 @@ describe("the Gorgias source", () => {
   });
 
   test("customers, rules and the AI Agent, teammates and notes map to sides, and files come as references", async () => {
-    const found = messagesOf((await readAll(["conversations"])).items);
+    const url = `${API}/users?roles=bot&limit=100`;
+    const map = routes()
+      .set(url, page([{ id: 1 }], "two="))
+      .set(`${url}&cursor=two%3D`, page([aiAgent]));
+    const found = messagesOf((await readAll(["conversations"], fakeTool(map))).items);
     expect(
       found.map((one) => [one.sourceId, one.side, one.teammateSourceId, one.note, one.body]),
     ).toEqual([
@@ -298,7 +318,9 @@ describe("the Gorgias source", () => {
     );
     map.set(messagesUrl, page(many.slice(0, 100), "bTI="));
     map.set(`${messagesUrl}&cursor=bTI%3D`, page(many.slice(100)));
-    const { items, seen } = await readAll(["conversations"], fakeTool(map));
+    const { items, pages, seen } = await readAll(["conversations"], fakeTool(map));
+    expect(pages.map((page) => messagesOf(page).length).filter(Boolean)).toEqual([100, 50]);
+    expect(messagesOf(items)).toHaveLength(150);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(150);
     expect(seen.at(-1)).toBe(
       `${API}/tickets?limit=100&order_by=created_datetime:asc&cursor=dGlja2V0cw%3D%3D`,
@@ -314,6 +336,6 @@ describe("the Gorgias source", () => {
         ],
       ]),
     );
-    await expect(readAll(["contacts"], tool)).rejects.toBeInstanceOf(RetryLater);
+    await expectRetryAfter(20, () => readAll(["contacts"], tool));
   });
 });

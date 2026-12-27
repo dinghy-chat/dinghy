@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import type { DinghyApi, NudgeOptions } from "../../packages/widget/src/shared.ts";
-import { say } from "./chat.ts";
+import { SNIPPET, say } from "./chat.ts";
+import { workspaceRequest } from "./workspace-request.ts";
 
 // The recipes of docs/outbound-messages.md, against a real server: a welcome that waits until the
 // visitor opens the chat, a delayed message with a cancel, and an AI agent through MCP.
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 let key: string;
@@ -28,25 +27,16 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-const inWorkspace = (path: string) =>
-  `${server.apiOrigin}/v1/operator/workspaces/${server.workspaceId()}${path}`;
-
 /** The fields of the API's answers that these tests read. */
 interface Answer {
-  outboundMessage: { id: string; status: string; conversationId: string | null };
+  outboundMessage: { id: string; status: string };
   outboundMessages: unknown[];
   conversations: unknown[];
 }
 
 /** A call from the customer's server, with the key. */
-async function api(method: string, path: string, body?: unknown) {
-  const response = await fetch(inWorkspace(path), {
-    method,
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  return { status: response.status, json: (await response.json()) as Answer };
-}
+const api = (method: string, path: string, body?: unknown) =>
+  workspaceRequest<Answer>(server, key, method, path, body);
 
 const send = (body: Record<string, unknown>) =>
   api("POST", "/outbound-messages", { clientId: randomUUID(), ...body });
@@ -74,21 +64,19 @@ async function tool(name: string, args: Record<string, unknown>) {
 }
 
 /** The host page as a signed-in user, whose page calls identify() as it loads. */
-async function signedInPage(browser: Browser, userId: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+async function openSignedInPage(page: Page, userId: string) {
   const token = await server.hostToken(userId);
   await page.addInitScript((value) => {
     (window as unknown as { Dinghy: unknown }).Dinghy = { q: [["identify", value]] };
   }, token);
   await page.goto(`${server.hostOrigin}/app`);
-  return page;
 }
 
 const conversationsOfKey = async () =>
   (await api("GET", "/conversations?status=open")).json.conversations.length;
 
 test("recipe 1: a welcome waits on the contact until the visitor opens the chat and answers", async ({
-  browser,
+  page,
 }) => {
   const user = { userId: "shipmail-1", name: "Ada Lovelace", email: "ada@example.com" };
   const sent = await send({
@@ -105,7 +93,7 @@ test("recipe 1: a welcome waits on the contact until the visitor opens the chat 
     sent.json.outboundMessage.id,
   ]);
 
-  const page = await signedInPage(browser, user.userId);
+  await openSignedInPage(page, user.userId);
   const launcher = page.getByRole("button", { name: /Open chat/ });
   // The launcher pulses with a count, and nothing is in the inbox while the visitor has not answered.
   await expect(page.locator(".launcher.nudge .badge")).toHaveText("1");
@@ -268,10 +256,7 @@ test("calls made before the chat bundle runs settle as they would after", async 
 
 /** Holds the French texts until the returned function releases them. */
 async function holdFrench(page: Page) {
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(/\/widget\/fr\.json/, async (route) => {
     await held;
     await route.continue();
@@ -307,14 +292,11 @@ test("cards wait for the chat's language, and none shows over the open chat", as
   await expect(card.getByRole("button", { name: "Fermer ce message" })).toBeVisible();
 });
 
-test("a message that opens the chat keeps a card made while the chat loads", async ({
-  browser,
-}) => {
+test("a message that opens the chat keeps a card made while the chat loads", async ({ page }) => {
   const user = { userId: "nudge-opening" };
   expect((await send({ visitor: user, body: "Your import is done", show: "chat" })).status).toBe(
     201,
   );
-  const page = await (await browser.newContext()).newPage();
   const release = await holdFrench(page);
   const token = await server.hostToken(user.userId);
   await page.addInitScript((value) => {
@@ -359,12 +341,12 @@ test("the nudge's message is no typing preview until the visitor changes it", as
   await expect.poll(() => drafts.some((body) => body.includes('"Error ID jkl012"'))).toBe(true);
 });
 
-test("closing the page's card keeps the pulse of a message that waits", async ({ browser }) => {
+test("closing the page's card keeps the pulse of a message that waits", async ({ page }) => {
   const user = { userId: "nudge-badge" };
   expect(
     (await send({ visitor: user, body: "A new import tool is out", show: "badge" })).status,
   ).toBe(201);
-  const page = await signedInPage(browser, user.userId);
+  await openSignedInPage(page, user.userId);
   await expect(page.locator(".launcher.nudge .badge")).toHaveText("1");
   await nudge(page, { text: "Can we help?" });
   await page.evaluate(() => {
@@ -382,12 +364,12 @@ test("closing the page's card keeps the pulse of a message that waits", async ({
 });
 
 test("the page's card takes the place of a waiting card, which comes back after it", async ({
-  browser,
+  page,
 }) => {
   const user = { userId: "nudge-preview" };
   const sent = await send({ visitor: user, body: "A new import tool is out", show: "preview" });
   expect(sent.status).toBe(201);
-  const page = await signedInPage(browser, user.userId);
+  await openSignedInPage(page, user.userId);
   const card = page.locator(".preview");
   await expect(card).toContainText("A new import tool is out");
   // Empty text is no card, so the waiting one stays.
@@ -400,12 +382,12 @@ test("the page's card takes the place of a waiting card, which comes back after 
   await expect(card).toContainText("A new import tool is out");
 });
 
-test("a link in a waiting card keeps its own Enter key", async ({ browser }) => {
+test("a link in a waiting card keeps its own Enter key", async ({ page }) => {
   const user = { userId: "card-link" };
   const guide = `${server.hostOrigin}/app?guide`;
   const body = `Read the [import guide](${guide}).`;
   expect((await send({ visitor: user, body, show: "preview" })).status).toBe(201);
-  const page = await signedInPage(browser, user.userId);
+  await openSignedInPage(page, user.userId);
   const link = page.locator(".preview").getByRole("link", { name: "import guide" });
   const popup = page.waitForEvent("popup");
   await link.press("Enter");
@@ -413,7 +395,7 @@ test("a link in a waiting card keeps its own Enter key", async ({ browser }) => 
 });
 
 test("recipe 2: a message after an hour, cancelled when the domain verifies, or shown as a card", async ({
-  browser,
+  page,
 }) => {
   const owner = { userId: "shipmail-2" };
   const first = await send({
@@ -441,7 +423,11 @@ test("recipe 2: a message after an hour, cancelled when the domain verifies, or 
       { label: "I'm fine", dismiss: true },
     ],
   });
-  const page = await signedInPage(browser, owner.userId);
+  const lookup = page.waitForResponse("**/outbound-messages");
+  await openSignedInPage(page, owner.userId);
+  const response = await lookup;
+  expect(response.ok()).toBe(true);
+  expect(await response.json()).toMatchObject({ outboundMessages: [] });
   await expect(page.locator(".preview")).toHaveCount(0);
   await server.outboundTimePasses();
   await page.reload();
@@ -456,7 +442,7 @@ test("recipe 2: a message after an hour, cancelled when the domain verifies, or 
 });
 
 test("recipe 4: an AI agent starts a conversation now, and wait_for_events gets the answer", async ({
-  browser,
+  page,
 }) => {
   const now = await tool("wait_for_events", {});
   const sent = await tool("send_outbound_message", {
@@ -469,7 +455,7 @@ test("recipe 4: an AI agent starts a conversation now, and wait_for_events gets 
   const { conversationId } = sent.outboundMessage as { conversationId: string | null };
   expect(conversationId).not.toBeNull();
 
-  const page = await signedInPage(browser, "shipmail-4");
+  await openSignedInPage(page, "shipmail-4");
   await page.getByRole("button", { name: /Open chat/ }).click();
   await expect(page.locator(".msg", { hasText: "Your import finished" })).toBeVisible();
   await say(page, "Yes, send me the list");
@@ -496,7 +482,7 @@ const heard = (page: Page) =>
   page.evaluate(() => (window as unknown as { heard: unknown[] }).heard);
 
 test("a card's button reads the message, and reset() forgets the visitor's ID", async ({
-  browser,
+  page,
 }) => {
   const sent = await send({
     visitor: { userId: "shipmail-card" },
@@ -505,7 +491,7 @@ test("a card's button reads the message, and reset() forgets the visitor's ID", 
     buttons: [{ label: "I'm fine", dismiss: true }],
   });
   const { id } = sent.json.outboundMessage;
-  const page = await signedInPage(browser, "shipmail-card");
+  await openSignedInPage(page, "shipmail-card");
   await expect(page.locator(".preview")).toContainText("Your trial ends");
   await watchEvents(page);
   await page.locator(".preview").getByRole("button", { name: "I'm fine" }).click();
@@ -529,14 +515,14 @@ test("a card's button reads the message, and reset() forgets the visitor's ID", 
   await expect.poll(() => heard(page)).toContainEqual(["visitor", null]);
 });
 
-test("a message that starts a conversation keeps its buttons there", async ({ browser }) => {
+test("a message that starts a conversation keeps its buttons there", async ({ page }) => {
   await send({
     visitor: { userId: "shipmail-buttons" },
     body: "Your import finished. Want the list of skipped messages?",
     startConversation: "now",
     buttons: [{ label: "Send the list", value: "list" }],
   });
-  const page = await signedInPage(browser, "shipmail-buttons");
+  await openSignedInPage(page, "shipmail-buttons");
   await page.getByRole("button", { name: /Open chat/ }).click();
   await expect(page.locator(".msg", { hasText: "Your import finished" })).toBeVisible();
   await page.locator(".choices").getByRole("button", { name: "Send the list" }).click();

@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { BOAT_CSS, type BoatKind, boatSvg, logoSvg } from "../../../packages/widget/src/boat.ts";
+import { BOAT_CSS, boatSvg, logoSvg } from "../../../packages/widget/src/boat.ts";
 import { FAR, MIDDLE, NEAR, type SeaOptions, startSea } from "../../../packages/widget/src/sea.ts";
 import { Bone, PageSkeleton, RowsSkeleton, SideSkeleton } from "./skeleton.tsx";
 import { type TextId, t } from "./text.ts";
@@ -22,12 +22,12 @@ boatSheet.replaceSync(BOAT_CSS);
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, boatSheet];
 
 /** A moving boat. Each place that shows one also shows text that says the same. */
-function Boat({ kind, size }: { kind: BoatKind; size: number }) {
+function Boat({ size }: { size: number }) {
   return (
     <span
       className="ship"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string from boat.ts.
-      dangerouslySetInnerHTML={{ __html: boatSvg(kind, size) }}
+      dangerouslySetInnerHTML={{ __html: boatSvg(size) }}
     />
   );
 }
@@ -117,7 +117,7 @@ function Sea({
     <div className={`sea ${className}`} ref={host} aria-hidden="true">
       <canvas className="sea-back" />
       <span className="float">
-        <Boat kind="sail" size={size} />
+        <Boat size={size} />
       </span>
       <canvas className="sea-front" />
     </div>
@@ -194,7 +194,7 @@ export function useScene(time?: TimeOfDay) {
 }
 
 /** The sun shows only on wider screens. */
-const wide = () => matchMedia("(min-width: 761px)").matches;
+const wide = matchMedia("(min-width: 761px)");
 
 /**
  * The landing page's sky and sea, behind every screen for someone who is not signed in. It stays
@@ -202,6 +202,13 @@ const wide = () => matchMedia("(min-width: 761px)").matches;
  * boat glide to the time of day of each step.
  */
 export function Scene({ children }: { children: ReactNode }) {
+  const [showSun, setShowSun] = useState(wide.matches);
+  useEffect(() => {
+    const resize = () => setShowSun(wide.matches);
+    wide.addEventListener("change", resize);
+    resize();
+    return () => wide.removeEventListener("change", resize);
+  }, []);
   const [users, setUsers] = useState(0);
   const [time, setTime] = useState<TimeOfDay>("morning");
   const scene = useMemo(
@@ -224,7 +231,7 @@ export function Scene({ children }: { children: ReactNode }) {
             className="shore"
             options={SHORE}
             boatAt={DAY[time].boatAt}
-            sunAt={wide() ? DAY[time].sunAt : undefined}
+            sunAt={showSun ? DAY[time].sunAt : undefined}
             size={150}
           />
         </div>

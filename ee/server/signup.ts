@@ -213,8 +213,7 @@ export function registerSignup(
    * A new email gets the signup link. One with an account gets the sign-in page's own link, which
    * opens its inbox, so signing up again is the same as signing in.
    */
-  const sendLink = async (email: string, plan?: Plan) => {
-    if (mailer === undefined) return;
+  const sendLink = async (sender: Mailer, email: string, plan?: Plan) => {
     const [known] = await db
       .select({ proven: operator.emailProven })
       .from(operator)
@@ -225,7 +224,7 @@ export function registerSignup(
     const link = new URL(url);
     if (!taken && plan !== undefined) link.searchParams.set("plan", plan);
     const mail = taken ? signInMail(url) : signupMail(link.href);
-    await mailer.send(email, mail.subject, mail.body, { html: mail.html });
+    await sender.send(email, mail.subject, mail.body, { html: mail.html });
   };
 
   const { name, max, seconds } = SIGNUP_LINKS;
@@ -240,7 +239,7 @@ export function registerSignup(
     const email = c.req.valid("json").email.toLowerCase();
     if (!(await links.attempt(email, c.get("clientIp")))) return tooManyAttempts(c, links);
     // After the answer, so its timing never tells whether the email has an account.
-    sendLink(email, c.req.valid("json").plan).catch((err: unknown) => {
+    sendLink(mailer, email, c.req.valid("json").plan).catch((err: unknown) => {
       logSendFailure(logger, err, "could not send a signup link");
     });
     return c.json({ ok: true as const }, 200);

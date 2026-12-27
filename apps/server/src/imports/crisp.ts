@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { DAY_MS } from "../time.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -22,7 +23,6 @@ const CrispCredential = z.object({
 type CrispCredential = z.infer<typeof CrispCredential>;
 
 const Operator = z.object({
-  type: z.string().optional(),
   details: z.object({
     user_id: z.string(),
     email: z.string().nullish(),
@@ -36,7 +36,6 @@ const Profile = z.object({
   email: z.string().nullish(),
   person: z.object({ nickname: z.string().nullish() }).nullish(),
   company: z.object({ name: z.string().nullish() }).nullish(),
-  segments: z.array(z.string()).nullish(),
   created_at: z.number().nullish(),
 });
 
@@ -59,7 +58,6 @@ const Conversation = z.object({
 const FileContent = z.object({
   url: z.string(),
   name: z.string().nullish(),
-  type: z.string().nullish(),
 });
 const Message = z.object({
   type: z.string(),
@@ -153,7 +151,9 @@ const PUBLIC_TYPES = new Set(["text", "file", "animation", "audio", "picker", "f
  * Crisp's Free plan hides messages older than 30 days. Its API sends such a message with each letter
  * turned into an "x", which is not the visitor's text.
  */
-const isHidden = (text: string) => /^x[x\s]*$/.test(text.trim());
+const FREE_HISTORY_MS = 30 * DAY_MS;
+const isHidden = (text: string, timestamp: number) =>
+  timestamp < Date.now() - FREE_HISTORY_MS && /^x[x\s]*$/.test(text.trim());
 
 /** What the summary lists once for the messages Crisp hid. */
 const HIDDEN: Imported = {
@@ -168,7 +168,7 @@ function messageItem(sessionId: string, message: CrispMessage): Imported | null 
   const text = file === null ? messageText(message) : "";
   if (message.type === "event" || text === null || file?.success === false) return null;
   // A hidden message also clears the copy of it that an earlier import saved.
-  if (isHidden(text)) return { kind: "removedMessage", sourceId };
+  if (isHidden(text, message.timestamp)) return { kind: "removedMessage", sourceId };
   const isBot = message.from === "operator" && (message.origin ?? "").startsWith("urn:");
   return {
     kind: "message",
@@ -201,6 +201,8 @@ const ConversationsAt = z.object({
   sessions: z.array(z.string()),
   index: z.number().int().min(0),
   before: z.number().nullable(),
+  // Resume within this same response when a timestamp spans two worker pages.
+  through: z.number().nullable().default(null),
 });
 type ConversationsAt = z.infer<typeof ConversationsAt>;
 
@@ -227,14 +229,33 @@ async function conversationsPage(
     `${site(credential)}/conversation/${sessionId}/messages${query}`,
     z.array(Message),
   );
-  const newest = batch
+  const ordered = batch
     .filter((message) => at.before === null || message.timestamp < at.before)
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, PAGE_MESSAGES_MAX);
+    .sort((a, b) => b.timestamp - a.timestamp || b.fingerprint - a.fingerprint);
+  const start =
+    at.through === null
+      ? 0
+      : ordered.findIndex((message) => message.fingerprint === at.through) + 1;
+  if (at.through !== null && (start === 0 || start === ordered.length)) {
+    throw new SourceError(
+      "Crisp's message list changed while reading messages with the same time. Try again.",
+    );
+  }
+  const newest = ordered.slice(start, start + PAGE_MESSAGES_MAX);
   const oldest = newest.at(-1)?.timestamp;
   const items = newest.flatMap((message) => messageItem(sessionId, message) ?? []);
   if (items.some((item) => item.kind === "removedMessage")) items.push(HIDDEN);
-  if (oldest !== undefined) return { items, next: { ...at, before: oldest } };
+  if (oldest !== undefined) {
+    const tied = ordered[start + PAGE_MESSAGES_MAX]?.timestamp === oldest;
+    return {
+      items,
+      next: {
+        ...at,
+        before: tied ? at.before : oldest,
+        through: tied ? (newest.at(-1)?.fingerprint ?? null) : null,
+      },
+    };
+  }
   if (at.index + 1 < at.sessions.length)
     return { items, next: { ...at, index: at.index + 1, before: null } };
   const full = at.sessions.length >= CONVERSATIONS_PER_PAGE;
@@ -250,6 +271,7 @@ const firstConversations = (): ConversationsAt => ({
   sessions: [],
   index: 0,
   before: null,
+  through: null,
 });
 
 /**
@@ -283,7 +305,10 @@ export const crispSource: ImportSource<CrispCredential> = {
       counts: {
         contacts: people.total,
         conversations: first.length < CONVERSATIONS_PER_PAGE ? first.length : null,
-        labels: new Set(first.flatMap((one) => one.meta?.segments ?? [])).size,
+        labels:
+          first.length < CONVERSATIONS_PER_PAGE
+            ? new Set(first.flatMap((one) => one.meta?.segments ?? [])).size
+            : null,
       },
       sampleAppUserIds: [],
       teammates: operators.map(({ details }) => ({

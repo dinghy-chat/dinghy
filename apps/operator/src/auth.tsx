@@ -41,12 +41,12 @@ function takeReturn(): string | null {
 
 export function SignIn({
   emailAvailable,
-  signup = false,
+  signup,
   returnTo,
   reason,
 }: {
   emailAvailable: boolean;
-  signup?: boolean;
+  signup: boolean;
   /** A path of this app to open after the emailed link signs in. */
   returnTo?: string;
   /** Why the person must sign in here, such as an app that asks to connect. */
@@ -88,7 +88,6 @@ export function SignIn({
       <AuthPage time="morning">
         <h1>{t("signInTitle")}</h1>
         {reason !== undefined && <p className="note">{reason}</p>}
-        <ErrorNote text={error} />
         <p className="note">{t("signInNoMail")}</p>
         <DocLink path="operator-guide#if-no-sign-in-link-arrives" text="signInDocsLink" />
       </AuthPage>

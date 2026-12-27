@@ -18,7 +18,7 @@ export function setShownConversation(conversationId: string | null) {
 Notifications.setNotificationHandler({
   async handleNotification(notification) {
     const { conversationId } = routeFromNotification(notification);
-    const isNew = conversationId === undefined || conversationId !== shownConversation;
+    const isNew = conversationId !== shownConversation;
     return {
       shouldPlaySound: isNew,
       // While the app is open the inbox owns the count. A delayed push can predate a reply.
@@ -44,10 +44,6 @@ function routeFromNotification(notification: Notifications.Notification): Notifi
   if (conversationId) route.conversationId = conversationId;
   if (typeof data.url === "string" && data.url.startsWith("/?")) route.url = data.url;
   return route;
-}
-
-function routeFromResponse(response: Notifications.NotificationResponse): NotificationRoute {
-  return routeFromNotification(response.notification);
 }
 
 function routeFromUrl(url?: string): NotificationRoute {
@@ -125,7 +121,7 @@ function replyFromResponse(
   response: Notifications.NotificationResponse,
 ): AlertReply | "empty" | null {
   if (response.actionIdentifier !== REPLY_ACTION) return null;
-  const { workspaceId, conversationId } = routeFromResponse(response);
+  const { workspaceId, conversationId } = routeFromNotification(response.notification);
   const operatorId = safeId(response.notification.request.content.data?.operatorId);
   const body = response.userText?.trim();
   if (!operatorId || !workspaceId || !conversationId || !body) return "empty";
@@ -229,7 +225,7 @@ function handleResponse(
   if (handledAlerts.has(identifier)) return;
   handledAlerts.add(identifier);
   const reply = replyFromResponse(response);
-  if (reply === null) onRoute(routeFromResponse(response));
+  if (reply === null) onRoute(routeFromNotification(response.notification));
   else if (reply !== "empty") onReply(reply);
 }
 

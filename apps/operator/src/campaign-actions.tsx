@@ -3,6 +3,7 @@ import { ApiError, type Campaign, type WorkspaceApi } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { Confirm, type MenuItem } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
+import { toast } from "./toast.tsx";
 import { failureText } from "./ui.tsx";
 
 // What a campaign's page and its row in the list both do to it: stop it for good, by an end or a
@@ -15,6 +16,7 @@ import { failureText } from "./ui.tsx";
 export function campaignFailure(error: unknown): TextId {
   if (error instanceof ApiError) {
     if (error.code === "invalid_request") return "campaignInvalid";
+    if (error.code === "campaign_changed") return "campaignConflict";
     if (error.code === "campaign_key_taken") return "campaignKeyTaken";
     if (error.code === "campaign_ended") return "campaignEndedRefused";
     if (error.code === "campaign_sent") return "campaignSentRefused";
@@ -39,7 +41,6 @@ const ENDINGS = {
   },
 } as const;
 
-/** The two ways to stop a campaign for good. */
 export type Ending = keyof typeof ENDINGS;
 
 /**
@@ -67,14 +68,23 @@ export async function stopCampaign(
   api: WorkspaceApi,
   campaign: Campaign,
   kind: Ending,
+  onPaused: (campaign: Campaign) => void,
 ): Promise<Campaign | null> {
   if (kind === "end") return (await api.setCampaignStatus(campaign.id, "end")).campaign;
-  if (campaign.status === "live") await api.setCampaignStatus(campaign.id, "pause");
-  await api.deleteCampaign(campaign.id);
+  const paused =
+    campaign.status === "live" ? await api.setCampaignStatus(campaign.id, "pause") : null;
+  try {
+    await api.deleteCampaign(campaign.id);
+  } catch (error) {
+    if (paused !== null) {
+      onPaused(paused.campaign);
+      toast("campaignPausedToast");
+    }
+    throw error;
+  }
   return null;
 }
 
-/** The toast once an ending is done. */
 export const endedText = (kind: Ending): TextId => ENDINGS[kind].done;
 
 /** "End {name}?" or "Delete {name}?", which cannot be undone. */

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { openInbox, say } from "./chat.ts";
+import { openInbox, SNIPPET, say } from "./chat.ts";
+import { workspaceRequest } from "./workspace-request.ts";
 
 // The recipes of docs/campaigns.md, against a real server: help on the pricing page with no code,
 // and a campaign that support writes while the customer's code picks the moment.
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const page = (title: string) => ({
   html: `<!doctype html><title>${title}</title><h1>${title}</h1>${SNIPPET}`,
 });
@@ -27,18 +27,8 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-/** A call to the API with a key. */
-async function api(key: string, method: string, path: string, body?: unknown) {
-  const response = await fetch(
-    `${server.apiOrigin}/v1/operator/workspaces/${server.workspaceId()}${path}`,
-    {
-      method,
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    },
-  );
-  return { status: response.status, json: (await response.json()) as Record<string, unknown> };
-}
+const api = (key: string, method: string, path: string, body?: unknown) =>
+  workspaceRequest(server, key, method, path, body);
 
 /** Saves a campaign as code does, and starts it. */
 async function liveCampaign(definition: { key: string } & Record<string, unknown>) {
@@ -73,7 +63,6 @@ test("recipe 3: help on the pricing page, with no code", async ({ browser }) => 
     presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
   });
 
-  // Another page shows nothing.
   const elsewhere = await newPage(browser, "/app");
   await elsewhere.waitForTimeout(3000);
   await expect(elsewhere.locator(".preview")).toHaveCount(0);
@@ -159,7 +148,10 @@ test("recipe 5: text in the dashboard, trigger in code", async ({ browser }) => 
   for (const bar of [bars.first(), bars.last()]) {
     await bar.hover({ position: { x: 2, y: 2 } });
     const tip = operator.locator(".chart-tip");
-    await expect(tip).toContainText((await bar.getAttribute("data-value")) ?? "");
+    const value = await bar.getAttribute("data-value");
+    if (value === null) throw new Error("Missing daily count");
+    expect(value).toMatch(/^\d+ conversations?$/);
+    await expect(tip).toContainText(value);
     const gap = await bar.evaluate((column) => {
       const mark = column.querySelector("i");
       const card = document.querySelector(".chart-tip");

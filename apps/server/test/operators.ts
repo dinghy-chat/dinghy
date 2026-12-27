@@ -6,10 +6,10 @@ import { operator, workspaceMember } from "../src/db/schema.ts";
 import type { Database } from "../src/db/tenant.ts";
 import type { Mailer } from "../src/mailer.ts";
 import type { Role } from "../src/team.ts";
+import { untilWaiting } from "./locks.ts";
 import type { Server } from "./requests.ts";
 
-export interface OperatorOptions {
-  auth: Auth;
+interface OperatorOptions {
   /** A connection that can insert operators and members, such as the migrator. */
   owner: Database;
   email?: string;
@@ -27,10 +27,7 @@ export async function addOperator({
   workspaceId,
   role = "owner",
 }: OperatorOptions): Promise<{ id: string; email: string }> {
-  const [row] = await owner
-    .insert(operator)
-    .values({ name, email, emailVerified: true })
-    .returning({ id: operator.id });
+  const [row] = await owner.insert(operator).values({ name, email }).returning({ id: operator.id });
   if (row === undefined) throw new Error("The operator insert returned no row");
   if (workspaceId !== undefined) {
     await owner.insert(workspaceMember).values({ workspaceId, operatorId: row.id, role });
@@ -88,7 +85,7 @@ export async function signIn(app: Server, auth: Auth, email: string): Promise<st
 
 /** `addOperator`, then a sign-in through `app`. */
 export async function signedInOperator(
-  options: OperatorOptions & { app: Server },
+  options: OperatorOptions & { app: Server; auth: Auth },
 ): Promise<{ id: string; email: string; cookie: string }> {
   const added = await addOperator(options);
   return { ...added, cookie: await signIn(options.app, options.auth, added.email) };
@@ -128,9 +125,6 @@ export function captureMail(): Mailer & {
   };
 }
 
-const LOCK_WAIT_POLL_MS = 20;
-const LOCK_WAIT_TRIES = 250;
-
 /**
  * Deletes an account while `request` runs, as a delete that commits after the request's session
  * check: it holds the operator's row as the account's delete does, starts `request`, and commits
@@ -146,33 +140,17 @@ export async function deletedDuring<T>(
     await client.query("begin");
     await client.query("select 1 from operator where id = $1 for update", [operatorId]);
     const answer = Promise.resolve(request());
-    // Settled now, so a refusal before the commit is not an unhandled rejection.
-    let answered = false;
-    const settled = answer.then(
-      () => {
-        answered = true;
-      },
-      () => {
-        answered = true;
-      },
-    );
-    for (let tries = 0; !answered; tries += 1) {
-      const { rows } = await owner.$client.query<{ waiting: number }>(
-        // pg_locks, because pg_stat_activity hides another role's wait from this one.
-        `select count(*)::int as waiting from pg_locks as l
-         join pg_stat_activity as a on a.pid = l.pid
-         where not l.granted and a.datname = current_database()`,
-      );
-      if ((rows[0]?.waiting ?? 0) > 0) break;
-      if (tries === LOCK_WAIT_TRIES) throw new Error("The request never waited for the account");
-      await delay(LOCK_WAIT_POLL_MS);
-    }
+    await Promise.race([
+      untilWaiting(owner),
+      answer.then(() => {
+        throw new Error("The request answered before it waited for the account");
+      }),
+    ]);
     await client.query("update operator set deleted_at = now(), name = $2 where id = $1", [
       operatorId,
       FORMER_MEMBER_NAME,
     ]);
     await client.query("commit");
-    await settled;
     return await answer;
   } finally {
     // Closed, not pooled, so a failure cannot leave a transaction open on a pooled connection.

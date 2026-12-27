@@ -17,7 +17,6 @@ import { t } from "./text.ts";
 import { Modal } from "./ui.tsx";
 
 type Side = "start" | "end";
-/** Where a pointer event happened. */
 type Pointer = { clientX: number; clientY: number };
 
 /** The pointer's last place in the page. */
@@ -65,7 +64,7 @@ function useOutsidePress(open: boolean, wrap: RefObject<HTMLElement | null>, clo
  * (arrows, Home, End, type to jump, Enter, Escape, Tab) and a click outside that closes it. The
  * popup keeps the focus and names its active item with aria-activedescendant.
  */
-function usePopup(labels: string[], start: () => number) {
+function usePopup(labels: string[], start: number) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
@@ -74,7 +73,8 @@ function usePopup(labels: string[], start: () => number) {
   const typed = useRef({ text: "", at: 0 });
   const id = useId();
 
-  const show = (at = start()) => {
+  const show = (at = start) => {
+    typed.current = { text: "", at: 0 };
     setActive(Math.max(0, Math.min(at, labels.length - 1)));
     setOpen(true);
   };
@@ -120,7 +120,7 @@ function usePopup(labels: string[], start: () => number) {
   const onButtonKey = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      show(event.key === "ArrowUp" && start() === 0 ? labels.length - 1 : start());
+      show(event.key === "ArrowUp" && start === 0 ? labels.length - 1 : start);
     }
   };
 
@@ -275,7 +275,7 @@ export function Select<V extends string>({
   );
   const popup = usePopup(
     choices.map((choice) => choice.label),
-    () => chosen,
+    chosen,
   );
   const current = choices[chosen];
   const keysOn = useShortcutsOn();
@@ -394,7 +394,6 @@ export interface MenuItem {
 /** A mouse, and room beside the menu for a submenu. */
 const SUBMENU_BESIDE = "(hover: hover) and (pointer: fine) and (min-width: 761px)";
 
-/** One row of a menu. */
 function MenuRow({
   item,
   id,
@@ -402,11 +401,13 @@ function MenuRow({
   active,
   onPoint,
   onChoose,
+  submenuId,
 }: {
   item: MenuItem;
   id: string;
   index: number;
   active: boolean;
+  submenuId?: string | undefined;
   onPoint(event: Pointer): void;
   onChoose(): void;
 }) {
@@ -427,6 +428,8 @@ function MenuRow({
       tabIndex={-1}
       aria-checked={item.checked ?? item.switched}
       aria-disabled={item.unavailable === undefined ? undefined : true}
+      aria-controls={submenuId}
+      aria-expanded={item.submenu === undefined ? undefined : submenuId !== undefined}
       aria-haspopup={item.submenu === undefined ? undefined : "menu"}
       className={[
         "item",
@@ -455,7 +458,6 @@ function MenuRow({
   );
 }
 
-/** A button that opens a menu of actions. */
 export function Menu({
   label,
   items,
@@ -489,10 +491,7 @@ export function Menu({
   const inPlace = submenu !== undefined && !beside;
   const shown = inPlace ? (submenu.submenu ?? []) : items;
   const offset = inPlace ? 1 : 0;
-  const popup = usePopup(
-    [...(inPlace ? [t("back")] : []), ...shown.map((item) => item.label)],
-    () => 0,
-  );
+  const popup = usePopup([...(inPlace ? [t("back")] : []), ...shown.map((item) => item.label)], 0);
   const floating = placement === "floating";
   useFloating(floating && popup.open, popup.button, popup.popup, side, popup.close);
   useEffect(() => {
@@ -508,12 +507,22 @@ export function Menu({
     const element = flyout.current;
     const row = menu?.querySelector<HTMLElement>(`[data-index="${opened}"]`);
     if (!beside || menu == null || element === null || row == null) return;
-    const across = `${menu.offsetWidth + 4}px`;
-    Object.assign(element.style, {
-      top: `${menu.offsetTop + row.offsetTop - menu.scrollTop - 6}px`,
-      [side === "end" ? "right" : "left"]: across,
-    });
-  }, [beside, opened, side, popup.popup]);
+    const top = menu.offsetTop + row.offsetTop - menu.scrollTop - POPUP_GAP_PX;
+    const across = menu.offsetWidth + 4;
+    if (floating) {
+      // The main menu is fixed to the viewport, while its button can be in a clipped column.
+      const left = menu.offsetLeft - element.offsetWidth - 4;
+      const right = menu.offsetLeft + across;
+      const roomOnLeft = left >= WINDOW_MARGIN_PX;
+      const fitsRight = right + element.offsetWidth <= innerWidth - WINDOW_MARGIN_PX;
+      const x = roomOnLeft && (side === "end" || !fitsRight) ? left : right;
+      element.style.left = `${x}px`;
+      element.style.top = `${Math.max(WINDOW_MARGIN_PX, Math.min(top, innerHeight - element.offsetHeight - WINDOW_MARGIN_PX))}px`;
+    } else {
+      element.style.top = `${top}px`;
+      element.style[side === "end" ? "right" : "left"] = `${across}px`;
+    }
+  }, [beside, opened, side, popup.popup, floating]);
 
   const close = () => {
     setOpened(null);
@@ -575,6 +584,13 @@ export function Menu({
     setSub(null);
     setOpened(items[index]?.submenu === undefined ? null : index);
   };
+  const submenuId =
+    popup.open && beside && submenu !== undefined ? `${popup.id}-submenu` : undefined;
+  useLayoutEffect(() => {
+    if (sub !== null && submenuId !== undefined) {
+      flyout.current?.querySelector(`[data-index="${sub}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [sub, submenuId]);
   const subId = (at: number) => `${popup.id}-sub-${at}`;
   return (
     <div className={`popup-wrap ${className}`} ref={popup.wrap}>
@@ -599,6 +615,7 @@ export function Menu({
           role="menu"
           tabIndex={-1}
           aria-label={label}
+          aria-owns={submenuId}
           aria-activedescendant={sub === null ? popup.itemId(popup.active) : subId(sub)}
           onKeyDown={onKey}
         >
@@ -625,6 +642,7 @@ export function Menu({
                 key={`${inPlace}-${index}`}
                 item={item}
                 id={popup.itemId(index)}
+                submenuId={index === opened ? submenuId : undefined}
                 index={index}
                 active={index === popup.active && (sub === null || index === opened)}
                 onPoint={(event) => whenMoved(event, () => point(index))}
@@ -636,7 +654,13 @@ export function Menu({
       )}
       {popup.open && submenu !== undefined && beside && (
         // The keys stay on the menu, which names the active choice here.
-        <div ref={flyout} className="popup submenu" role="menu" aria-label={submenu.label}>
+        <div
+          id={submenuId}
+          ref={flyout}
+          className={floating ? "popup submenu floating" : "popup submenu"}
+          role="menu"
+          aria-label={submenu.label}
+        >
           {subItems.map((item, at) => (
             <MenuRow
               // biome-ignore lint/suspicious/noArrayIndexKey: the choices never move.

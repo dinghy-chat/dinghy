@@ -36,11 +36,9 @@ export interface ConversationRow {
   botKey: KeyName | null;
   /** Null unless it is snoozed now. */
   snooze: Snooze | null;
-  /** Its labels' IDs. */
   labelIds: string[];
 }
 
-/** A key's ID and name. */
 interface KeyName {
   id: string;
   name: string;

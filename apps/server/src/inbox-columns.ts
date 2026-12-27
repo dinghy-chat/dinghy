@@ -13,14 +13,14 @@ import { conversationHasTestVisitor, isChat } from "./messages.ts";
 type ChatKind = (typeof CHAT_KINDS)[number];
 
 /** A chat message's kind, for a subquery that `isChat` already filtered. */
-const chatKind = () => sql<ChatKind>`${message.kind}`.as("kind");
+const chatKind = sql<ChatKind>`${message.kind}`.as("kind");
 
 export function newestMessage(tx: Transaction, workspaceId: string) {
   // One index probe per listed conversation, through message_conversation_idx backwards.
   return tx
     .select({
       body: message.body,
-      kind: chatKind(),
+      kind: chatKind,
       metadata: message.metadata,
       authorVisitorId: message.authorVisitorId,
       createdAt: message.createdAt,

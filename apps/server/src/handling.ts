@@ -13,6 +13,7 @@ import {
   errorAnswer,
   FORBIDDEN,
   failure,
+  INVALID,
   jsonAnswer,
   jsonBody,
   KEY_LIMITED,
@@ -48,7 +49,7 @@ const draftParams = conversationParams.extend({ draftId: z.uuid() });
 const KEYS_ONLY = failure("forbidden", "Only an API key's bot does this.");
 const DRAFT_NOT_WAITING = failure(
   "draft_not_waiting",
-  "This draft no longer waits, or the visitor wrote after it, so its bot cannot rewrite it.",
+  "The bot cannot rewrite a draft that was resolved or made stale by a visitor message or public operator reply.",
 );
 const REWRITES_OFF = failure(
   "rewrites_off",
@@ -65,9 +66,10 @@ const listDraftsRoute = createRoute({
   security: SESSION,
   summary: "The drafts that wait in a conversation, newest first",
   description:
-    "Replies that API keys in draft mode wrote, which no visitor has seen. A `stale` draft is older than the visitor's newest message. `changeRequest` is the change that waits on a draft, and `canAskToChange` says whether its key takes one.",
+    "Replies that API keys in draft mode wrote, which no visitor has seen. A draft becomes `stale` when the visitor writes again or an operator replies to the visitor, including by sending another draft. Internal notes leave drafts unchanged. `changeRequest` is the change that waits on a draft, and `canAskToChange` says whether its key takes one.",
   request: { params: conversationParams },
   responses: {
+    ...INVALID,
     200: jsonAnswer("The drafts", z.object({ drafts: z.array(DraftSchema) })),
     ...MEMBER_ERRORS,
   },
@@ -111,7 +113,7 @@ const askToChangeRoute = createRoute({
   security: SESSION,
   summary: "Ask the bot that wrote a draft to rewrite it",
   description:
-    "Dinghy writes nothing itself: the key that wrote the draft gets `draft.change_requested`, by webhook, `GET /v1/events` and `wait_for_events`, and answers with a new draft that replaces this one. The draft must be open, and its key must rewrite drafts. The draft stays usable meanwhile. Sending, discarding or a new visitor message cancels the request. A retry with the same clientId returns the first request.",
+    "Dinghy writes nothing itself: the key that wrote the draft gets `draft.change_requested`, by webhook, `GET /v1/events` and `wait_for_events`, and answers with a new draft that replaces this one. The draft must be open, and its key must rewrite drafts. The draft stays usable meanwhile. Sending or discarding the draft, a new visitor message or a public reply from an operator cancels the request. Internal notes do not. A retry with the same clientId returns the first request.",
   request: {
     params: draftParams,
     body: jsonBody(z.object({ clientId: ClientId, instruction: ChangeInstruction })),
@@ -121,15 +123,10 @@ const askToChangeRoute = createRoute({
     201: jsonAnswer("The request, which waits for the bot", ChangeRequestAnswer),
     ...MEMBER_WRITE_ERRORS,
     404: errorAnswer("not_found: no such draft here"),
-    409: {
-      description:
-        "draft_not_waiting: the draft was sent, discarded or replaced, or the visitor wrote after it. rewrites_off: its key does not rewrite drafts. conversation_closed: reopen it first. change_request_pending: another request waits, which `changeRequest` holds: cancel it to ask again",
-      content: {
-        "application/json": {
-          schema: ErrorBody.extend({ changeRequest: ChangeRequestSchema.optional() }),
-        },
-      },
-    },
+    409: jsonAnswer(
+      "draft_not_waiting: the draft was sent, discarded or replaced, or a visitor message or public operator reply made it stale. rewrites_off: its key does not rewrite drafts. conversation_closed: reopen it first. change_request_pending: another request waits, which `changeRequest` holds: cancel it to ask again",
+      ErrorBody.extend({ changeRequest: ChangeRequestSchema.optional() }),
+    ),
   },
 });
 

@@ -52,15 +52,14 @@ test("a read during a load survives the response unless the conversation changed
 });
 
 test("the first load stops at one page and Load more only requests rows below it", async () => {
-  const calls: ListPosition[] = [];
-  const read = async (position: ListPosition) => {
-    calls.push(position);
-    return "before" in position ? { ...page("ba", false), waiting: 13 } : page("dc");
-  };
+  const read = vi.fn(async (position: ListPosition) =>
+    "before" in position ? { ...page("ba", false), waiting: 13 } : page("dc"),
+  );
   const first = await refreshInboxPages(null, 2, read, active, false);
-  expect(calls).toEqual([{ changesAfter: "0" }]);
+  expect(read).toHaveBeenCalledExactlyOnceWith({ changesAfter: "0" });
   const second = await nextInboxPage(first, read);
-  expect(calls[1]).toEqual({ before: row("c") });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith({ before: row("c") });
   expect(second).toMatchObject({
     conversations: loaded().conversations,
     waiting: 12,
@@ -69,18 +68,9 @@ test("the first load stops at one page and Load more only requests rows below it
 });
 
 test("a reply moves an older row up once and keeps the displaced row without another request", async () => {
-  const calls: ListPosition[] = [];
-  const result = await refreshInboxPages(
-    loaded(),
-    2,
-    async (position) => {
-      calls.push(position);
-      return page("bd");
-    },
-    active,
-    false,
-  );
-  expect(calls).toEqual([{ changesAfter: "1.5" }]);
+  const read = vi.fn(async (_position: ListPosition) => page("bd"));
+  const result = await refreshInboxPages(loaded(), 2, read, active, false);
+  expect(read).toHaveBeenCalledExactlyOnceWith({ changesAfter: "1.5" });
   expect(result.conversations).toEqual(page("bdca").conversations);
 });
 
@@ -98,22 +88,15 @@ test.each(["old server", "invalidated", "snooze expired"])(
   async (why) => {
     const previous = loaded();
     if (why === "snooze expired") previous.checkOlderAt = 0;
-    const calls: ListPosition[] = [];
-    const result = await refreshInboxPages(
-      previous,
-      2,
-      async (position) => {
-        calls.push(position);
-        if ("before" in position) return page("a0");
-        const fresh = page("dc", true, why === "invalidated");
-        if (why === "old server") delete fresh.sync;
-        return fresh;
-      },
-      active,
-      false,
-    );
+    const read = vi.fn(async (position: ListPosition) => {
+      if ("before" in position) return page("a0");
+      const fresh = page("dc", true, why === "invalidated");
+      if (why === "old server") delete fresh.sync;
+      return fresh;
+    });
+    const result = await refreshInboxPages(previous, 2, read, active, false);
     expect(result.conversations).toEqual(page("dca0").conversations);
-    expect(calls).toEqual([{ changesAfter: "1.5" }, { before: row("c") }]);
+    expect(read.mock.calls).toEqual([[{ changesAfter: "1.5" }], [{ before: row("c") }]]);
   },
 );
 
@@ -135,18 +118,9 @@ test("a failed older page leaves the last good rows and cursor intact", async ()
 });
 
 test("switching filters stops the walk before another old page", async () => {
-  const calls: ListPosition[] = [];
-  await refreshInboxPages(
-    loaded(),
-    2,
-    async (position) => {
-      calls.push(position);
-      return page("dc", true, true);
-    },
-    () => true,
-    false,
-  );
-  expect(calls).toHaveLength(1);
+  const read = vi.fn(async (_position: ListPosition) => page("dc", true, true));
+  await refreshInboxPages(loaded(), 2, read, () => true, false);
+  expect(read).toHaveBeenCalledExactlyOnceWith({ changesAfter: "1.5" });
 });
 
 const at = (id: string, second: number) => ({
@@ -171,14 +145,12 @@ const idsOf = ({ conversations }: { conversations: { id: string }[] }) =>
 
 test("an event reads the changed rows alone, and every other row stays the same object", async () => {
   const current = tenRows();
-  const calls: ListPosition[] = [];
-  const read = async (position: ListPosition) => {
-    calls.push(position);
+  const read = vi.fn(async (_position: ListPosition) => {
     // `c` moved up, `f` left the list, `x` came from under the page and `z` is still under it.
     return answer([at("c", 30), at("x", 14), at("z", 5)], ["c", "f", "x", "z"]);
-  };
+  });
   const result = await refreshInboxPages(current, 10, read, active, true);
-  expect(calls).toEqual([{ changesAfter: "1.5", changedOnly: true }]);
+  expect(read).toHaveBeenCalledExactlyOnceWith({ changesAfter: "1.5", changedOnly: true });
   // `x` and `e` have the same time, and equal times go by ID.
   expect(idsOf(result)).toBe("cjihgxedba");
   expect(result).toMatchObject({ waiting: 13, hasMore: true, sync: { cursor: "1.6" } });
@@ -202,20 +174,18 @@ test("a queue rises by its own time, then by ID", async () => {
 });
 
 test("a page that closes empty by more than a fifth fills up again", async () => {
-  const calls: ListPosition[] = [];
   let gone = ["a", "b"];
-  const read = async (position: ListPosition) => {
-    calls.push(position);
-    return "changedOnly" in position ? answer([], gone) : page("0123456789");
-  };
+  const read = vi.fn(async (position: ListPosition) =>
+    "changedOnly" in position ? answer([], gone) : page("0123456789"),
+  );
   const short = await refreshInboxPages(tenRows(), 10, read, active, true);
   expect(idsOf(short)).toBe("jihgfedc");
-  expect(calls).toHaveLength(1);
+  expect(read).toHaveBeenCalledExactlyOnceWith({ changesAfter: "1.5", changedOnly: true });
   gone = ["c"];
   expect(idsOf(await refreshInboxPages(short, 10, read, active, true))).toBe("0123456789");
-  expect(calls.slice(1)).toEqual([
-    { changesAfter: "1.6", changedOnly: true },
-    { changesAfter: "0" },
+  expect(read.mock.calls.slice(1)).toEqual([
+    [{ changesAfter: "1.6", changedOnly: true }],
+    [{ changesAfter: "0" }],
   ]);
 });
 

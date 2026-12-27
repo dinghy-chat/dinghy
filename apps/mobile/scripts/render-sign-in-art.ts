@@ -12,10 +12,10 @@
 // scene keeps its height on every screen. Nothing is drawn above 40% of the height, where the copy
 // sits, and the boat floats above 75%, clear of the Sign in button.
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { extname, join } from "node:path";
 import { chromium } from "@playwright/test";
 
-const ROOT = join(dirname(new URL(import.meta.url).pathname), "..", "..", "..");
+const ROOT = join(import.meta.dirname, "..", "..", "..");
 const SITE = join(ROOT, "site", "public");
 const OUT = join(ROOT, "apps", "mobile", "assets");
 const ORIGIN = "https://site.invalid";

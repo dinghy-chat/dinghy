@@ -41,7 +41,7 @@ const PAGE_FILES_MS = 4 * MINUTE_MS;
 /** Three failures in a row on one page end the job with the tool's message. */
 const MAX_FAILURES = 3;
 const RETRY_BASE_MS = 30_000;
-/** The summary lists this many skipped things, and counts the rest. */
+/** The summary lists at most this many distinct skipped things. */
 const SKIPPED_MAX = 200;
 /** A tool's error is shown up to this length, which the workspace export also allows. */
 const ERROR_MAX = 1000;
@@ -482,7 +482,13 @@ export async function runImportPage(
       tx
         .update(importJob)
         .set(endedJob("failed", "key_unreadable"))
-        .where(jobRow(workspaceId, jobId)),
+        .where(
+          and(
+            jobRow(workspaceId, jobId),
+            eq(importJob.status, "running"),
+            eq(importJob.cursor, job.cursor),
+          ),
+        ),
     );
     return true;
   }

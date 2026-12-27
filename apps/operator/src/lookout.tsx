@@ -9,10 +9,6 @@ const LABEL: Record<LookoutKind, TextId> = {
   sonar: "lookoutSonar",
 };
 
-/**
- * A page's empty state with a moving pixel scene over its title and line: the lighthouse for
- * Analytics before its first numbers, the sonar for Visitors while nobody is on the site.
- */
 export function Lookout({
   kind,
   className = "gull-pane",

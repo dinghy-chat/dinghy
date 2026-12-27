@@ -14,8 +14,6 @@ const paths = {
   down: "m6 9 6 6 6-6",
   up: "m6 15 6-6 6 6",
   newest: "M12 4v15m-6-6 6 6 6-6",
-  more: "M4 12h.3m7.4 0h.3m7.4 0h.3",
-  vertical: "M12 4v.3m0 7.4v.3m0 7.4v.3",
   inbox: "M3 13l3-8h12l3 8v7H3z M3 13h5l2 3h4l2-3h5",
   people:
     "M2 20v-2a5 5 0 0 1 10 0v2 M11 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M15 13a5 5 0 0 1 6 5v2 M15 3a4 4 0 0 1 0 8",
@@ -38,14 +36,12 @@ const paths = {
   bookmark: "M6 3h12v18l-6-4-6 4z",
   x: "m6 6 12 12M18 6 6 18",
   tag: "M3 3h9l9 9-9 9-9-9z M7 7h.1",
-  filter: "M3 6h18M6 12h12M9 18h6",
   dots: "M5 12h.2m6 0h.2m6 0h.2",
   pause: "M8 4v16 M16 4v16",
   mail: "M3 5h18v14H3z M3 6l9 7 9-7",
   bell: "M3 17h18l-3-4V9a6 6 0 0 0-12 0v4z M10 20h4",
   file: "M5 3h9l5 5v13H5z M14 3v6h5",
   arrow: "M5 12h14m-6-6 6 6-6 6",
-  play: "m7 4 13 8-13 8z",
   reopen: "M4 12a8 8 0 1 0 2.4-5.7 M4 4v4h4",
   image: "M3 5h18v14H3z M3 17l5-5 4 4 3-3 6 6 M17.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0",
   camera: "M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
@@ -84,7 +80,7 @@ export function Icon({
         fill={filled && name === "inbox" ? color : "none"}
         fillRule="evenodd"
         stroke={color}
-        strokeWidth={name === "more" || name === "vertical" ? 3.2 : filled ? 2.2 : 1.7}
+        strokeWidth={filled ? 2.2 : 1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

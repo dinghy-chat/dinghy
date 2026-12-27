@@ -1,9 +1,8 @@
 import { uploadBody } from "./compose.ts";
 import type { Quote } from "./quote.ts";
 import type { Locale, OutboundButton, OutboundShow, PageContext, Rating } from "./shared.ts";
-import { readStream, retryAfterMs } from "./stream.ts";
+import { readStream, retryAfterMs, type StreamHandlers } from "./stream.ts";
 
-/** The presence answer. */
 export interface Presence {
   /** Null means unknown, and then the panel says nothing about the team. */
   online: boolean | null;
@@ -32,7 +31,6 @@ export interface LinkCard {
 
 export interface ChatMessage {
   id: string;
-  conversationId: string;
   seq: string;
   /** `closed` and `reopened` are status lines, with no body. */
   kind: "text" | "image" | "file" | "closed" | "reopened";
@@ -61,7 +59,6 @@ export interface ChatMessage {
   buttons: OutboundButton[];
   /** How the visitor rated the chat, on its `closed` line. */
   rating: Rating | null;
-  createdAt: string;
 }
 
 export interface ArticleTitle {
@@ -83,7 +80,6 @@ export interface Waiting {
   authorPictureUrl: string | null;
   /** The campaign it comes from, or null. */
   campaignId: string | null;
-  createdAt: string;
   /** A page campaign's card, which has no ID of its own until the visitor answers: its campaign's. */
   page?: true;
 }
@@ -127,7 +123,6 @@ async function refused(response: Response, retryMs?: number): Promise<ApiError> 
 
 interface Me {
   visitorId: string;
-  signedIn: boolean;
   openConversation: boolean;
   /** Has a conversation, open or closed. Only then does the widget report pages. */
   chatted: boolean;
@@ -183,32 +178,27 @@ export function createClient(
     return (await response.json()) as T;
   }
 
+  const post = <T = { ok: true }>(path: string, token: string | null, body?: object) =>
+    call<T>(path, token, { method: "POST", body: JSON.stringify(body) });
+
   return {
-    newVisitor: () =>
-      call<{ visitorId: string; token: string }>("visitors", null, { method: "POST" }),
+    newVisitor: () => post<{ visitorId: string; token: string }>("visitors", null),
     me: (token: string) => call<Me>("me", token),
     /** As `me`, after moving the anonymous chats of this browser into the signed-in visitor. */
     meMerging: (token: string, browserToken: string) =>
-      call<Me>("me/merge", token, { method: "POST", body: JSON.stringify({ browserToken }) }),
+      post<Me>("me/merge", token, { browserToken }),
     /** The token only on the chat page, where it is what lets the request in. */
     presence: (token: string | null) => call<Presence>("presence", token),
     reportPage: (token: string, address: string, title: string) =>
-      call<{ ok: true }>("page", token, {
-        method: "POST",
-        body: JSON.stringify({ page: address, title }),
-      }),
+      post("page", token, { page: address, title }),
     /**
      * The chat's language, for the visitor's emails, and the page's setContext() data, which
      * replaces what the server kept before. Null leaves that data as it is.
      */
     reportContext: (token: string, locale: Locale, context: PageContext | null) =>
-      call<{ ok: true }>("context", token, {
-        method: "POST",
-        body: JSON.stringify({ locale, ...(context !== null && { context }) }),
-      }),
+      post("context", token, { locale, ...(context !== null && { context }) }),
     /** The message box's text, for operators to see before it is sent. Empty when it is gone. */
-    typing: (token: string, draft: string) =>
-      call<{ ok: true }>("typing", token, { method: "POST", body: JSON.stringify({ draft }) }),
+    typing: (token: string, draft: string) => post("typing", token, { draft }),
     saveEmail: (token: string, email: string) =>
       call<Me>("me", token, { method: "PATCH", body: JSON.stringify({ email }) }),
     markRead: (token: string, seq: string) =>
@@ -245,16 +235,16 @@ export function createClient(
       replyToMessageId?: string,
       answer: Answer = { outboundIds: [] },
     ) =>
-      call<SentMessage>("messages", token, {
-        method: "POST",
-        body: JSON.stringify({ clientId, body, page: page(), replyToMessageId, ...answer }),
+      post<SentMessage>("messages", token, {
+        clientId,
+        body,
+        page: page(),
+        replyToMessageId,
+        ...answer,
       }),
     /** Answers the question on the `closed` line. */
     rate: (token: string, messageId: string, rating: Rating) =>
-      call<{ ok: true }>("ratings", token, {
-        method: "POST",
-        body: JSON.stringify({ messageId, rating }),
-      }),
+      post("ratings", token, { messageId, rating }),
     /** The help articles, or with a search the best matches first. The token is as for presence. */
     articles: async (token: string | null, search: string) =>
       (
@@ -267,22 +257,14 @@ export function createClient(
       call<ArticleTitle & { body: string }>(`articles/${id}`, token),
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
-    readOutbound: (token: string, id: string) =>
-      call<{ ok: true }>(`outbound-messages/${id}/read`, token, { method: "POST" }),
+    readOutbound: (token: string, id: string) => post(`outbound-messages/${id}/read`, token),
     /** A button that dismisses the message, or opens a page, by its place. */
     press: (token: string, id: string, action: "dismiss" | "click", button: number) =>
-      call<{ ok: true }>(`outbound-messages/${id}/${action}`, token, {
-        method: "POST",
-        body: JSON.stringify({ button }),
-      }),
+      post(`outbound-messages/${id}/${action}`, token, { button }),
     /** A page campaign's card, shown now. The visitor may not exist yet. */
     showPage: async (token: string | null, id: string, language: Locale) => ({
-      ...(
-        await call<{ outboundMessage: Waiting }>(`campaigns/${id}/show`, token, {
-          method: "POST",
-          body: JSON.stringify({ language }),
-        })
-      ).outboundMessage,
+      ...(await post<{ outboundMessage: Waiting }>(`campaigns/${id}/show`, token, { language }))
+        .outboundMessage,
       page: true as const,
     }),
     /**
@@ -290,9 +272,9 @@ export function createClient(
      * by its place in the card's language.
      */
     countPage: (token: string | null, id: string, language: Locale, button?: number) =>
-      call<{ ok: true }>(`campaigns/${id}/${button === undefined ? "read" : "press"}`, token, {
-        method: "POST",
-        body: JSON.stringify({ language, button }),
+      post(`campaigns/${id}/${button === undefined ? "read" : "press"}`, token, {
+        language,
+        button,
       }),
 
     /** The messages just before a position, oldest first. A server from before this route answers 404. */
@@ -310,12 +292,7 @@ export function createClient(
       token: string,
       after: string | null,
       signal: AbortSignal,
-      handlers: {
-        message(message: ChatMessage, cursor: string): void;
-        ready(cursor: string | null, hasOlder?: boolean): void;
-        resync(cursor: string): void;
-        notice(value: unknown): void;
-      },
+      handlers: StreamHandlers<ChatMessage>,
     ): Promise<string | null> {
       const from = after === null ? "" : `&after=${encodeURIComponent(after)}`;
       const response = await fetch(url(`stream?newest=true${from}`), {
@@ -332,7 +309,7 @@ export function createClient(
           response.status === 429 ? retryAfterMs(response.headers.get("retry-after")) : undefined,
         );
       }
-      return readStream(response, "message", { ...handlers, data: handlers.message });
+      return readStream(response, "message", handlers);
     },
   };
 }

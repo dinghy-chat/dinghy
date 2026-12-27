@@ -86,21 +86,10 @@ function structuredData(page: Page, doc: Rendered, description: string, image: s
   return `\n  <script type="application/ld+json">${json}</script>`;
 }
 
-export function head(page: Page, doc: Rendered, description: string): string {
-  const heading = plain(doc.title);
-  const url = SITE + page.path;
-  const docs = page.kind === "docs";
-  const fullTitle = docs ? (page.path === "/docs/" ? "Dinghy docs" : `${page.nav}: Dinghy docs`) : (page.title ?? heading);
-  const image = SITE + `/img/og/${docs ? "site" : shareName(page)}.png`;
-  const data = structuredData(page, doc, description, image);
-  const alt = docs
-    ? "Dinghy. Live chat for your website, $9 a month for up to 5 people or free on your server."
-    : `${shareHeadline(page, heading)}, beside a cartoon of Dinghy's sailor at sea.`;
-  const type = pageType(page);
-  const article = ["BlogPosting", "Article", "TechArticle"].includes(type);
-  const scripts = [docs ? "docs" : "page"];
-  if (type === "WebApplication") scripts.push("tools");
-  if (page.path === "/compare/") scripts.push("compare");
+const SITE_IMAGE = `${SITE}/img/og/site.png`;
+const SITE_ALT = "Dinghy. Live chat for your website, $9 a month for up to 5 people or free on your server.";
+
+function metadata(fullTitle: string, description: string, url: string, image: string, alt: string, article: boolean) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -127,7 +116,38 @@ export function head(page: Page, doc: Rendered, description: string): string {
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/css/site.css">
+  <link rel="stylesheet" href="/css/site.css">`;
+}
+
+export function staticHead(path: string, title: string, description: string): string {
+  const missing = path === "/404";
+  const script = missing ? "lost" : path === "/demo" ? "nav" : "docs";
+  const url = SITE + (missing ? "/" : path);
+  const robots = missing ? '\n  <meta name="robots" content="noindex">' : "";
+  const image = path === "/about" ? `${SITE}/img/og/about.png` : SITE_IMAGE;
+  const alt = path === "/about" ? "About Dinghy, beside a cartoon of a gull taking a photo of Dinghy's sailor on her boat." : SITE_ALT;
+  return `${metadata(title, description, url, image, alt, false)}${robots}
+  <script type="module" src="/js/${script}.js"></script>
+  ${ANALYTICS}${path === "/demo" ? "" : `\n  ${WIDGET}`}
+</head>`;
+}
+
+export function head(page: Page, doc: Rendered, description: string): string {
+  const heading = plain(doc.title);
+  const url = SITE + page.path;
+  const docs = page.kind === "docs";
+  const fullTitle = docs ? (page.path === "/docs/" ? "Dinghy docs" : `${page.nav}: Dinghy docs`) : (page.title ?? heading);
+  const image = docs ? SITE_IMAGE : `${SITE}/img/og/${shareName(page)}.png`;
+  const data = structuredData(page, doc, description, image);
+  const alt = docs
+    ? SITE_ALT
+    : `${shareHeadline(page, heading)}, beside a cartoon of Dinghy's sailor at sea.`;
+  const type = pageType(page);
+  const article = ["BlogPosting", "Article", "TechArticle"].includes(type);
+  const scripts = [docs ? "docs" : "page"];
+  if (type === "WebApplication") scripts.push("tools");
+  if (page.path === "/compare/") scripts.push("compare");
+  return `${metadata(fullTitle, description, url, image, alt, article)}
   <link rel="modulepreload" href="/js/scene.js">${docs ? "" : '\n  <link rel="modulepreload" href="/js/docs.js">'}
   ${scripts.map((script) => `<script type="module" src="/js/${script}.js"></script>`).join("\n  ")}${data}
   ${ANALYTICS}

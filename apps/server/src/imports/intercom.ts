@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { fromSeconds, readAs } from "./read.ts";
+import { fromSeconds, nextStage, readAs } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -7,6 +7,7 @@ import {
   PAGE_MESSAGES_MAX,
   SourceError,
   type SourcePage,
+  UNKNOWN,
 } from "./source.ts";
 import type { ImportKind } from "./types.ts";
 
@@ -175,17 +176,7 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
     redacted: source.redacted,
   });
   return [
-    ...people.map(
-      (person): Imported => ({
-        kind: "contact",
-        sourceId: person.id,
-        email: person.email ?? null,
-        name: null,
-        appUserId: person.external_id ?? null,
-        attributes: {},
-        createdAt: null,
-      }),
-    ),
+    ...people.map(contactItem),
     {
       kind: "conversation",
       sourceId: conversation.id,
@@ -211,7 +202,6 @@ const ConversationsAt = z.object({
   ids: z.array(z.string()),
   index: z.number().int().min(0),
   part: z.number().int().min(1),
-  more: z.boolean(),
 });
 type ConversationsAt = z.infer<typeof ConversationsAt>;
 const At = z.discriminatedUnion("stage", [
@@ -230,8 +220,7 @@ const STAGE_KINDS: Record<(typeof STAGES)[number], ImportKind> = {
 
 /** The first stage after `stage` that the team chose to bring. */
 function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): At | null {
-  const later = STAGES.slice(stage === null ? 0 : STAGES.indexOf(stage) + 1);
-  const found = later.find((one) => bring.has(STAGE_KINDS[one]));
+  const found = nextStage(STAGES, stage, (one) => bring.has(STAGE_KINDS[one]));
   if (found === "tags") return { stage: "tags" };
   if (found === "contacts") return { stage: "contacts", after: null };
   if (found === "conversations") {
@@ -241,7 +230,6 @@ function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): 
       ids: [],
       index: 0,
       part: 1,
-      more: true,
     };
   }
   return null;
@@ -293,7 +281,7 @@ async function conversationsPage(
     const nextAfter = list.pages?.next?.starting_after ?? null;
     const ids = list.conversations.map((one) => one.id);
     if (ids.length === 0) return { items: [], next: null };
-    return { items: [], next: { ...at, ids, after: nextAfter, more: nextAfter !== null } };
+    return { items: [], next: { ...at, ids, after: nextAfter } };
   }
   // A later page of a long thread comes alone.
   const ids = at.ids.slice(at.index, at.index + (at.part === 1 ? THREADS_AT_ONCE : 1));
@@ -317,7 +305,7 @@ async function conversationsPage(
     index += 1;
   }
   if (index < at.ids.length) return { items, next: { ...at, part: 1, index } };
-  return { items, next: at.more ? { ...at, part: 1, ids: [], index: 0 } : null };
+  return { items, next: at.after !== null ? { ...at, part: 1, ids: [], index: 0 } : null };
 }
 
 /**
@@ -393,7 +381,7 @@ function contactItem(contact: z.infer<typeof Contact>): Imported {
     sourceId: contact.id,
     email: contact.email ?? null,
     name: contact.name ?? null,
-    appUserId: contact.external_id ?? null,
+    appUserId: contact.external_id === undefined ? UNKNOWN : contact.external_id,
     attributes: contact.role ? { role: contact.role } : {},
     createdAt: contact.created_at == null ? null : fromSeconds(contact.created_at),
   };

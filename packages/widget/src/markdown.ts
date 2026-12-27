@@ -25,7 +25,7 @@ const LIST_ITEM = /^\s*(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/;
 const QUOTE = /^\s*> ?(.*)$/;
 
 /** Reads the formatting inside one paragraph or list item. */
-function inline(source: string, depth = 0): Inline[] {
+function inline(source: string, depth = 0, links = true): Inline[] {
   const parts: Inline[] = [];
   let text = "";
   const add = (part: Inline) => {
@@ -60,12 +60,12 @@ function inline(source: string, depth = 0): Inline[] {
       if (end > 0 && source[from]?.trim() && source[end - 1]?.trim()) {
         add({
           tag: mark === "**" ? "strong" : "em",
-          children: inline(source.slice(from, end), depth + 1),
+          children: inline(source.slice(from, end), depth + 1, links),
         });
         at = end + mark.length;
         continue;
       }
-    } else if (char === "[" && depth < MAX_DEPTH) {
+    } else if (links && char === "[" && depth < MAX_DEPTH) {
       if (middle !== -1 && middle < at) {
         middle = source.indexOf("](", at);
         end = middle < 0 ? -1 : source.indexOf(")", middle);
@@ -75,11 +75,11 @@ function inline(source: string, depth = 0): Inline[] {
       // The label holds no "]" when the first one after this "[" is the one that starts "](".
       if (isSafe && middle > at + 1 && close === middle) {
         const href = source.slice(middle + 2, end);
-        add({ tag: "a", href, children: inline(source.slice(at + 1, middle), depth + 1) });
+        add({ tag: "a", href, children: inline(source.slice(at + 1, middle), depth + 1, false) });
         at = end + 1;
         continue;
       }
-    } else if ((char === "h" || char === "H") && !/\w/.test(source[at - 1] ?? "")) {
+    } else if (links && (char === "h" || char === "H") && !/\w/.test(source[at - 1] ?? "")) {
       BARE_LINK.lastIndex = at;
       const found = BARE_LINK.exec(source)?.[0];
       if (found !== undefined) {
@@ -160,7 +160,6 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ tag: "pre", text: code.join("\n") });
       continue;
     }
-    // Lines that start with > in a row make one quote.
     if (QUOTE.test(line)) {
       endParagraph();
       const quoted: string[] = [];

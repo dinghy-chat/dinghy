@@ -17,7 +17,12 @@ import {
   withWorkspace,
 } from "./db/tenant.ts";
 import { errorAnswer, failure, jsonAnswer, jsonBody, WRONG_ORIGIN_TEXT } from "./errors.ts";
-import { emailAddressHash, nativeEmailCodeIdentifier, sha256Hex } from "./identity.ts";
+import {
+  auditAccount,
+  emailAddressHash,
+  nativeEmailCodeIdentifier,
+  sha256Hex,
+} from "./identity.ts";
 import { nativeSignInCodeMail } from "./letter.ts";
 import {
   NATIVE_EMAIL_CODE_MAX_FAILURES,
@@ -44,7 +49,8 @@ const EmailCode = z.string().regex(new RegExp(`^\\d{${EMAIL_CODE_DIGITS}}$`));
 const TwoFactorCode = z
   .string()
   .transform((typed) => typed.replaceAll(/\s/g, ""))
-  .pipe(z.string().min(1).max(TWO_FACTOR_CODE_MAX));
+  .pipe(z.string().min(1).max(TWO_FACTOR_CODE_MAX))
+  .openapi({ description: `1 to ${TWO_FACTOR_CODE_MAX} characters after removing whitespace.` });
 
 const StoredEmailCode = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
@@ -73,11 +79,14 @@ const TotpRequired = z.object({
   expiresInSeconds: z.number().int(),
 });
 
+const origin = z.object({
+  origin: z.string().openapi({ description: "The origin of this Dinghy server" }),
+});
 const emailRequestRoute = createRoute({
   method: "post",
   path: "/v1/auth/native/email-code/request",
   summary: "Email a short sign-in code for the native operator app",
-  request: { body: jsonBody(EmailRequest) },
+  request: { headers: origin, body: jsonBody(EmailRequest) },
   responses: {
     200: jsonAnswer(
       "The code lifetime and the time before this address may ask again. The answer does not reveal whether the account exists",
@@ -100,7 +109,7 @@ const emailVerifyRoute = createRoute({
   method: "post",
   path: "/v1/auth/native/email-code/verify",
   summary: "Use an emailed code to start or finish native operator sign-in",
-  request: { body: jsonBody(EmailVerifyRequest) },
+  request: { headers: origin, body: jsonBody(EmailVerifyRequest) },
   responses: {
     200: jsonAnswer(
       "A signed-in native session, or a short-lived challenge when two-step sign-in is on",
@@ -126,7 +135,7 @@ const totpVerifyRoute = createRoute({
   method: "post",
   path: "/v1/auth/native/totp/verify",
   summary: "Finish native sign-in with an authenticator or recovery code",
-  request: { body: jsonBody(TotpVerifyRequest) },
+  request: { headers: origin, body: jsonBody(TotpVerifyRequest) },
   responses: {
     200: jsonAnswer("A signed-in native session", SignedIn),
     400: errorAnswer(
@@ -332,7 +341,6 @@ async function createEmailSession(
 ): Promise<MadeEmailSession | null> {
   const context = await auth.$context;
   const token = randomBytes(32).toString("base64url");
-  const challenge = randomBytes(32).toString("base64url");
   return db.transaction(async (tx) => {
     const account = await lockAccount(tx, operatorId);
     const [state] = await tx
@@ -348,8 +356,9 @@ async function createEmailSession(
       await tx.update(operator).set({ emailProven: true }).where(eq(operator.id, operatorId));
       await tx.delete(session).where(eq(session.userId, operatorId));
     }
-    const needsTotp = state.twoFactorOn;
-    const expiresInSeconds = needsTotp ? TOTP_CHALLENGE_SECONDS : context.sessionConfig.expiresIn;
+    const challenge = state.twoFactorOn ? randomBytes(32).toString("base64url") : null;
+    const expiresInSeconds =
+      challenge !== null ? TOTP_CHALLENGE_SECONDS : context.sessionConfig.expiresIn;
     const [made] = await tx
       .insert(session)
       .values({
@@ -361,7 +370,7 @@ async function createEmailSession(
       })
       .returning({ id: session.id });
     if (made === undefined) return null;
-    if (needsTotp) {
+    if (challenge !== null) {
       await tx.insert(verification).values({
         identifier: totpChallengeIdentifier(challenge),
         value: JSON.stringify({ operatorId, sessionId: made.id }),
@@ -371,7 +380,7 @@ async function createEmailSession(
     return {
       token,
       operator: { id: operatorId, name: account.name },
-      challenge: needsTotp ? challenge : null,
+      challenge,
     };
   });
 }
@@ -451,12 +460,10 @@ async function finishTotp(
         .from(verification)
         .where(eq(verification.id, pending.id))
         .for("update");
-      const stored = StoredTotpChallenge.safeParse(
-        record === undefined ? null : jsonValue(record.value),
-      );
+      if (record === undefined) return false;
+      const stored = StoredTotpChallenge.safeParse(jsonValue(record.value));
       if (
         !stored.success ||
-        record === undefined ||
         record.expiresAt.getTime() <= Date.now() ||
         stored.data.operatorId !== pending.operatorId ||
         stored.data.sessionId !== pending.sessionId
@@ -562,12 +569,7 @@ export function registerNativeAuthRoutes(
     const ip = c.get("clientIp");
     const wait = await requestWait(rateLimit, email, ip);
     if (wait !== null) {
-      audit(
-        logger,
-        "native_email_code.limited",
-        { account: emailAddressHash(email).slice(0, 16), ip },
-        "warn",
-      );
+      audit(logger, "native_email_code.limited", { account: auditAccount(email), ip }, "warn");
       return tooManyAttempts(c, { windowSeconds: wait });
     }
     // The known and unknown paths both continue after the same answer. Only a known account gets mail.
@@ -615,7 +617,7 @@ export function registerNativeAuthRoutes(
       audit(
         logger,
         isLocked ? "native_email_code.limited" : "native_email_code.refused",
-        { account: emailAddressHash(email).slice(0, 16), ip },
+        { account: auditAccount(email), ip },
         "warn",
       );
       return isLocked ? tooManyAttempts(c, attempt) : c.json(INVALID_NATIVE_CODE, 400);

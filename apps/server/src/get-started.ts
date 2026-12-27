@@ -4,7 +4,7 @@ import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { MEMBER_ERRORS, MEMBER_WRITE_ERRORS, okContent } from "./errors.ts";
+import { CLOSED_WORKSPACE_ERRORS, jsonAnswer, MEMBER_ERRORS, okContent } from "./errors.ts";
 import { OPEN_WHILE_CLOSED, WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
 import { countedConversation } from "./messages.ts";
 
@@ -34,10 +34,7 @@ const readRoute = createRoute({
   summary: "Read which first steps are done, for the signed-in member",
   request: { params: workspaceParams },
   responses: {
-    200: {
-      description: "Each step",
-      content: { "application/json": { schema: GetStartedSchema } },
-    },
+    200: jsonAnswer("Each step", GetStartedSchema),
     ...MEMBER_ERRORS,
   },
 });
@@ -49,7 +46,7 @@ const dismissRoute = createRoute({
   security: SESSION,
   summary: "Hide the first steps for the signed-in member, on every device",
   request: { params: workspaceParams },
-  responses: { 200: { description: "Hidden", content: okContent }, ...MEMBER_WRITE_ERRORS },
+  responses: { 200: { description: "Hidden", content: okContent }, ...CLOSED_WORKSPACE_ERRORS },
 });
 
 export function registerGetStartedRoutes(app: App, db: Database, isTelegramOn: boolean): void {
@@ -59,7 +56,6 @@ export function registerGetStartedRoutes(app: App, db: Database, isTelegramOn: b
     const telegramReaches = isTelegramOn
       ? sql`or exists (select 1 from telegram_chat where operator_id = ${operatorId})`
       : sql``;
-    // One statement, of short index reads.
     const result = await withWorkspace(db, id, (tx) =>
       tx.execute<z.infer<typeof GetStartedSchema>>(sql`
         select

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { buildSite } from "../../site/build-docs.ts";
 import { PUBLIC } from "../../site/pages.ts";
 import { siteChatTests } from "./site-chat.ts";
+import { siteInteractionTests } from "./site-interactions.ts";
 
 const site = "https://dinghy.test";
 let pages: ReturnType<typeof buildSite>;
@@ -150,6 +151,7 @@ test("template indexes lead straight to copyable replies on a phone", async ({ p
 });
 
 siteChatTests(site);
+siteInteractionTests(site);
 
 test.describe("phone navigation", () => {
   test.use({ viewport: { width: 320, height: 800 } });
@@ -160,7 +162,9 @@ test.describe("phone navigation", () => {
     const count = await cards.count();
     expect(count).toBeGreaterThan(3);
     await page.getByRole("button", { name: "Run support" }).click();
-    expect(await cards.count()).toBeLessThan(count);
+    const filtered = await cards.count();
+    expect(filtered).toBeGreaterThan(0);
+    expect(filtered).toBeLessThan(count);
     await expect(
       page.locator('.blog-index .card:not([data-topic="Run support"]):visible'),
     ).toHaveCount(0);
@@ -205,7 +209,7 @@ test.describe("phone navigation", () => {
 
 test("docs start level with both sidebars and below the phone contents menu", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  for (const path of ["/docs/", "/docs/operator-guide", "/docs/self-hosting"]) {
+  for (const path of ["/docs/operator-guide", "/docs/self-hosting", "/docs/"]) {
     await page.goto(site + path);
     const tops = await page
       .locator(".docs-side, .docs-body .doc > .contents + *, .docs-toc")
@@ -213,7 +217,6 @@ test("docs start level with both sidebars and below the phone contents menu", as
     expect(tops).toHaveLength(3);
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
   }
-  await page.goto(`${site}/docs/`);
   const first = page.locator("#start-here");
   await expect(first).toHaveCSS("padding-top", "0px");
   await expect(first).toHaveCSS("border-top-width", "0px");

@@ -414,7 +414,6 @@ function PendingBubble({
 }) {
   const issue = reply.deliveryIssue;
   const isSending = sendingId === reply.clientId;
-  const needsReopen = isClosed || issue === "reopen";
   const canRetry =
     !sendingId && !isOffline && !isClosed && (issue === "retry" || issue === "reopen");
   const state = isSending
@@ -428,7 +427,7 @@ function PendingBubble({
     ? null
     : issue === "rejected"
       ? "mobileReplyRejectedHelp"
-      : needsReopen && isClosed
+      : isClosed
         ? "mobileReopenRetry"
         : issue
           ? "mobileReplyFailedHelp"
@@ -507,13 +506,9 @@ function dayLabel(iso: string): string {
   });
 }
 
-function sameMessageAuthor(one: Message | undefined, two: Message | undefined): boolean {
+function sameMessageAuthor(one: Message, two: Message): boolean {
   return Boolean(
-    one &&
-      two &&
-      one.kind !== "closed" &&
-      one.kind !== "reopened" &&
-      two.kind !== "closed" &&
+    two.kind !== "closed" &&
       two.kind !== "reopened" &&
       one.fromVisitor === two.fromVisitor &&
       one.authorOperatorId === two.authorOperatorId &&
@@ -528,8 +523,8 @@ function messageMeta(messages: Message[], index: number, meId: string): string |
   const next = messages[index + 1];
   const edited = message.editedAt !== null && !message.deleted;
   const ends =
-    !sameMessageAuthor(message, next) ||
     !next ||
+    !sameMessageAuthor(message, next) ||
     new Date(next.createdAt).toDateString() !== new Date(message.createdAt).toDateString();
   if (!edited && !ends) return null;
   const time = new Date(message.createdAt).toLocaleTimeString([], {
@@ -685,7 +680,7 @@ export function ThreadScreen({
     // On Android, blurring the reply field hides the keyboard for the edit field too.
     if (isClosed && !isEditing) input.current?.blur();
   }, [isClosed, isEditing]);
-  const name = visitorName(current);
+  const name = visitorName(current.visitor);
   const visitorId = current.visitor.id;
   const contact = loadedContact?.id === visitorId ? loadedContact : null;
   const owner = current.assigneeOperatorId;
@@ -763,6 +758,7 @@ export function ThreadScreen({
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
   const canWrite =
     workspace === null || (workspace.active && !workspace.readOnly && !workspace.suspended);
+  const canChange = canWrite && isLoaded;
   const mayDeleteAnyone = workspace?.role === "owner" || workspace?.role === "admin";
 
   // The header's place, page and local time come from the contact record. A new request also runs
@@ -851,14 +847,14 @@ export function ThreadScreen({
     }
   };
   const changeStatus = async () => {
-    if (statusBusy) return;
+    if (!canChange || statusBusy) return;
     setStatusBusy(true);
     const status = isClosed ? "open" : "closed";
     if (await run((id) => api.setStatus(id, status))) doneFeedback();
     setStatusBusy(false);
   };
   const confirmStatus = () => {
-    if (statusBusy) return;
+    if (!canChange || statusBusy) return;
     Alert.alert(
       t(isClosed ? "mobileReopenConfirmTitle" : "mobileCloseConfirmTitle"),
       t(isClosed ? "mobileReopenConfirmText" : "mobileCloseConfirmText"),
@@ -889,11 +885,7 @@ export function ThreadScreen({
     );
   };
   const openHandoff = () => {
-    setSelectedMemberId(
-      owner && members.some((member) => member.id === owner)
-        ? owner
-        : (members.find((member) => member.id !== meId)?.id ?? null),
-    );
+    setSelectedMemberId(assignee?.id ?? members.find((member) => member.id !== meId)?.id ?? null);
     setHandoffOpen(true);
   };
   const handoff = async () => {
@@ -927,7 +919,6 @@ export function ThreadScreen({
   );
   // Until it loads, the app does not know who has it, so it offers no change of that.
   const ownership = ownershipOf(owner, meId, isLoaded);
-  const canChange = canWrite && isLoaded;
   const isOpen = canChange && !isClosed;
   // A person handles it and a bot took part, so the bot can have it back.
   const canGiveBack = isOpen && current.bot != null && current.handler?.kind !== "bot";
@@ -1091,33 +1082,35 @@ export function ThreadScreen({
               <Icon color={palette.ink} name="dots" size={20} />
             </View>
           </Pressable>
-          <Pressable
-            accessibilityLabel={
-              isClosed ? t("mobileReopenConversation") : t("mobileCloseConversation")
-            }
-            accessibilityRole="button"
-            accessibilityState={{ busy: statusBusy, disabled: statusBusy }}
-            disabled={statusBusy}
-            hitSlop={3}
-            onPress={confirmStatus}
-            style={({ pressed }) => [
-              screenStyles.round,
-              {
-                backgroundColor: isClosed ? palette.wash : wash16(palette.green),
-                opacity: pressed ? 0.6 : 1,
-              },
-            ]}
-          >
-            {statusBusy ? (
-              <ActivityIndicator color={isClosed ? palette.ink : palette.green} size="small" />
-            ) : (
-              <Icon
-                color={isClosed ? palette.ink : palette.green}
-                name={isClosed ? "reopen" : "check"}
-                size={20}
-              />
-            )}
-          </Pressable>
+          {canChange && (
+            <Pressable
+              accessibilityLabel={
+                isClosed ? t("mobileReopenConversation") : t("mobileCloseConversation")
+              }
+              accessibilityRole="button"
+              accessibilityState={{ busy: statusBusy, disabled: statusBusy }}
+              disabled={statusBusy}
+              hitSlop={3}
+              onPress={confirmStatus}
+              style={({ pressed }) => [
+                screenStyles.round,
+                {
+                  backgroundColor: isClosed ? palette.wash : wash16(palette.green),
+                  opacity: pressed ? 0.6 : 1,
+                },
+              ]}
+            >
+              {statusBusy ? (
+                <ActivityIndicator color={isClosed ? palette.ink : palette.green} size="small" />
+              ) : (
+                <Icon
+                  color={isClosed ? palette.ink : palette.green}
+                  name={isClosed ? "reopen" : "check"}
+                  size={20}
+                />
+              )}
+            </Pressable>
+          )}
         </View>
         <ThreadLabels labels={shownLabels} onPress={() => setLabelsOpen(true)} palette={palette} />
         {isOpen && ownership === "nobody" && (
@@ -1328,8 +1321,7 @@ export function ThreadScreen({
                   meId={meId}
                   message={item}
                   meta={messageMeta(messages, index, meId)}
-                  onAttachmentError={reload}
-                  onChanged={reload}
+                  onReload={reload}
                   onEdit={editMessage}
                   onError={reportError}
                   onReply={replyTo}
@@ -1396,7 +1388,7 @@ export function ThreadScreen({
           />
         </ControlEntrance>
       )}
-      {isClosed && !isEditing && (
+      {canChange && isClosed && !isEditing && (
         <Pressable
           accessibilityRole="button"
           onPress={confirmStatus}
@@ -1657,7 +1649,6 @@ const screenStyles = StyleSheet.create({
     justifyContent: "center",
   },
   reopen: {
-    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

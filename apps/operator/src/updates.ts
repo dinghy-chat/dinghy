@@ -6,10 +6,8 @@ import { readStored, store } from "./stored.ts";
 // CHANGELOG.md lists every change for self-hosters, with the API and the settings. This list keeps
 // the ones a team notices, in plain words. The entries are in English only, as the site is.
 
-/** Where a change lives in the app: a page in the sidebar, or a page of Settings. */
 export type UpdatePlace = { view: Exclude<View, "settings"> } | { settings: SettingsPage };
 
-/** What an update is, shown as a tag beside it. */
 export type UpdateKind = "feature" | "improvement" | "fix";
 
 export interface Update {
@@ -22,7 +20,6 @@ export interface Update {
   text: string;
   /** A docs page with more, such as "campaigns" or "agents#ask-to-change". */
   docs?: string;
-  /** The page with the change, which a button in What's new opens. */
   opens?: UpdatePlace;
 }
 
@@ -34,6 +31,60 @@ export interface Update {
  * what stays as it was. Set `opens` when the change lives on one page.
  */
 export const UPDATES: Update[] = [
+  {
+    id: "keep-latest-draft",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Keep typing while a save finishes",
+    text: "If you edit a reply, private note or contact name while a save is in progress, the older answer no longer replaces what you just typed.",
+    opens: { view: "inbox" },
+  },
+  {
+    id: "campaign-edit-conflict",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Keep two campaign edits from overwriting each other",
+    text: "If a teammate changes the campaign while you edit it, Dinghy tells you before you save. Schedules also follow the end date you set when you edit a campaign.",
+    opens: { view: "campaigns" },
+  },
+  {
+    id: "contact-import-history",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Keep contact IDs and past replies on import",
+    text: "An import keeps a confirmed ID when the source leaves it out. A workspace import can show replies from former teammates without giving them access again.",
+    opens: { settings: "import" },
+  },
+  {
+    id: "chat-email-change",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Keep chat links with the right person",
+    text: "When you change a contact’s email address, links and reply addresses sent to their old mailbox stop working.",
+  },
+  {
+    id: "mobile-reply-rate",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Compare reply rates on your phone and computer",
+    text: "On current servers, both apps leave out chats your team started if the visitor never wrote back. A failed refresh now gives you a way to try again.",
+    opens: { view: "analytics" },
+  },
+  {
+    id: "visitor-reminder-expiry",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Stop reminders when the visitor reads the message",
+    text: "Reading an outbound message stops its email reminder. An expired message stays expired even if a visitor still has it open in another tab.",
+  },
+  {
+    id: "restart-ended-plan",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Restart an ended Cloud subscription",
+    text: "Billing shows when your plan ends. If it has ended, you can restart it from the same page.",
+    opens: { settings: "billing" },
+  },
   {
     id: "team-on-narrow-screens",
     date: "2026-12-27",
@@ -1206,7 +1257,7 @@ export const UPDATES: Update[] = [
 
 /** The page an update's button opens for an operator, or null on a Settings page they cannot open. */
 export function placeFor(
-  update: Update,
+  update: Pick<Update, "opens">,
   settingsPages: readonly SettingsPage[],
 ): UpdatePlace | null {
   const place = update.opens;
@@ -1239,7 +1290,6 @@ export function markUpdatesSeen(operatorId: string): void {
     store(seenKey(operatorId), newest.id);
 }
 
-/** Calls `onChange` when another tab saves what an operator has seen. */
 export function onSeenElsewhere(operatorId: string, onChange: () => void): () => void {
   const listener = (event: StorageEvent) => {
     if (event.key === seenKey(operatorId)) onChange();

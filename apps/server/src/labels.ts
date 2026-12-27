@@ -55,11 +55,7 @@ const Label = z.object({ id: z.string(), name: z.string(), color: Color }).opena
 const labelParams = workspaceParams.extend({ labelId: z.uuid() });
 const conversationLabelParams = labelParams.extend({ conversationId: z.uuid() });
 
-const WRITE_ERRORS = {
-  409: errorAnswer(
-    `label_name_taken: another label has this name. label_limit: the workspace has ${LABELS_MAX} already`,
-  ),
-};
+const NAME_CONFLICT = "label_name_taken: another label has this name";
 
 const listRoute = createRoute({
   method: "get",
@@ -108,7 +104,7 @@ const addRoute = createRoute({
   responses: {
     201: jsonAnswer("The label", Label),
     ...MEMBER_WRITE_ERRORS,
-    ...WRITE_ERRORS,
+    409: errorAnswer(`${NAME_CONFLICT}. label_limit: the workspace has ${LABELS_MAX} already`),
   },
 });
 
@@ -130,7 +126,7 @@ const changeRoute = createRoute({
   responses: {
     200: jsonAnswer("The label", Label),
     ...ROLE_WRITE_ERRORS,
-    ...WRITE_ERRORS,
+    409: errorAnswer(NAME_CONFLICT),
   },
 });
 
@@ -195,10 +191,8 @@ async function refusal(
   labelId: string | null,
 ) {
   await lockWorkspace(tx, workspaceId);
-  const nameTaken =
-    name === undefined
-      ? sql`false`
-      : sql`lower(${label.name}) = lower(${name})
+  if (name === undefined) return null;
+  const nameTaken = sql`lower(${label.name}) = lower(${name})
           and ${labelId === null ? sql`true` : sql`${label.id} <> ${labelId}`}`;
   const [counts] = await tx
     .select({
@@ -227,7 +221,6 @@ export async function addLabel(
   return row;
 }
 
-/** What putting a label on a conversation, or taking it off, did. */
 type LabelOutcome = "changed" | "unchanged" | "missing";
 
 /**

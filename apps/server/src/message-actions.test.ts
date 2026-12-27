@@ -8,14 +8,15 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
+import { captureWakes } from "../test/live.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { type Line, testMessageHistory } from "../test/message-history.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { asOperator, withKey } from "../test/requests.ts";
+import { asOperator, callTool, withKey } from "../test/requests.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { readTar } from "./archive.ts";
-import { createAuth } from "./auth.ts";
+import { type Auth, createAuth } from "./auth.ts";
 import {
   alertDelivery,
   attachment,
@@ -26,7 +27,7 @@ import {
   webhookDelivery,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import type { Live } from "./live.ts";
+import { OPERATORS } from "./live.ts";
 import { appendMessage } from "./messages.ts";
 import { localStore } from "./storage.ts";
 import type { Role } from "./team.ts";
@@ -42,26 +43,14 @@ let db: Database;
 let owner: Database;
 let workerDb: Database;
 let app: App;
+let auth: Auth;
 let space: NewWorkspace;
 let other: NewWorkspace;
 let ana: { id: string; cookie: string };
 let ben: { id: string; cookie: string };
 let cleo: { id: string; cookie: string };
 let keyToken: string;
-const wakes: string[] = [];
-
-const live: Live = {
-  wake(_workspaceId, subscriber) {
-    wakes.push(subscriber);
-  },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
-};
+const { live, wakes } = captureWakes();
 
 const widget = (token: string, method: string, path: string, body?: unknown) =>
   app.request(`/v1/widget/${space.publicKey}/${path}`, {
@@ -104,24 +93,22 @@ async function widgetLines(token: string, after?: string) {
 }
 
 async function member(email: string, name: string, role: Role) {
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   return signedInOperator({ app, auth, owner, email, name, workspaceId: space.id, role });
 }
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker").db;
   const ok = async () => {};
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   app = createApp({
     db,
     live,
     logger,
     checks: { postgres: ok, valkey: ok },
-    stream: { heartbeatMs: 25_000, lifetimeMs: 60_000 },
-    auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+    auth,
   });
   space = await createWorkspace(db, "Acme", [SITE]);
   other = await createWorkspace(db, "Beta", [SITE]);
@@ -177,8 +164,9 @@ describe("editing a reply", () => {
     expect(response.status).toBe(200);
     const edited = (await response.json()) as Line;
     expect(edited).toMatchObject({ body: "The answer", seq: sent.seq });
-    expect(edited.editedAt).not.toBeNull();
+    expect(edited.editedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(wakes).toContain(visitorId);
+    expect(wakes).toContain(OPERATORS);
     // A stream from the old cursor sends the message again, with its new text.
     const after = await widgetLines(token, before.cursor);
     expect(after.messages.map((line) => [line.id, line.body])).toEqual([[sent.id, "The answer"]]);
@@ -186,7 +174,8 @@ describe("editing a reply", () => {
       tx
         .select({ kind: event.kind, payload: event.payload })
         .from(event)
-        .where(eq(event.workspaceId, space.id)),
+        .where(eq(event.workspaceId, space.id))
+        .orderBy(event.seq),
     );
     expect(events.at(-1)).toEqual({
       kind: "message.updated",
@@ -406,7 +395,7 @@ describe("deleting a message", () => {
     }
     const exported = data.messages.find((row) => row.id === first.id);
     expect(exported?.body).toBeNull();
-    expect(exported?.deletedAt).not.toBeNull();
+    expect(exported?.deletedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 });
 
@@ -419,7 +408,6 @@ describe("webhooks and info", () => {
       secret: "whsec_test",
       events: ["message.updated", "message.deleted"],
     });
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
     const dana = await signedInOperator({
       app,
       auth,
@@ -442,10 +430,13 @@ describe("webhooks and info", () => {
       .select({ type: webhookDelivery.type, messageId: webhookDelivery.messageId })
       .from(webhookDelivery)
       .where(eq(webhookDelivery.workspaceId, hooked.id));
-    expect(rows).toEqual([
-      { type: "message.updated", messageId: id },
-      { type: "message.deleted", messageId: id },
-    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { type: "message.updated", messageId: id },
+        { type: "message.deleted", messageId: id },
+      ]),
+    );
   });
 
   test("a key's reply says whether it came through the API or MCP, and a read sets its time", async () => {
@@ -455,24 +446,12 @@ describe("webhooks and info", () => {
       body: "From the API",
     });
     expect(await viaApi.json()).toMatchObject({ authorName: "Helper bot", via: "api" });
-    const viaMcp = await app.request("/v1/mcp", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${keyToken}`,
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: {
-          name: "reply",
-          arguments: { conversationId, body: "From MCP", clientId: "mcp-1" },
-        },
-      }),
+    const viaMcp = await callTool(app, keyToken, "reply", {
+      conversationId,
+      body: "From MCP",
+      clientId: "mcp-1",
     });
-    expect(viaMcp.status).toBe(200);
+    expect(viaMcp.isError).toBe(false);
     const lines = await operatorLines(conversationId);
     const last = lines.at(-1);
     expect(last).toMatchObject({ body: "From MCP", via: "mcp", readAt: null });

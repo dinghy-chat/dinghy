@@ -26,15 +26,19 @@ import {
 } from "./db/tenant.ts";
 import { recordKeyDraftsChanged } from "./drafts.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   FORBIDDEN,
   failure,
+  jsonAnswer,
+  jsonBody,
   MEMBER_ERRORS,
   NOT_FOUND,
   okContent,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { sha256Hex } from "./identity.ts";
+import { singleLineText } from "./inputs.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
 import { lockWorkspace } from "./messages.ts";
@@ -49,7 +53,7 @@ import {
 } from "./oauth-grants.ts";
 import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { allowed } from "./team.ts";
-import { MINUTE_MS, MINUTE_SECONDS } from "./time.ts";
+import { iso, MINUTE_MS, MINUTE_SECONDS } from "./time.ts";
 
 const PREFIX = "/v1/operator/workspaces/{workspaceId}";
 /** Requests a minute for one API key, across every instance, the operator API and MCP together. */
@@ -111,8 +115,7 @@ const keyColumns = {
 };
 
 /** A static key by its hash, or an OAuth grant by a live access token's hash. */
-async function findKey(tx: Transaction, workspaceId: string, token: string) {
-  const tokenHash = sha256Hex(token);
+async function findKey(tx: Transaction, workspaceId: string, token: string, tokenHash: string) {
   if (token.startsWith(STATIC_KEY_PREFIX)) {
     const [row] = await tx
       .select(keyColumns)
@@ -192,7 +195,7 @@ async function authenticateApiKey(db: Database, token: string): Promise<KeyActor
   if (parsed === null) return null;
   const { workspaceId } = parsed;
   return withKeyLookup(db, workspaceId, async (tx) => {
-    const row = await findKey(tx, workspaceId, token);
+    const row = await findKey(tx, workspaceId, token, parsed.tokenHash);
     if (row === undefined) return null;
     const access = await workspaceAccess(tx, workspaceId);
     if (access === "deleted") return null;
@@ -272,12 +275,7 @@ const ApiKey = z
   })
   .openapi("ApiKey");
 
-export const KeyName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(60)
-  .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
+export const KeyName = singleLineText.min(1).max(60);
 
 const denied = { ...MEMBER_ERRORS, 403: errorAnswer("forbidden: this role may not do this") };
 
@@ -310,26 +308,18 @@ const createKeyRoute = createRoute({
   summary: "Create an API key. Its token is shown only in this response",
   request: {
     params: workspaceParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            name: KeyName,
-            level: z.enum(API_KEY_LEVELS).default("conversations"),
-            replyMode: z.enum(REPLY_MODES).default("draft"),
-            rewritesDrafts: z.boolean().default(false),
-            permissions: Permissions.default([]),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        name: KeyName,
+        level: z.enum(API_KEY_LEVELS).default("conversations"),
+        replyMode: z.enum(REPLY_MODES).default("draft"),
+        rewritesDrafts: z.boolean().default(false),
+        permissions: Permissions.default([]),
+      }),
+    ),
   },
   responses: {
-    201: {
-      description: "The key, with its token",
-      content: { "application/json": { schema: ApiKey.extend({ token: z.string() }) } },
-    },
+    201: jsonAnswer("The key, with its token", ApiKey.extend({ token: z.string() })),
     ...ROLE_WRITE_ERRORS,
   },
 });
@@ -342,24 +332,19 @@ const updateKeyRoute = createRoute({
     "Change an API key's or a connected app's name, reply mode, whether it rewrites drafts, level or permissions",
   request: {
     params: keyParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z
-            .object({
-              name: KeyName.optional(),
-              replyMode: z.enum(REPLY_MODES).optional(),
-              rewritesDrafts: z.boolean().optional(),
-              level: z.enum(API_KEY_LEVELS).optional(),
-              permissions: Permissions.optional(),
-            })
-            .refine((change) => Object.values(change).some((value) => value !== undefined), {
-              message: "Change at least one field",
-            }),
-        },
-      },
-    },
+    body: jsonBody(
+      z
+        .object({
+          name: KeyName.optional(),
+          replyMode: z.enum(REPLY_MODES).optional(),
+          rewritesDrafts: z.boolean().optional(),
+          level: z.enum(API_KEY_LEVELS).optional(),
+          permissions: Permissions.optional(),
+        })
+        .refine((change) => Object.values(change).some((value) => value !== undefined), {
+          message: "Change at least one field",
+        }),
+    ),
   },
   responses: {
     200: { description: "The key as changed", content: { "application/json": { schema: ApiKey } } },
@@ -374,10 +359,8 @@ const revokeRoute = createRoute({
   security: SESSION,
   summary: "Revoke an API key or disconnect an app. Its replies keep its name",
   request: { params: keyParams },
-  responses: { 200: { description: "Revoked", content: okContent }, ...ROLE_WRITE_ERRORS },
+  responses: { 200: { description: "Revoked", content: okContent }, ...CLOSED_ROLE_ERRORS },
 });
-
-const iso = (value: Date | null) => value?.toISOString() ?? null;
 
 /**
  * Settings lists a grant while its app can use it: one never redeemed holds only a code, and one
@@ -390,17 +373,12 @@ const redeemed = (tx: Transaction) =>
 async function readKeys(tx: Transaction, workspaceId: string, keyId?: string) {
   const rows = await tx
     .select({
-      id: apiKey.id,
-      name: apiKey.name,
-      level: apiKey.level,
+      ...keyColumns,
       source: apiKey.source,
-      replyMode: apiKey.replyMode,
-      rewritesDrafts: apiKey.rewritesDrafts,
       permissions: apiKey.permissions,
       clientId: apiKey.clientId,
       createdByName: operator.name,
       createdAt: apiKey.createdAt,
-      lastUsedAt: apiKey.lastUsedAt,
     })
     .from(apiKey)
     .leftJoin(operator, eq(operator.id, apiKey.createdBy))
@@ -412,14 +390,12 @@ async function readKeys(tx: Transaction, workspaceId: string, keyId?: string) {
       ),
     )
     .orderBy(desc(apiKey.createdAt));
-  return rows.map(({ clientId, ...row }) => {
-    return {
-      ...row,
-      client: clientId === null ? null : clientOrigin(clientId),
-      createdAt: row.createdAt.toISOString(),
-      lastUsedAt: iso(row.lastUsedAt),
-    };
-  });
+  return rows.map(({ clientId, ...row }) => ({
+    ...row,
+    client: clientId === null ? null : clientOrigin(clientId),
+    createdAt: row.createdAt.toISOString(),
+    lastUsedAt: iso(row.lastUsedAt),
+  }));
 }
 
 export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger: Logger): void {
@@ -478,24 +454,38 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
     const id = c.get("memberWorkspaceId");
     const { keyId } = c.req.valid("param");
     const change = c.req.valid("json");
-    const isTogglingRewrites = change.rewritesDrafts !== undefined;
-    const [changed] = await withWorkspace(db, id, async (tx) => {
-      // Drafts are written under the workspace lock, so none can slip past the scan below.
-      if (isTogglingRewrites) await lockWorkspace(tx, id);
+    const result = await withWorkspace(db, id, async (tx) => {
+      const current = and(
+        eq(apiKey.workspaceId, id),
+        eq(apiKey.id, keyId),
+        isNull(apiKey.revokedAt),
+      );
+      let rewritesChanged = false;
+      if (change.rewritesDrafts !== undefined) {
+        // Drafts are written under the workspace lock, so none can slip past the scan below.
+        await lockWorkspace(tx, id);
+        const [key] = await tx
+          .select({ rewritesDrafts: apiKey.rewritesDrafts })
+          .from(apiKey)
+          .where(current);
+        if (key === undefined) return;
+        rewritesChanged = key.rewritesDrafts !== change.rewritesDrafts;
+      }
       const updated = await tx
         .update(apiKey)
         .set(change)
-        .where(and(eq(apiKey.workspaceId, id), eq(apiKey.id, keyId), isNull(apiKey.revokedAt)))
+        .where(current)
         .returning({ id: apiKey.id });
-      if (updated.length === 0) return [];
+      if (updated.length === 0) return;
       // A draft card offers "Ask to change" by this setting.
-      if (isTogglingRewrites) await recordKeyDraftsChanged(tx, id, keyId);
+      if (rewritesChanged) await recordKeyDraftsChanged(tx, id, keyId);
       const by = { operatorId: c.get("operatorId") };
       await recordAudit(tx, id, by, "api_key.updated", { keyId, level: change.level });
-      return readKeys(tx, id, keyId);
+      const [changed] = await readKeys(tx, id, keyId);
+      return { changed, rewritesChanged };
     });
-    if (changed === undefined) return c.json(NOT_FOUND, 404);
-    if (isTogglingRewrites) live.wake(id, OPERATORS);
+    if (result?.changed === undefined) return c.json(NOT_FOUND, 404);
+    if (result.rewritesChanged) live.wake(id, OPERATORS);
     audit(logger, "api_key.updated", {
       workspaceId: id,
       operatorId: c.get("operatorId"),
@@ -505,24 +495,20 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
       rewritesDrafts: change.rewritesDrafts,
       permissions: change.permissions,
     });
-    return c.json(changed, 200);
+    return c.json(result.changed, 200);
   });
 
   app.openapi(revokeRoute, async (c) => {
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const id = c.get("memberWorkspaceId");
     const { keyId } = c.req.valid("param");
-    await withWorkspace(db, id, async (tx) => {
-      if ((await revokeKeys(tx, id, [keyId])) > 0) {
-        const by = { operatorId: c.get("operatorId") };
-        await recordAudit(tx, id, by, "api_key.revoked", { keyId });
-      }
+    const operatorId = c.get("operatorId");
+    const revoked = await withWorkspace(db, id, async (tx) => {
+      if ((await revokeKeys(tx, id, [keyId])) === 0) return false;
+      await recordAudit(tx, id, { operatorId }, "api_key.revoked", { keyId });
+      return true;
     });
-    audit(logger, "api_key.revoked", {
-      workspaceId: id,
-      operatorId: c.get("operatorId"),
-      apiKeyId: keyId,
-    });
+    if (revoked) audit(logger, "api_key.revoked", { workspaceId: id, operatorId, apiKeyId: keyId });
     return c.json({ ok: true as const }, 200);
   });
 }

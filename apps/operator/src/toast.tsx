@@ -46,6 +46,17 @@ export function toast(
   setTimeout(() => publish(toasts.filter((one) => one.id !== id)), TOAST_MS);
 }
 
+export async function copy(value: string, done?: TextId): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    toast("copyManually", false);
+    return false;
+  }
+  if (done) toast(done);
+  return true;
+}
+
 /** Where toasts show. The app renders it once. */
 export function Toaster() {
   const [list, setList] = useState(toasts);

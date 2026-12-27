@@ -35,7 +35,7 @@ type Next =
 
 /**
  * The object's keys in order. For a key in `arrays` it gives the items as they arrive, at least
- * once, and never holds them all. `maxHeldBytes` bounds the other values together, and one item.
+ * once. The keys, non-streamed values and one item together must fit in `maxHeldBytes`.
  */
 export async function* readJsonObject(
   chunks: AsyncIterable<Uint8Array>,
@@ -43,6 +43,7 @@ export async function* readJsonObject(
   maxHeldBytes: number,
 ): AsyncGenerator<JsonPart> {
   const keys = new Set<string>();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   let next: Next = "object";
   let key = "";
   let heldBytes = 0;
@@ -86,11 +87,11 @@ export async function* readJsonObject(
     return -1;
   };
   const parsed = (): unknown => {
-    const text = Buffer.concat(pieces, pieceBytes).toString("utf8");
+    const bytes = Buffer.concat(pieces, pieceBytes);
     pieces = [];
     pieceBytes = 0;
     try {
-      return JSON.parse(text);
+      return JSON.parse(decoder.decode(bytes));
     } catch {
       throw new BadJsonError(NOT_JSON);
     }
@@ -110,6 +111,7 @@ export async function* readJsonObject(
           items.push(parsed());
           next = "item comma or end";
         } else if (next === "key") {
+          heldBytes += pieceBytes;
           const name = parsed();
           if (typeof name !== "string") throw new BadJsonError(NOT_JSON);
           if (keys.has(name)) throw new BadJsonError(`has the key ${name.slice(0, 100)} twice.`);

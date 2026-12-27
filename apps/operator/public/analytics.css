@@ -26,7 +26,7 @@
 .report-heading .icon-button {
   background: var(--soft);
 }
-.report-heading .icon-button:hover {
+.report-heading .icon-button:hover:not(:disabled) {
   background: var(--soft-hover);
 }
 .report-heading p {

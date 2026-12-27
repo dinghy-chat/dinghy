@@ -4,7 +4,6 @@ import { build } from "esbuild";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-/** Bundles the operator app into a directory. */
 export const buildOperator = (outdir: string): Promise<void> =>
   bundle(outdir, {
     app: here("./src/main.tsx"),
@@ -31,7 +30,6 @@ export async function buildDemo(outdir: string): Promise<void> {
 }
 
 async function bundle(outdir: string, entryPoints: Record<string, string>): Promise<void> {
-  await mkdir(outdir, { recursive: true });
   await build({
     entryPoints,
     bundle: true,

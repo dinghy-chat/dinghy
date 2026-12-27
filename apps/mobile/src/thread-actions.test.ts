@@ -70,7 +70,6 @@ test("sharing a chat preview never appends the rest of the last message", () => 
     lastBody: `A\nmessage ${"x".repeat(90)}hidden text`,
   });
   expect(preview).toMatch(/^A message x+…$/);
-  expect(preview).not.toContain("hidden text");
 });
 
 test("the chat preview keeps a flag together at the cutoff", () => {

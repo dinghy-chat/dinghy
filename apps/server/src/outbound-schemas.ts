@@ -182,17 +182,6 @@ export const ListQuery = z.object({
 });
 
 /** A send that did not go, by the error code its answer carries. */
-type SendRefusal =
-  | "send_mode_required"
-  | "send_as_member_required"
-  | "send_email_required"
-  | "bots_paused"
-  | "blocked"
-  | "too_many_waiting"
-  | "not_found"
-  | "unknown_member"
-  | "invalid_time";
-
 export const SEND_REFUSALS = {
   send_mode_required: {
     status: 403,
@@ -233,4 +222,4 @@ export const SEND_REFUSALS = {
     status: 400,
     body: failure("invalid_request", "expiresAt must come after the send time."),
   },
-} as const satisfies Record<SendRefusal, { status: number; body: ReturnType<typeof failure> }>;
+} as const satisfies Record<string, { status: number; body: ReturnType<typeof failure> }>;

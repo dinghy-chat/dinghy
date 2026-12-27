@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
+import { newVisitor as createVisitor, SITE as ORIGIN, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { appendVisitorReply } from "./contact-checks.ts";
 import * as schema from "./db/schema.ts";
@@ -16,7 +17,6 @@ import { deleteMessage } from "./message-changes.ts";
 import { appendMessage, listVisitorMessages, setConversationStatus } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = "https://app.example.com";
 const OPERATOR = "00000000-0000-4000-8000-0000000000f1";
 
 let database: TestDatabase;
@@ -42,25 +42,26 @@ interface WirePage {
   resync: boolean;
 }
 
-async function newVisitor(key = a.publicKey) {
-  const response = await app.request(`/v1/widget/${key}/visitors`, {
+const newVisitor = (key = a.publicKey) => createVisitor(app, key);
+
+async function post(server: App, key: string, token: string, body: string) {
+  return server.request(`/v1/widget/${key}/messages`, {
     method: "POST",
-    headers: { origin: ORIGIN },
+    headers: widgetHeaders(ORIGIN, token),
+    body,
   });
-  return (await response.json()) as { visitorId: string; token: string };
 }
 
-async function send(token: string, clientId: string, body: string, key = a.publicKey) {
-  return app.request(`/v1/widget/${key}/messages`, {
-    method: "POST",
-    headers: {
-      origin: ORIGIN,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ clientId, body }),
+const send = (token: string, clientId: string, body: string, key = a.publicKey) =>
+  post(app, key, token, JSON.stringify({ clientId, body }));
+
+const me = async (token: string) => {
+  const response = await app.request(`/v1/widget/${a.publicKey}/me`, {
+    headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
   });
-}
+  expect(response.status).toBe(200);
+  return (await response.json()) as { lastReadSeq: string; unread: number };
+};
 
 async function history(token: string, after?: string, limit?: number): Promise<WirePage> {
   const query = new URLSearchParams();
@@ -90,7 +91,6 @@ async function count(workspaceId: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   owner = database.connect("migrator").db;
   const ok = async () => {};
@@ -192,14 +192,8 @@ describe("sending", () => {
   test("a message that waits on a close's lock reopens the conversation it closed", async () => {
     const { token } = await newVisitor();
     const first = (await (await send(token, "before-close", "one")).json()) as WireMessage;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let closing = () => {};
-    const closed = new Promise<void>((resolve) => {
-      closing = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: closed, resolve: closing } = Promise.withResolvers<void>();
     // The close takes the workspace lock, then waits before it commits.
     const close = withWorkspace(db, a.id, async (tx) => {
       await setConversationStatus(tx, a.id, first.conversationId, "closed", {
@@ -239,22 +233,8 @@ describe("sending", () => {
     ["a bad client ID", { clientId: "a b", body: "hello" }],
   ])("%s is refused", async (_name, payload) => {
     const { token } = await newVisitor();
-    const response = await app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    const response = await post(app, a.publicKey, token, JSON.stringify(payload));
     expect(response.status).toBe(400);
-  });
-
-  test("an oversized body is refused before it is parsed", async () => {
-    const { token } = await newVisitor();
-    const response = await send(token, "big", "x".repeat(70 * 1024));
-    expect(response.status).toBe(413);
   });
 
   test("a send with no valid token is refused", async () => {
@@ -263,23 +243,12 @@ describe("sending", () => {
 });
 
 describe("the read position", () => {
-  const read = (token: string, seq: string, key = a.publicKey) =>
-    app.request(`/v1/widget/${key}/read`, {
+  const read = (token: string, seq: string) =>
+    app.request(`/v1/widget/${a.publicKey}/read`, {
       method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(ORIGIN, token),
       body: JSON.stringify({ seq }),
     });
-  const me = async (token: string) => {
-    const response = await app.request(`/v1/widget/${a.publicKey}/me`, {
-      headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
-    });
-    return (await response.json()) as { lastReadSeq: string; unread: number };
-  };
-
   async function withReplies(count: number) {
     const { token } = await newVisitor();
     const sent = (await (await send(token, "q", "question")).json()) as WireMessage;
@@ -292,7 +261,7 @@ describe("the read position", () => {
 
   test("only operator messages count as unread", async () => {
     const { token } = await newVisitor();
-    await send(token, "own", "my own message");
+    expect((await send(token, "own", "my own message")).status).toBe(201);
     expect((await me(token)).unread).toBe(0);
   });
 
@@ -343,45 +312,29 @@ describe("the read position", () => {
 });
 
 describe("errors on another site", () => {
-  async function post(body: string, token: string) {
-    return app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body,
-    });
-  }
-
   test("an oversized email update is refused before it is parsed", async () => {
     const { token } = await newVisitor();
     const response = await app.request(`/v1/widget/${a.publicKey}/me`, {
       method: "PATCH",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(ORIGIN, token),
       body: JSON.stringify({ email: "x".repeat(70_000) }),
     });
     expect(response.status).toBe(413);
   });
 
-  test("an oversized body keeps the CORS header and the error shape", async () => {
+  test("an oversized body is refused before parsing and keeps the CORS header and error shape", async () => {
     const { token } = await newVisitor();
-    const response = await post(JSON.stringify({ clientId: "b", body: "x".repeat(70_000) }), token);
+    const response = await post(app, a.publicKey, token, "{".repeat(70_000));
     expect(response.status).toBe(413);
     expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     const { error } = (await response.json()) as { error: { code: string; message: string } };
     expect(error.code).toBe("too_large");
-    expect(error.message).not.toBe("");
+    expect(error.message).toMatch(/\S/);
   });
 
   test("malformed JSON keeps the CORS header and the error shape", async () => {
     const { token } = await newVisitor();
-    const response = await post("{not json", token);
+    const response = await post(app, a.publicKey, token, "{not json");
     expect(response.status).toBe(400);
     expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe(
@@ -391,7 +344,7 @@ describe("errors on another site", () => {
 
   test("a browser may read Retry-After", async () => {
     const { token } = await newVisitor();
-    const response = await post(JSON.stringify({ clientId: "h", body: "hi" }), token);
+    const response = await send(token, "h", "hi");
     expect(response.headers.get("access-control-expose-headers")).toContain("retry-after");
   });
 });
@@ -410,15 +363,12 @@ describe("the logs", () => {
       sql`alter table message add constraint test_refuse check (body <> 'private-chat-text')`,
     );
     try {
-      const response = await logged.request(`/v1/widget/${a.publicKey}/messages`, {
-        method: "POST",
-        headers: {
-          origin: ORIGIN,
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ clientId: "private-client-id", body: "private-chat-text" }),
-      });
+      const response = await post(
+        logged,
+        a.publicKey,
+        token,
+        JSON.stringify({ clientId: "private-client-id", body: "private-chat-text" }),
+      );
       expect(response.status).toBe(500);
     } finally {
       await owner.execute(sql`alter table message drop constraint test_refuse`);
@@ -451,17 +401,11 @@ describe("the transaction", () => {
 
   test("a delayed first commit loses nothing after a reconnect", async () => {
     const { token, visitorId } = await newVisitor();
-    let releaseFirst = () => {};
-    const held = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    let firstHasLock = () => {};
-    const locked = new Promise<void>((resolve) => {
-      firstHasLock = resolve;
-    });
+    const { promise: held, resolve: releaseFirst } = Promise.withResolvers<void>();
+    const { promise: locked, resolve: firstHasLock } = Promise.withResolvers<void>();
     // The first transaction takes its sequence, then waits before it commits.
     const first = withWorkspace(db, a.id, async (tx) => {
-      const result = await appendMessage(
+      await appendMessage(
         tx,
         a.id,
         { kind: "visitor", visitorId },
@@ -469,24 +413,20 @@ describe("the transaction", () => {
       );
       firstHasLock();
       await held;
-      return result;
     });
     await locked;
 
     // The second send has to wait for the first commit.
-    let secondDone = false;
-    const second = send(token, "fast", "second").then((response) => {
-      secondDone = true;
-      return response;
-    });
+    const second = send(token, "fast", "second");
     const empty = await history(token);
-    expect(empty.messages).toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(secondDone).toBe(false);
-
-    releaseFirst();
+    try {
+      await untilWaiting(owner);
+      expect(empty.messages).toEqual([]);
+    } finally {
+      releaseFirst();
+    }
     await first;
-    await second;
+    expect((await second).status).toBe(201);
 
     // A client that stored the empty cursor gets both, in commit order, with nothing skipped.
     const page = await history(token, empty.cursor);
@@ -496,15 +436,14 @@ describe("the transaction", () => {
   test("another workspace can send while one workspace's row is held, and the held send gets a 503", async () => {
     const visitorA = await newVisitor();
     const visitorB = await newVisitor(b.publicKey);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
     const holder = owner.transaction(async (tx) => {
       await tx.execute(sql`select id from workspace where id = ${a.id} for update`);
+      locked.resolve();
       await held;
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await locked.promise;
 
     const blocked = send(visitorA.token, "blocked", "waits");
     expect((await send(visitorB.token, "free", "passes", b.publicKey)).status).toBe(201);
@@ -536,15 +475,12 @@ describe("history", () => {
     await sendOperatorMessage(db, a.id, OPERATOR, sent.conversationId, "answer", "operator-id");
     const { messages } = await history(token);
     expect(messages.map((m) => m.clientId)).toEqual(["mine", null]);
-    expect(BigInt(messages[1]?.seq ?? 0) > BigInt(messages[0]?.seq ?? 0)).toBe(true);
+    const [first, second] = messages;
+    if (!first || !second) throw new Error("Missing question or answer");
+    expect(first.seq).toMatch(/^\d+$/);
+    expect(second.seq).toMatch(/^\d+$/);
+    expect(BigInt(second.seq)).toBeGreaterThan(BigInt(first.seq));
     expect(JSON.stringify(messages)).not.toContain("operator-id");
-  });
-
-  test("an operator reply appears in the visitor's history", async () => {
-    const { token } = await newVisitor();
-    const sent = (await (await send(token, "q", "question")).json()) as WireMessage;
-    await sendOperatorMessage(db, a.id, OPERATOR, sent.conversationId, "answer");
-    const { messages } = await history(token);
     expect(messages.map((m) => [m.body, m.fromVisitor])).toEqual([
       ["question", true],
       ["answer", false],
@@ -739,7 +675,12 @@ describe("status lines", () => {
     await closeAs(sent.conversationId, "closed");
     const rows = await withWorkspace(db, a.id, (tx) =>
       tx
-        .select({ seq: message.seq, kind: message.kind, author: message.authorOperatorId })
+        .select({
+          id: message.id,
+          seq: message.seq,
+          kind: message.kind,
+          author: message.authorOperatorId,
+        })
         .from(message)
         .where(and(eq(message.workspaceId, a.id), eq(message.conversationId, sent.conversationId))),
     );
@@ -753,11 +694,55 @@ describe("status lines", () => {
     );
     expect(closed?.kind).toBe("conversation.closed");
     // The worker decides on a transcript from it. Its payload names the line.
-    expect(closed?.payload).toMatchObject({ conversationId: sent.conversationId });
+    expect(closed?.payload).toMatchObject({
+      conversationId: sent.conversationId,
+      messageId: line?.id,
+    });
     // The widget's history delivers it, in order, with no body.
     const page = await history(token);
     expect(page.messages.map((one) => one.kind)).toEqual(["text", "closed"]);
     expect(page.messages[1]?.body).toBeNull();
+  });
+
+  test("a caller can use the next close's old client ID without blocking the close", async () => {
+    const { token } = await newVisitor();
+    const { conversationId, seq } = (await (
+      await send(token, "ask", "help")
+    ).json()) as WireMessage;
+    // The operator's first reply and its automatic assignment each take a position before the close.
+    const closeSeq = BigInt(seq) + 3n;
+    const clientId = `status-${closeSeq}`;
+    await sendOperatorMessage(db, a.id, OPERATOR, conversationId, "Done", clientId);
+    expect(await closeAs(conversationId, "closed")).toBe(true);
+    expect((await history(token)).messages.at(-1)).toMatchObject({
+      kind: "closed",
+      seq: String(closeSeq),
+    });
+  });
+
+  test("using an old status line's client ID sends a message and retries it once", async () => {
+    const { token } = await newVisitor();
+    const { conversationId } = (await (await send(token, "ask", "help")).json()) as WireMessage;
+    await closeAs(conversationId, "closed");
+    await closeAs(conversationId, "open");
+    // Simulate a line stored before status IDs had their own namespace.
+    const [line] = await owner
+      .update(message)
+      .set({ clientId: sql`'status-' || ${message.seq}` })
+      .where(and(eq(message.conversationId, conversationId), eq(message.kind, "reopened")))
+      .returning({ clientId: message.clientId });
+    if (!line) throw new Error("Missing reopen line");
+    const reply = () =>
+      sendOperatorMessage(db, a.id, OPERATOR, conversationId, "Follow-up", line.clientId);
+    const first = await reply();
+    expect(first).toMatchObject({ kind: "text", body: "Follow-up", clientId: line.clientId });
+    expect((await reply()).id).toBe(first.id);
+    expect((await history(token)).messages.map((one) => one.kind)).toEqual([
+      "text",
+      "closed",
+      "reopened",
+      "text",
+    ]);
   });
 
   test("a line and its status change commit together or not at all", async () => {
@@ -774,17 +759,23 @@ describe("status lines", () => {
       }),
     ).rejects.toThrow("rolled back");
     expect(await count(a.id)).toEqual(before);
+    const [row] = await owner
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, sent.conversationId));
+    expect(row?.status).toBe("open");
   });
 
   test("lines are not unread, not a preview and do not stop a conversation from waiting", async () => {
     const { token } = await newVisitor();
     const sent = (await (await send(token, "s3", "still there?")).json()) as WireMessage;
+    const waiting = () => withWorkspace(db, a.id, (tx) => countWaiting(tx, a.id, null));
+    const before = await waiting();
     await closeAs(sent.conversationId, "closed");
+    expect(await waiting()).toBe(before - 1);
     await closeAs(sent.conversationId, "open");
-    const response = await app.request(`/v1/widget/${a.publicKey}/me`, {
-      headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
-    });
-    expect(((await response.json()) as { unread: number }).unread).toBe(0);
+    expect(await waiting()).toBe(before);
+    expect((await me(token)).unread).toBe(0);
     expect((await history(token)).messages.map((one) => one.kind)).toEqual([
       "text",
       "closed",
@@ -795,8 +786,7 @@ describe("status lines", () => {
     );
     const listed = conversations.find((one) => one.id === sent.conversationId);
     expect(listed?.lastMessage).toMatchObject({ body: "still there?", fromVisitor: true });
-    const waiting = await withWorkspace(db, a.id, (tx) => countWaiting(tx, a.id, null));
-    expect(waiting).toBeGreaterThan(0);
+    expect(listed?.waitingSince).toEqual(expect.any(String));
   });
 
   test("an operator's waiting count leaves out a teammate's conversations", async () => {

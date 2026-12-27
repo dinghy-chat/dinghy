@@ -96,10 +96,7 @@ export function defineRecordBeat(valkey: Redis): void {
   valkey.defineCommand("recordHourBeat", { numberOfKeys: 2, lua: RECORD_BEAT });
 }
 
-/**
- * Adds RECORD_BEAT to `multi`, so the beat's hour is written with the tab it comes from. The client
- * of `multi` must have passed through `defineRecordBeat`.
- */
+/** Call `defineRecordBeat` on the client before starting this transaction. */
 export function recordBeat(
   multi: ChainableCommander,
   workspaceId: string,
@@ -289,14 +286,13 @@ const at = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 /**
  * A period and the one of the same length before it, which ends at `previousUntil`, on a whole hour
  * so its visits and its chats cover the same stored hours. Each stored hour goes in the slot of its
- * start, from 0 to `slotCount - 1`.
+ * start, from 0 to `days - 1`.
  */
 interface StatsPeriod {
   since: Date;
   previousSince: Date;
   previousUntil: Date;
   slot: SQL;
-  slotCount: number;
 }
 
 /** A period starts at the start of a day in `timeZone`, as for analytics, with a slot per day. */
@@ -314,13 +310,15 @@ async function statsPeriod(
     SELECT since, previous_since, previous_until FROM bounds`);
   const row = result.rows[0];
   if (row === undefined) throw new Error("The period query returned no row");
-  const since = new Date(row.since);
+  // An hour belongs to the local day it starts in. When midnight splits a UTC
+  // hour, visits and chats both start with the next stored hour.
+  const firstHour = (time: string) => new Date(Math.ceil(Date.parse(time) / HOUR_MS) * HOUR_MS);
+  const since = firstHour(row.since);
   return {
     since,
-    previousSince: new Date(row.previous_since),
+    previousSince: firstHour(row.previous_since),
     previousUntil: new Date(hourOf(Date.parse(row.previous_until)) * HOUR_MS),
     slot: sql`(hour AT TIME ZONE ${timeZone})::date - (${at(since)} AT TIME ZONE ${timeZone})::date`,
-    slotCount: days,
   };
 }
 
@@ -416,7 +414,7 @@ export async function readSiteStats(
 ) {
   const period = await statsPeriod(tx, days, timeZone, now);
   const row = await readHours(tx, workspaceId, period);
-  const series = Array.from({ length: period.slotCount }, () => 0);
+  const series = Array.from({ length: days }, () => 0);
   for (const { slot: index, visits } of row.series) {
     if (index >= 0 && index < series.length) series[index] = visits;
   }

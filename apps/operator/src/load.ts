@@ -116,7 +116,7 @@ export interface Action {
  * `reload` after each one that worked.
  */
 export function useAction(
-  reload: () => void,
+  reload?: () => void,
   byStatus: Partial<Record<number, TextId>> = {},
 ): Action {
   const [busy, setBusy] = useState(false);
@@ -126,7 +126,7 @@ export function useAction(
     setBusy(true);
     try {
       await work();
-      reload();
+      reload?.();
       return true;
     } catch (error) {
       setFailure(failureText(error, byStatus));

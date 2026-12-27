@@ -274,7 +274,6 @@ export function useInboxData({
   workspaceId,
   meId,
   filter,
-  selected,
   shownConversation,
   onSignedOut,
   onAccountChanged,
@@ -284,7 +283,6 @@ export function useInboxData({
   workspaceId: string;
   meId: string;
   filter: Filter;
-  selected: string | null;
   shownConversation: string | null;
   onSignedOut(): void;
   /** A workspace's billing, name or logo changed, so `me` must load again. */
@@ -299,7 +297,7 @@ export function useInboxData({
     seenAccountVersion.current = live.accountVersion;
     onAccountChanged();
   }, [live.accountVersion, onAccountChanged]);
-  const team = useTeam(api, meId, selected, live.visible, live.teamVersion);
+  const team = useTeam(api, meId, shownConversation, live.visible, live.teamVersion);
   // A change to a label or a saved reply is a workspace change, so they load again with `me`.
   // biome-ignore lint/correctness/useExhaustiveDependencies: accountVersion asks for a load.
   const labels = useLoad(() => api.labels(), [api, live.accountVersion]);

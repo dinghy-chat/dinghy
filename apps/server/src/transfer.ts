@@ -19,6 +19,7 @@ import {
   SAVED_REPLY_BODY_MAX,
   SAVED_REPLY_SHORTCUT,
 } from "../../../packages/widget/src/shared.ts";
+import { FORMER_MEMBER_NAME } from "./account-delete.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import {
@@ -124,6 +125,9 @@ const date = z.iso.datetime({ offset: true });
 const nullableDate = date.nullable();
 const seq = z.string().regex(/^\d{1,18}$/);
 const id = z.uuid();
+const memberEmail = z.email();
+// Account deletion retains an author row. Its placeholder must match the ID on that row.
+const erasedEmail = (operatorId: string) => `deleted-${operatorId.toLowerCase()}@invalid`;
 
 /** A row's free JSON. Four times what the API lets a contact hold, for rows from before that limit. */
 const ROW_JSON_MAX_BYTES = 4 * CONTACT_ATTRIBUTES_MAX_BYTES;
@@ -181,15 +185,22 @@ const ExportFile = z.strictObject({
     createdAt: date,
   }),
   members: z.array(
-    z.strictObject({
-      id,
-      name: z.string().min(1).max(200),
-      email: z.email().max(320),
-      role: z.enum(["owner", "admin", "member"]),
-      removedAt: nullableDate,
-      alertEmail: z.boolean(),
-      createdAt: date,
-    }),
+    z
+      .strictObject({
+        id,
+        name: z.string().min(1).max(200),
+        email: z.string().max(320),
+        role: z.enum(["owner", "admin", "member"]),
+        removedAt: nullableDate,
+        alertEmail: z.boolean(),
+        createdAt: date,
+      })
+      .refine(
+        (member) =>
+          (member.removedAt !== null && member.email === erasedEmail(member.id)) ||
+          memberEmail.safeParse(member.email).success,
+      )
+      .transform((member) => ({ ...member, email: member.email.toLowerCase() })),
   ),
   // Without their tokens, which never leave the server, so an import has them revoked. They stay
   // so that the replies they sent keep their author name.
@@ -555,13 +566,16 @@ type MessageRow = typeof message.$inferSelect;
 /** A note's metadata with the members it mentions named by their IDs on this server. */
 type OperatorRefs = {
   mentions?: unknown;
-  handoff?: { operatorId?: unknown };
+  handoff?: unknown;
   outbound?: { sender?: unknown };
 };
 
+const Handoff = z.looseObject({ operatorId: id.nullable() });
+
 /** A message's metadata with every operator it names moved to the operator's ID here. */
 function withMappedOperators(metadata: unknown, mapOperator: (exported: string) => string | null) {
-  const { mentions, handoff, outbound, ...rest } = metadata as OperatorRefs;
+  const { mentions, handoff: rawHandoff, outbound, ...rest } = metadata as OperatorRefs;
+  const handoff = rawHandoff === undefined ? undefined : checked(Handoff, rawHandoff);
   const sender = outbound?.sender;
   return {
     ...rest,
@@ -569,7 +583,7 @@ function withMappedOperators(metadata: unknown, mapOperator: (exported: string) 
     ...(handoff !== undefined && {
       handoff: {
         ...handoff,
-        operatorId: typeof handoff.operatorId === "string" ? mapOperator(handoff.operatorId) : null,
+        operatorId: handoff.operatorId === null ? null : mapOperator(handoff.operatorId),
       },
     }),
     ...(outbound !== undefined && {
@@ -679,7 +693,7 @@ async function* pages<Table extends PgTable & { workspaceId: PgColumn }, View>(
 /** Writes one JSON object, as one JSON.stringify of it whole would. */
 async function writeJson(
   file: FileHandle,
-  parts: { [Key in keyof SmallData]: SmallData[Key] } & {
+  parts: SmallData & {
     [Key in LargeTable]: AsyncIterable<LargeData[Key]>;
   },
 ) {
@@ -1167,16 +1181,16 @@ async function readExportFile(entries: Entries): Promise<SmallData> {
  * An entry's bytes as an upload stores them, because this file may have come from anywhere: an
  * image encoded again, and a file as it came, after the same check of its type.
  */
-async function checkedUpload(row: SmallData["attachments"][number], bytes: Uint8Array) {
-  if (row.kind === "image") {
+async function checkedUpload(id: string, fileName: string | null, bytes: Uint8Array) {
+  if (fileName === null) {
     const processed = await processImage(bytes);
     if (typeof processed === "string") {
-      throw new ImportError(`Image ${row.id} cannot be used: ${processed}.`);
+      throw new ImportError(`Image ${id} cannot be used: ${processed}.`);
     }
     return processed;
   }
-  const filename = allowedFileName(row.filename, bytes);
-  if (filename === null) throw new ImportError(`File ${row.id} cannot be used: type_not_allowed.`);
+  const filename = allowedFileName(fileName, bytes);
+  if (filename === null) throw new ImportError(`File ${id} cannot be used: type_not_allowed.`);
   return { data: bytes, contentType: FILE_TYPE, filename };
 }
 
@@ -1220,12 +1234,7 @@ async function storeUploads(
       : undefined;
     if (imported !== undefined) {
       const { name: fileName, createdAt, ...row } = imported;
-      const { data: checked, ...upload } = await checkedUpload(
-        fileName === null
-          ? { id: row.id, messageId: row.messageId, createdAt, kind: "image" }
-          : { id: row.id, messageId: row.messageId, createdAt, kind: "file", filename: fileName },
-        bytes,
-      );
+      const { data: checked, ...upload } = await checkedUpload(row.id, fileName, bytes);
       uploads.importedFiles.push({
         ...row,
         workspaceId,
@@ -1242,7 +1251,11 @@ async function storeUploads(
     if (row === undefined) {
       throw new ImportError(`This file has an unexpected entry: ${name.slice(0, 100)}`);
     }
-    const { data: checked, ...upload } = await checkedUpload(row, bytes);
+    const { data: checked, ...upload } = await checkedUpload(
+      row.id,
+      row.kind === "image" ? null : row.filename,
+      bytes,
+    );
     uploads.attachments.push({
       ...upload,
       workspaceId,
@@ -1270,10 +1283,10 @@ async function readLogo(data: SmallData): Promise<Buffer | null> {
  */
 function checkLinkedMembers(data: SmallData, known: Map<string, string>, linkMembers: boolean) {
   const linked = data.members.filter(
-    (member) => member.removedAt === null && known.has(member.email.toLowerCase()),
+    (member) => member.removedAt === null && known.has(member.email),
   );
   if (linked.length === 0 || linkMembers) return;
-  const list = linked.map((member) => `${member.email.toLowerCase()} (${member.role})`).join(", ");
+  const list = linked.map((member) => `${member.email} (${member.role})`).join(", ");
   throw new ImportError(
     `These people have an account on this server, and the file makes them members: ${list}. If that is right, run the import again with --link-members.`,
   );
@@ -1355,7 +1368,7 @@ async function insertWorkspace(
   }
 
   // One email has one login on an install, so an existing account keeps its ID.
-  const emails = data.members.map((member) => member.email.toLowerCase());
+  const emails = data.members.map((member) => member.email);
   const before = await tx
     .select({ id: operator.id, email: operator.email })
     .from(operator)
@@ -1365,15 +1378,20 @@ async function insertWorkspace(
   const created: string[] = [];
   const operatorIds = new Map<string, string>();
   for (const member of data.members) {
-    const email = member.email.toLowerCase();
-    let operatorId = known.get(email);
+    const { email } = member;
+    const erased = email === erasedEmail(member.id);
+    // Never link a deleted author to an account here, even with --link-members.
+    let operatorId = erased ? undefined : known.get(email);
     if (operatorId === undefined) {
-      const [row] = await tx
-        .insert(operator)
-        .values({ name: member.name, email, emailProven: false })
-        .returning({ id: operator.id });
-      operatorId = row?.id ?? "";
-      created.push(email);
+      operatorId = randomUUID();
+      await tx.insert(operator).values({
+        id: operatorId,
+        name: erased ? FORMER_MEMBER_NAME : member.name,
+        email: erased ? erasedEmail(operatorId) : email,
+        deletedAt: erased ? new Date() : null,
+        emailProven: false,
+      });
+      if (!erased) created.push(email);
     }
     operatorIds.set(member.id, operatorId);
     await tx.insert(workspaceMember).values({
@@ -1403,7 +1421,7 @@ async function insertWorkspace(
         id: row.id,
         name: row.name,
         tokenHash: sha256Hex(`imported:${randomBytes(32).toString("base64url")}`),
-        createdBy: mapOperator(row.createdBy) ?? "",
+        createdBy: operatorOf(row.createdBy),
         lastUsedAt: dateOrNull(row.lastUsedAt),
         revokedAt: row.revokedAt === null ? importedAt : new Date(row.revokedAt),
         createdAt: new Date(row.createdAt),
@@ -1454,24 +1472,11 @@ async function insertWorkspace(
       tx.insert(visitor).values(
         rows.map((row) => ({
           workspaceId,
-          id: row.id,
-          userId: row.userId,
-          tokenHash: row.tokenHash,
-          email: row.email,
-          name: row.name,
-          attributes: row.attributes,
-          pageContext: row.pageContext,
+          ...row,
           lastReadSeq: BigInt(row.lastReadSeq),
           emailedSeq: BigInt(row.emailedSeq),
           blockedAt: dateOrNull(row.blockedAt),
-          device: row.device,
-          lastPage: row.lastPage,
           lastSeenAt: dateOrNull(row.lastSeenAt),
-          note: row.note,
-          country: row.country,
-          timeZone: row.timeZone,
-          locale: row.locale,
-          isTest: row.isTest,
           createdAt: new Date(row.createdAt),
         })),
       ),
@@ -1479,16 +1484,11 @@ async function insertWorkspace(
       tx.insert(conversation).values(
         rows.map((row) => ({
           workspaceId,
-          id: row.id,
-          visitorId: row.visitorId,
-          status: row.status,
+          ...row,
           assigneeOperatorId: mapOperator(row.assigneeOperatorId),
           snoozedAt: dateOrNull(row.snoozedAt),
           snoozedUntil: dateOrNull(row.snoozedUntil),
-          startedPage: row.startedPage,
           humanSince: dateOrNull(row.humanSince),
-          handoffByApiKeyId: row.handoffByApiKeyId,
-          startedBy: row.startedBy,
           transcriptSentSeq: row.transcriptSentSeq === null ? null : BigInt(row.transcriptSentSeq),
           visitorReadSeq: BigInt(row.visitorReadSeq),
           createdAt: new Date(row.createdAt),
@@ -1499,15 +1499,9 @@ async function insertWorkspace(
       tx.insert(message).values(
         rows.map((row) => ({
           workspaceId,
-          id: row.id,
-          conversationId: row.conversationId,
+          ...row,
           seq: BigInt(row.seq),
-          kind: row.kind,
           authorOperatorId: mapOperator(row.authorOperatorId),
-          authorVisitorId: row.authorVisitorId,
-          authorApiKeyId: row.authorApiKeyId,
-          clientId: row.clientId,
-          body: row.body,
           metadata: withCheckedLink(
             withOwnSmallCopy(
               withMappedOperators(row.metadata ?? {}, mapOperator),
@@ -1564,9 +1558,7 @@ async function insertWorkspace(
       tx.insert(pageView).values(
         rows.map((row) => ({
           workspaceId,
-          visitorId: row.visitorId,
-          path: row.path,
-          title: row.title,
+          ...row,
           viewedAt: new Date(row.viewedAt),
         })),
       ),
@@ -1595,7 +1587,7 @@ async function insertWorkspace(
         rows.map((row) => ({
           workspaceId,
           ...row,
-          operatorId: row.operatorId === null ? null : operatorOf(row.operatorId),
+          operatorId: mapOperator(row.operatorId),
           createdAt: new Date(row.createdAt),
         })),
       ),

@@ -34,7 +34,6 @@ export function isStepsSettled(steps: Steps | null): boolean {
 const RING_RADIUS = 8;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
-/** A small ring that fills as the steps get done. */
 function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <svg className="progress-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -161,7 +160,7 @@ export function GetStarted({
             type="button"
             className="text-button quiet"
             onClick={() => {
-              void api.dismissGetStarted().then(() => steps.reload(), steps.reload);
+              void api.dismissGetStarted().then(steps.reload, steps.reload);
               setOpen(false);
             }}
           >

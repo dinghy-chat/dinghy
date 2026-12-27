@@ -190,15 +190,14 @@ export function useConversation({
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
       const request = ++threadRequest.current;
-      const requestScope = scopeKey;
       // Each new message starts a load. An earlier one still counts until a later one lands, or a
       // busy conversation on a slow network would never show, or be marked read.
       const isCurrent = () => {
         const target = threadTarget.current;
         return (
-          scopeRef.current === requestScope &&
+          scopeRef.current === scopeKey &&
           request > landedRequest.current &&
-          target?.scope === requestScope &&
+          target?.scope === scopeKey &&
           target.conversationId === conversationId
         );
       };
@@ -245,7 +244,7 @@ export function useConversation({
           // The stream sends no event for a read, so the row loses its dot here.
           void api.markRead(conversationId, newest).then(
             () => {
-              if (scopeRef.current === requestScope) markRead(conversationId);
+              if (scopeRef.current === scopeKey) markRead(conversationId);
             },
             // The next load tries again.
             () => readUpTo.current.delete(conversationId),
@@ -261,7 +260,7 @@ export function useConversation({
         }
       } finally {
         // The newest request ends any load, also when a quiet refresh replaced the one that showed it.
-        if (scopeRef.current === requestScope && threadRequest.current === request) {
+        if (scopeRef.current === scopeKey && threadRequest.current === request) {
           setThreadLoading(false);
         }
       }

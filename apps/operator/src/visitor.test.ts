@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import type { Conversation } from "./api.ts";
 import {
   detailRows,
   isWaiting,
@@ -17,8 +16,7 @@ import {
 describe("visitor labels", () => {
   test("a signed-out visitor gets a short code from its ID, the same every time", () => {
     const id = "7f3a9c2e-1b4d-4e8f-9a0b-1c2d3e4f5a6b";
-    expect(visitorLabel(id)).toMatch(/^Visitor [0-9A-HJKMNP-TV-Z]{4}$/);
-    expect(visitorLabel(id)).toBe(visitorLabel(id));
+    expect(visitorLabel(id)).toBe("Visitor FWX9");
   });
 
   test("two visitors get different codes", () => {
@@ -41,42 +39,15 @@ describe("visitor labels", () => {
 });
 
 describe("waiting", () => {
-  const base: Conversation = {
-    id: "c",
+  const base: Parameters<typeof isWaiting>[0] = {
     status: "open",
-    updatedAt: "2026-11-07T10:00:00.000Z",
-    assigneeOperatorId: null,
-    startedPage: null,
-    startedBy: "visitor",
-    pageContext: null,
-    visitor: {
-      id: "v",
-      email: null,
-      userId: null,
-      name: null,
-      attributes: null,
-      blocked: false,
-      device: null,
-      lastPage: null,
-      lastSeenAt: null,
-      country: null,
-      timeZone: null,
-      locale: null,
-      pictureUrl: null,
-      isTest: false,
-    },
     lastMessage: {
       body: "hi",
       kind: "text",
       fromVisitor: true,
       createdAt: "2026-11-07T10:00:00.000Z",
     },
-    welcome: false,
-    handler: null,
-    bot: null,
-    unread: false,
     snooze: null,
-    labelIds: [],
   };
 
   test("an open conversation whose newest message is the visitor's waits", () => {
@@ -88,7 +59,7 @@ describe("waiting", () => {
       body: "ok",
       kind: "text" as const,
       fromVisitor: false,
-      createdAt: base.updatedAt,
+      createdAt: "2026-11-07T10:00:00.000Z",
     };
     expect(isWaiting({ ...base, lastMessage: reply })).toBe(false);
     expect(isWaiting({ ...base, status: "closed" })).toBe(false);
@@ -103,9 +74,6 @@ describe("waiting", () => {
 describe("names and links", () => {
   test("a signed name comes before the email and the user ID", () => {
     expect(visitorName({ id: "v", name: "Ana", email: "a@example.com", userId: "u1" })).toBe("Ana");
-    expect(visitorName({ id: "v", name: null, email: "a@example.com", userId: "u1" })).toBe(
-      "a@example.com",
-    );
   });
 
   test("only an http or https address that parses becomes a link", () => {

@@ -22,18 +22,14 @@ const VARIANT_KEYS = ["a", "b", "c", "d", "e"];
 /** The shares of every variant, in percent, add up to this. */
 const SHARES_TOTAL = 100;
 
-/** `count` shares as even as whole percents allow: 34, 33 and 33 for three. */
-function evenShares(count: number): number[] {
-  const share = Math.floor(SHARES_TOTAL / count);
-  return Array.from({ length: count }, (_, index) =>
-    index < SHARES_TOTAL - share * count ? share + 1 : share,
-  );
-}
-
-/** The variants, shared out evenly again after one is added or removed. */
+/** As even as whole percents allow: 34, 33 and 33 for three. */
 const evenly = (variants: Variant[]) => {
-  const shares = evenShares(variants.length);
-  return variants.map((variant, index) => ({ ...variant, weight: shares[index] ?? 0 }));
+  const share = Math.floor(SHARES_TOTAL / variants.length);
+  const remainder = SHARES_TOTAL % variants.length;
+  return variants.map((variant, index) => ({
+    ...variant,
+    weight: index < remainder ? share + 1 : share,
+  }));
 };
 
 const VARIANT_KINDS: { value: VariantKind; label: TextId }[] = [

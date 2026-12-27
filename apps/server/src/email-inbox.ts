@@ -10,7 +10,7 @@ import {
   FORBIDDEN,
   failure,
   jsonAnswer,
-  MEMBER_ERRORS,
+  RESTRICTED_READ,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { inboundAddress, newAddressToken } from "./inbound-email.ts";
@@ -44,8 +44,7 @@ const getRoute = createRoute({
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer("The address", EmailInbox),
-    ...MEMBER_ERRORS,
-    403: ROLE_WRITE_ERRORS[403],
+    ...RESTRICTED_READ,
   },
 });
 

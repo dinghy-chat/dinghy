@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -26,7 +27,6 @@ afterAll(() => {
   for (const client of connections) client.disconnect();
 });
 
-const space = () => randomUUID();
 const visible = (viewing: string | null, left: string | null) => ({
   viewing,
   left,
@@ -36,7 +36,7 @@ const visible = (viewing: string | null, left: string | null) => ({
 
 describe("across two instances", () => {
   test("each instance sees what the other wrote", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const conversation = randomUUID();
     const anna = randomUUID();
     const ben = randomUUID();
@@ -48,7 +48,7 @@ describe("across two instances", () => {
   });
 
   test("a leave on one instance clears it for the other", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const conversation = randomUUID();
     const anna = randomUUID();
     await first.beat(workspace, anna, visible(conversation, null));
@@ -62,11 +62,12 @@ describe("across two instances", () => {
 describe("clearing", () => {
   test("an operator who disconnects with no goodbye expires", async () => {
     const short = createPresence(connect(), logger, 100);
-    const workspace = space();
+    const workspace = randomUUID();
     const conversation = randomUUID();
-    await short.beat(workspace, randomUUID(), visible(conversation, null));
-    expect(await short.online(workspace)).not.toEqual([]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const anna = randomUUID();
+    await short.beat(workspace, anna, visible(conversation, null));
+    expect(await short.online(workspace)).toEqual([anna]);
+    await wait(150);
     // Nothing removed the entry, and the time alone ends it.
     expect(await short.online(workspace)).toEqual([]);
     const state = await short.beat(workspace, randomUUID(), visible(null, null));
@@ -75,18 +76,18 @@ describe("clearing", () => {
 
   test("a heartbeat keeps an operator present past the first expiry", async () => {
     const short = createPresence(connect(), logger, 200);
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const conversation = randomUUID();
     await short.beat(workspace, anna, visible(conversation, null));
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await wait(120);
     await short.beat(workspace, anna, visible(conversation, null));
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    expect(await short.online(workspace)).not.toEqual([]);
+    await wait(120);
+    expect(await short.online(workspace)).toEqual([anna]);
   });
 
   test("moving to another conversation leaves the first", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const one = randomUUID();
     const two = randomUUID();
@@ -96,17 +97,17 @@ describe("clearing", () => {
   });
 
   test("leaving one conversation with the app still open stays online", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const one = randomUUID();
     await first.beat(workspace, anna, visible(one, null));
     const state = await first.beat(workspace, anna, visible(null, one));
     expect(state?.viewers).toEqual({});
-    expect(await first.online(workspace)).not.toEqual([]);
+    expect(await first.online(workspace)).toEqual([anna]);
   });
 
   test("a closing tab ends its conversation's mark, and keeps the operator online", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const conversation = randomUUID();
     await first.beat(workspace, anna, visible(conversation, null));
@@ -119,11 +120,13 @@ describe("clearing", () => {
   test("a workspace that everyone left does not keep its key", async () => {
     const client = connect();
     const short = createPresence(client, logger, 50);
-    const workspace = space();
+    const workspace = randomUUID();
     await short.beat(workspace, randomUUID(), visible(null, null));
-    // The key lasts twice a hidden tab's mark, 4 times the visible one.
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    expect(await client.exists(`dinghy:presence:${workspace}`)).toBe(0);
+    const key = `dinghy:presence:${workspace}`;
+    expect(await client.exists(key)).toBe(1);
+    // The key lasts twice a hidden tab's mark, which is four times the visible one.
+    await wait(450);
+    expect(await client.exists(key)).toBe(0);
   });
 });
 
@@ -132,26 +135,26 @@ describe("a hidden tab", () => {
 
   test("stays online 4 times as long as a visible one, and views nothing", async () => {
     const short = createPresence(connect(), logger, 100);
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const conversation = randomUUID();
     await short.beat(workspace, anna, visible(conversation, null));
     const state = await short.beat(workspace, anna, hidden(conversation));
     expect(state?.viewers).toEqual({});
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await wait(250);
     expect(await short.online(workspace)).toEqual([anna]);
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await wait(250);
     expect(await short.online(workspace)).toEqual([]);
   });
 
   test("a visible beat from another of the operator's tabs does not cut its mark short", async () => {
     const short = createPresence(connect(), logger, 100);
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     await short.beat(workspace, anna, hidden(null));
     // Anna's other tab, visible, beats after the hidden one and then closes.
     await short.beat(workspace, anna, visible(null, null));
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await wait(250);
     expect(await short.online(workspace)).toEqual([anna]);
   });
 });
@@ -160,7 +163,7 @@ describe("away", () => {
   const away = (viewing: string | null) => ({ viewing, left: null, hidden: false, away: true });
 
   test("says what the operator views, and does not count them online", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const conversation = randomUUID();
     const state = await first.beat(workspace, anna, away(conversation));
@@ -169,7 +172,7 @@ describe("away", () => {
   });
 
   test("an away beat ends the online mark at once", async () => {
-    const workspace = space();
+    const workspace = randomUUID();
     const anna = randomUUID();
     const ben = randomUUID();
     await first.beat(workspace, anna, visible(null, null));
@@ -180,8 +183,8 @@ describe("away", () => {
 });
 
 test("one workspace sees nothing from another", async () => {
-  const one = space();
-  const two = space();
+  const one = randomUUID();
+  const two = randomUUID();
   const conversation = randomUUID();
   await first.beat(one, randomUUID(), visible(conversation, null));
   expect(await first.online(two)).toEqual([]);
@@ -192,9 +195,9 @@ test("one workspace sees nothing from another", async () => {
 describe("with Valkey down", () => {
   test("no Valkey means unknown, and nothing throws", async () => {
     const none = createPresence(null, logger);
-    expect(await none.online(space())).toBeNull();
-    expect(await none.beat(space(), randomUUID(), visible(null, null))).toBeNull();
-    await expect(none.leave(space(), randomUUID(), null)).resolves.toBeUndefined();
+    expect(await none.online(randomUUID())).toBeNull();
+    expect(await none.beat(randomUUID(), randomUUID(), visible(null, null))).toBeNull();
+    await expect(none.leave(randomUUID(), randomUUID(), null)).resolves.toBeUndefined();
   });
 
   test("a failing Valkey means unknown, and nothing throws", async () => {
@@ -207,25 +210,23 @@ describe("with Valkey down", () => {
     broken.on("error", () => {});
     connections.push(broken);
     const presence = createPresence(broken, logger);
-    expect(await presence.online(space())).toBeNull();
-    expect(await presence.beat(space(), randomUUID(), visible(null, null))).toBeNull();
+    expect(await presence.online(randomUUID())).toBeNull();
+    expect(await presence.beat(randomUUID(), randomUUID(), visible(null, null))).toBeNull();
   });
 });
 
 describe("visitor presence", () => {
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
   test("a visitor is online while a stream is open on any instance, and offline at the last close", async () => {
     const one = createVisitorPresence(connect(), logger);
     const two = createVisitorPresence(connect(), logger);
-    const workspace = space();
+    const workspace = randomUUID();
     const visitor = randomUUID();
     expect(await two.online(workspace, visitor)).toBe(false);
     const first = one.open(workspace, visitor);
     const again = one.open(workspace, visitor);
     const elsewhere = two.open(workspace, visitor);
     expect(await two.online(workspace, visitor)).toBe(true);
-    expect(await one.online(space(), visitor)).toBe(false);
+    expect(await one.online(randomUUID(), visitor)).toBe(false);
     first.release();
     first.release();
     elsewhere.release();
@@ -238,7 +239,7 @@ describe("visitor presence", () => {
     const client = connect();
     const dying = createVisitorPresence(client, logger, 300);
     const other = createVisitorPresence(connect(), logger, 300);
-    const workspace = space();
+    const workspace = randomUUID();
     const visitor = randomUUID();
     dying.open(workspace, visitor);
     await wait(450);
@@ -251,7 +252,7 @@ describe("visitor presence", () => {
   test("idle streams cost one write per renewal, not one per stream", async () => {
     const client = connect();
     const presence = createVisitorPresence(client, logger, 300);
-    const workspace = space();
+    const workspace = randomUUID();
     const held = Array.from({ length: 50 }, () => presence.open(workspace, randomUUID()));
     await wait(50);
     const sent = vi.spyOn(client, "sendCommand");
@@ -268,7 +269,7 @@ describe("visitor presence", () => {
   test("a renewal sends no member, and a set Valkey lost comes back at the next one", async () => {
     const client = connect();
     const presence = createVisitorPresence(client, logger, 300);
-    const workspace = space();
+    const workspace = randomUUID();
     const visitor = randomUUID();
     const stream = presence.open(workspace, visitor);
     await wait(50);
@@ -300,7 +301,7 @@ describe("visitor presence", () => {
   test("a set Valkey lost comes back whole, though a new visitor wrote it again first", async () => {
     const client = connect();
     const presence = createVisitorPresence(client, logger, 300);
-    const workspace = space();
+    const workspace = randomUUID();
     const earlier = randomUUID();
     const stream = presence.open(workspace, earlier);
     await wait(50);
@@ -329,7 +330,7 @@ describe("visitor presence", () => {
 
   test("no Valkey means unknown", async () => {
     const none = createVisitorPresence(null, logger);
-    none.open(space(), randomUUID()).release();
-    expect(await none.online(space(), randomUUID())).toBeNull();
+    none.open(randomUUID(), randomUUID()).release();
+    expect(await none.online(randomUUID(), randomUUID())).toBeNull();
   });
 });

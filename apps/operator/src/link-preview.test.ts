@@ -27,7 +27,9 @@ test("typing asks after a 500 ms pause, and a paste asks at once", async () => {
   await vi.advanceTimersByTimeAsync(499);
   expect(asked).toEqual([]);
   previews.update("See https://a.example/x", true, []);
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(499);
+  expect(asked).toEqual([]);
+  await vi.advanceTimersByTimeAsync(1);
   expect(asked).toEqual(["https://a.example/x"]);
   previews.update("See https://a.example/x and https://b.example", true, []);
   previews.update("", true, []);

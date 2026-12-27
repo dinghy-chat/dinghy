@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -9,14 +8,15 @@ import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { appPlan } from "../test/plans.ts";
-import { SITE, visitorStarts } from "../test/visitors.ts";
+import { newVisitor, SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { upsertContact } from "./contact-fields.ts";
-import { csvCell, readContact } from "./contacts.ts";
+import { csvCell, listContacts, readContact } from "./contacts.ts";
 import * as schema from "./db/schema.ts";
 import {
   apiKey,
+  chatLink,
   contactEvent,
   conversation,
   draftReply,
@@ -53,15 +53,20 @@ const send = (method: string, url: string, body?: unknown, as = boss.cookie) =>
 type Contact = {
   id: string;
   name: string | null;
-  email: string | null;
-  company: string | null;
-  signedIn: boolean;
   conversationCount: number;
 };
 
+function traceQueries() {
+  const queries: { query: string; params: unknown[] }[] = [];
+  const traced = drizzle(database.connect("app").pool, {
+    schema,
+    logger: { logQuery: (query, params) => queries.push({ query, params }) },
+  });
+  return { traced, queries };
+}
+
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -81,17 +86,15 @@ describe("the list", () => {
     const first = await visitorStarts(app, space.publicKey, "Hello");
     const second = await visitorStarts(app, space.publicKey, "Hello");
     // A visitor who never wrote is no contact.
-    await app.request(`/v1/widget/${space.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: SITE },
-    });
+    const silent = await newVisitor(app, space.publicKey);
+    expect(silent.visitorId).toBeTruthy();
     await owner
       .update(visitor)
       .set({ name: "Ada Lovelace", email: "ada@example.com", attributes: { company: "Engines" } })
       .where(eq(visitor.id, first.visitorId));
     await owner
       .update(visitor)
-      .set({ lastSeenAt: new Date(Date.now() + 60_000) })
+      .set({ lastSeenAt: new Date(Date.now() + 60_000), userId: "customer-728", tokenHash: null })
       .where(eq(visitor.id, second.visitorId));
     const all = (await (await get(path())).json()) as { contacts: Contact[] };
     expect(all.contacts.map((one) => one.id).slice(0, 2)).toEqual([
@@ -103,6 +106,9 @@ describe("the list", () => {
     expect(found.contacts).toMatchObject([
       { id: first.visitorId, name: "Ada Lovelace", company: "Engines", signedIn: false },
     ]);
+    expect(await (await get(path("?q=CUSTOMER-728"))).json()).toMatchObject({
+      contacts: [{ id: second.visitorId, signedIn: true }],
+    });
     const byCompany = await (await get(path("?q=engine"))).json();
     expect(byCompany).toMatchObject({
       total: 1,
@@ -129,8 +135,10 @@ describe("the list", () => {
         seen.push(...page.contacts.map((one) => one.id));
         next = page.next;
       } while (next !== null);
-      const total = (await (await get(path("?limit=100"))).json()) as { contacts: Contact[] };
-      expect(seen).toHaveLength(total.contacts.length);
+      const total = (await (await get(path(`?limit=100&sort=${sort}`))).json()) as {
+        contacts: Contact[];
+      };
+      expect(seen).toEqual(total.contacts.map((one) => one.id));
       expect(new Set(seen).size).toBe(seen.length);
     }
   });
@@ -149,12 +157,17 @@ describe("the list", () => {
     expect((await get(path(`?before=2026-11-11T10:00:00.000000Z,${id}`))).status).toBe(200);
   });
 
-  test("a page is one bounded index scan", async () => {
-    const plan = await owner.execute<{ "QUERY PLAN": string }>(sql`
-      explain select id from visitor
-      where workspace_id = ${space.id}
-      order by workspace_id desc, coalesce(last_seen_at, created_at) desc, id desc limit 51`);
-    expect(plan.rows.map((row) => row["QUERY PLAN"]).join("\n")).toMatch(/visitor_seen_idx/);
+  test.each([
+    ["lastSeen", "visitor_seen_idx"],
+    ["firstSeen", "visitor_created_idx"],
+  ] as const)("a %s page uses its index", async (sort, index) => {
+    const { traced, queries } = traceQueries();
+    await withWorkspace(traced, space.id, (tx) =>
+      listContacts(tx, space.id, { sort, limit: 50, hasChatted: true }),
+    );
+    const page = queries.find(({ query }) => query.includes('"sorted_at"'));
+    if (page === undefined) throw new Error("No query read the contacts page.");
+    expect(await appPlan(database, space.id, page)).toContain(index);
   });
 });
 
@@ -241,11 +254,9 @@ describe("one contact", () => {
         lastBody: "Billing question",
       }),
     ]);
-    // The other way round, the signed-in visitor's conversation says so.
     expect(await (await get(path(`/${typed.visitorId}`))).json()).toMatchObject({
       sameEmail: [{ id: signedIn.conversationId, visitorId: signedIn.visitorId, signedIn: true }],
     });
-    // A contact with no email matches nobody.
     await owner.update(visitor).set({ email: null }).where(eq(visitor.id, unrelated.visitorId));
     expect(await (await get(path(`/${unrelated.visitorId}`))).json()).toMatchObject({
       sameEmail: [],
@@ -255,11 +266,7 @@ describe("one contact", () => {
   test("finds the same email without comparing every visitor's", async () => {
     const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
     await owner.update(visitor).set({ email: "plan@example.com" }).where(eq(visitor.id, visitorId));
-    const queries: { query: string; params: unknown[] }[] = [];
-    const traced = drizzle(database.connect("app").pool, {
-      schema,
-      logger: { logQuery: (query, params) => queries.push({ query, params }) },
-    });
+    const { traced, queries } = traceQueries();
     await withWorkspace(traced, space.id, (tx) => readContact(tx, space.id, visitorId));
     const byEmail = queries.find(({ params }) => params.includes("plan@example.com"));
     if (byEmail === undefined) throw new Error("No query looked for the email.");
@@ -270,18 +277,14 @@ describe("one contact", () => {
   });
 
   test("a deleted message is not a conversation's preview", async () => {
-    const { visitorId, conversationId } = await visitorStarts(
+    const { visitorId, conversationId, first } = await visitorStarts(
       app,
       space.publicKey,
       "Typo with my password",
     );
-    const [written] = await owner
-      .select({ id: message.id })
-      .from(message)
-      .where(eq(message.conversationId, conversationId));
     const removed = await send(
       "DELETE",
-      `/v1/operator/workspaces/${space.id}/conversations/${conversationId}/messages/${written?.id}`,
+      `/v1/operator/workspaces/${space.id}/conversations/${conversationId}/messages/${first.id}`,
     );
     expect(removed.status).toBe(200);
     expect(await (await get(path(`/${visitorId}`))).json()).toMatchObject({
@@ -303,10 +306,82 @@ describe("one contact", () => {
       name: "Grace",
       email: "grace@example.com",
     });
-    // An empty note clears it.
     expect(await (await send("PATCH", path(`/${visitorId}`), { note: "  " })).json()).toMatchObject(
       { note: null },
     );
+  });
+
+  test("a company must be text to display or match a search", async () => {
+    const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
+    await owner
+      .update(visitor)
+      .set({ attributes: { company: { id: "invisible-company" } } })
+      .where(eq(visitor.id, visitorId));
+    expect(await (await get(path(`/${visitorId}`))).json()).toMatchObject({ company: null });
+    expect(await (await get(path("?q=invisible-company"))).json()).toMatchObject({ contacts: [] });
+  });
+
+  test("an operator can clear a name but cannot add a line or paragraph", async () => {
+    const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
+    const contact = path(`/${visitorId}`);
+    for (const name of ["Line\u2028Two", "Line\u2029Two"]) {
+      expect((await send("PATCH", contact, { name })).status).toBe(400);
+    }
+    expect((await send("PATCH", contact, { name: "Ada" })).status).toBe(200);
+    expect(await (await send("PATCH", contact, { name: "  " })).json()).toMatchObject({
+      name: null,
+    });
+  });
+
+  test.each([
+    ["firstName", "Tess", { name: "Tess Chen" }],
+    ["email", "tess@example.com", { email: "tess@example.com" }],
+  ] as const)("an operator edit can enter a campaign by %s", async (field, value, edit) => {
+    const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
+    const key = `edited-${field.toLowerCase()}`;
+    const route = `/v1/operator/workspaces/${space.id}/campaigns/by-key/${key}`;
+    const made = await send("PUT", route, {
+      key,
+      name: key,
+      audience: { field, op: "eq", value },
+      trigger: { type: "match", delay: "1h" },
+      message: { body: "Welcome" },
+      presentation: { startConversation: "on_reply", show: "badge", ifConversationOpen: "skip" },
+    });
+    expect(made.status).toBe(201);
+    expect((await send("POST", `${route}/resume`)).status).toBe(200);
+    const scheduled = () =>
+      owner
+        .select({ status: outboundMessage.status })
+        .from(outboundMessage)
+        .where(eq(outboundMessage.visitorId, visitorId));
+    const contact = path(`/${visitorId}`);
+    // The form sends the same identity with a note. Even a matching contact must stay out.
+    await owner.update(visitor).set(edit).where(eq(visitor.id, visitorId));
+    expect((await send("PATCH", contact, { ...edit, note: value })).status).toBe(200);
+    expect(await scheduled()).toEqual([]);
+    expect((await send("PATCH", contact, { name: null, email: null })).status).toBe(200);
+    expect((await send("PATCH", contact, edit)).status).toBe(200);
+    expect(await scheduled()).toEqual([{ status: "scheduled" }]);
+  });
+
+  test("an operator changing an address ends chat links sent to the old address", async () => {
+    const { visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Hello");
+    const contact = path(`/${visitorId}`);
+    const email = "previous@example.com";
+    expect((await send("PATCH", contact, { email })).status).toBe(200);
+    await owner.insert(chatLink).values({
+      workspaceId: space.id,
+      visitorId,
+      conversationId,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const links = () => owner.select().from(chatLink).where(eq(chatLink.visitorId, visitorId));
+    expect((await send("PATCH", contact, { email, note: "Keep access" })).status).toBe(200);
+    expect(await links()).toHaveLength(1);
+    expect((await send("PATCH", contact, { email: null })).status).toBe(200);
+    expect(await links()).toEqual([]);
   });
 
   test("the address of someone who writes by email stays, as replies go there", async () => {
@@ -335,32 +410,22 @@ describe("one contact", () => {
   });
 
   test("a signed-in contact's name and email stay the host site's", async () => {
-    const token = await new SignJWT({ name: "Signed Sam", email: "sam@example.com" })
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(space.publicKey)
-      .setSubject(`user-${crypto.randomUUID()}`)
-      .setIssuedAt()
-      .setExpirationTime("1h")
-      .sign(new TextEncoder().encode(space.signingSecret));
-    const sent = await app.request(`/v1/widget/${space.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: SITE,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "signed", body: "Hi" }),
+    const token = await hostToken(space, `user-${randomUUID()}`, {
+      name: "Signed Sam",
+      email: "sam@example.com",
     });
-    const { conversationId } = (await sent.json()) as { conversationId: string };
+    const { conversationId } = await visitorSays(app, space.publicKey, token, "Hi");
     const [row] = await owner
       .select({ visitorId: conversation.visitorId })
       .from(conversation)
       .where(eq(conversation.id, conversationId));
     const contact = path(`/${row?.visitorId}`);
     expect((await send("PATCH", contact, { name: "Changed" })).status).toBe(409);
+    expect((await send("PATCH", contact, { email: "changed@example.com" })).status).toBe(409);
     expect((await send("PATCH", contact, { note: "VIP" })).status).toBe(200);
     expect(await (await get(contact)).json()).toMatchObject({
       name: "Signed Sam",
+      email: "sam@example.com",
       signedIn: true,
       emailOnly: false,
       note: "VIP",
@@ -368,12 +433,12 @@ describe("one contact", () => {
   });
 
   test("a delete removes the person, their conversations and messages, for owners and admins", async () => {
-    const { visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Forget me");
+    const { visitorId, conversationId, first } = await visitorStarts(
+      app,
+      space.publicKey,
+      "Forget me",
+    );
     // A draft that quotes the visitor, whose foreign keys the delete must clear first.
-    const [said] = await owner
-      .select({ id: message.id })
-      .from(message)
-      .where(eq(message.conversationId, conversationId));
     const [key] = await owner
       .insert(apiKey)
       .values({ workspaceId: space.id, name: "Bot", tokenHash: "forget-key", createdBy: boss.id })
@@ -384,7 +449,7 @@ describe("one contact", () => {
       apiKeyId: key?.id ?? "",
       clientId: "forget-draft",
       body: "Hello",
-      replyToMessageId: said?.id ?? "",
+      replyToMessageId: first.id,
     });
     expect((await send("DELETE", path(`/${visitorId}`), undefined, member.cookie)).status).toBe(
       403,
@@ -504,7 +569,10 @@ describe("ties", () => {
           expect(page).not.toHaveProperty("total");
           expect(page).not.toHaveProperty("chattedTotal");
         }
-        for (const one of page.contacts) seen.add(one.id);
+        for (const one of page.contacts) {
+          expect(seen.has(one.id)).toBe(false);
+          seen.add(one.id);
+        }
         next = page.next;
       } while (next !== null);
       expect(seen.size).toBe(502);
@@ -593,15 +661,17 @@ describe("the upsert by user ID", () => {
   test("a delete forgets the contact's outbound messages", async () => {
     const user = `upsert-${randomUUID()}`;
     const created = (await (await upsert(user, {})).json()) as { id: string };
-    await send("POST", `/v1/operator/workspaces/${space.id}/outbound-messages`, {
+    const sent = await send("POST", `/v1/operator/workspaces/${space.id}/outbound-messages`, {
       clientId: randomUUID(),
       visitor: { id: created.id },
       body: "Hello",
     });
+    expect(sent.status).toBe(201);
+    const messages = () =>
+      owner.select().from(outboundMessage).where(eq(outboundMessage.visitorId, created.id));
+    expect(await messages()).toHaveLength(1);
     expect((await send("DELETE", path(`/${created.id}`))).status).toBe(200);
-    expect(
-      await owner.select().from(outboundMessage).where(eq(outboundMessage.visitorId, created.id)),
-    ).toEqual([]);
+    expect(await messages()).toEqual([]);
   });
 });
 
@@ -660,11 +730,10 @@ describe("upsertContact", () => {
 
   test("a full contact's host token still lets the visitor in, without the new attributes", async () => {
     const userId = `full-${randomUUID()}`;
-    const attributes = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`k${i}`, "x"]));
     await withWorkspace(db, space.id, (tx) => upsertContact(tx, space.id, userId, {}, 1));
     await owner
       .update(visitor)
-      .set({ attributes: { ...attributes, old: "x".repeat(16 * 1024) } })
+      .set({ attributes: { old: "x".repeat(16 * 1024) } })
       .where(eq(visitor.userId, userId));
     const token = await hostToken(space, userId, { name: "Ada", attributes: { plan: "pro" } });
     const me = await app.request(`/v1/widget/${space.publicKey}/me`, {

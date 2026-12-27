@@ -7,18 +7,14 @@ image="${1:?Usage: installer-check.sh <image>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 port=$((36000 + $$ % 900))
-failures=0
 export COMPOSE_PROJECT_NAME="dinghy-installer-$$" DINGHY_IMAGE="$image" DINGHY_PORT="$port"
 cp "$root/compose.yaml" "$root/settings.example" "$work/"
 # shellcheck source=scripts/links.sh
 . "$root/scripts/links.sh"
 
-pass() { echo "ok - $1"; }
-fail() {
-  echo "FAILED - $1"
-  failures=$((failures + 1))
-}
+proxy=""
 cleanup() {
+  if [ -n "$proxy" ]; then docker rm -f "$proxy" >/dev/null 2>&1 || true; fi
   (cd "$work" && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
   rm -rf "$work"
 }
@@ -31,6 +27,11 @@ script_version="$(sed -n 's/^version="\(.*\)"$/\1/p' "$root/install.sh")"
 grep -q "ghcr.io/dinghy-chat/dinghy:$script_version}" "$root/compose.yaml" && pass "install.sh and compose.yaml name one release ($script_version)" || fail "install.sh names $script_version, and compose.yaml names another"
 
 # Refusals, which change nothing.
+if install_with --local --domain chat.example.com >"$work/conflict.log" 2>&1; then
+  fail "it accepted both --local and --domain"
+else
+  grep -q 'either --local or --domain' "$work/conflict.log" && pass "it refuses conflicting options" || fail "wrong error: $(tail -1 "$work/conflict.log")"
+fi
 if install_with --domain https://chat.example.com --email a@example.com --name A --workspace B --origin https://www.example.com >"$work/url.log" 2>&1; then
   fail "it accepted a URL as a domain"
 else
@@ -52,10 +53,9 @@ fi
 if install_with --local --no-backup-cron --email not-an-email --name Owner --workspace Acme --origin https://www.example.com >"$work/bad.log" 2>&1; then
   fail "it accepted a bad email"
 else
-  pass "a bad email stops the setup"
+  grep -q 'Nothing was created' "$work/bad.log" && pass "a bad email stops the setup" || fail "wrong error: $(tail -1 "$work/bad.log")"
 fi
 
-# The install.
 output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin https://www.example.com 2>&1)" || {
   printf '%s\n' "$output" | tail -30
   fail "the install failed"
@@ -89,9 +89,19 @@ else
   grep -q 'already has settings' "$work/domain.log" && pass "a second run refuses to change the domain" || fail "wrong error: $(tail -1 "$work/domain.log")"
 fi
 
-echo
-if [ "$failures" != 0 ]; then
-  echo "$failures checks failed"
-  exit 1
-fi
-echo "All checks passed"
+# The proxy redirects the first request. The installer must wait for a 200 on /readyz.
+proxy="$(docker run -d --rm -p 127.0.0.1::3000 --entrypoint node "$image" -e '
+  let first = true;
+  require("http").createServer((req, res) => {
+    console.log(req.url);
+    if (first) res.writeHead(302, { location: "/" });
+    first = false;
+    res.end();
+  }).listen(3000)')"
+public="http://$(docker port "$proxy" 3000/tcp)"
+sed -i "s|^PUBLIC_URL=.*|PUBLIC_URL='$public/'|" "$work/.env"
+proxied="$(CHAT_DOMAIN=chat.invalid install_with --no-backup-cron 2>&1)" || fail "the proxy check failed"
+grep -Fxq "Dinghy is running at $public" <<<"$proxied" && pass "PUBLIC_URL takes priority over the domain" || fail "it ignored PUBLIC_URL"
+[ "$(docker logs "$proxy")" = $'/readyz\n/readyz' ] && pass "it waits for a successful readiness check" || fail "it did not retry /readyz after a redirect"
+
+finish_checks

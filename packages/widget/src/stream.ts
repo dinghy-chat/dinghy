@@ -5,7 +5,7 @@ export function retryAfterMs(header: string | null): number {
   return (header !== null && /^\d+$/.test(header) ? Number(header) : 30) * 1000;
 }
 
-interface StreamHandlers<T> {
+export interface StreamHandlers<T> {
   /** Each event named `name`, with its parsed data and its cursor. */
   data(value: T, cursor: string): void;
   /** `hasOlder` comes only after a replay of the newest messages: whether older ones exist. */
@@ -34,13 +34,10 @@ export async function readStream<T>(
     for (;;) {
       const end = buffer.indexOf("\n\n");
       if (end === -1) break;
-      const block = buffer.slice(0, end);
+      const lines = buffer.slice(0, end).split("\n");
       buffer = buffer.slice(end + 2);
       const field = (key: string) =>
-        block
-          .split("\n")
-          .find((line) => line.startsWith(`${key}: `))
-          ?.slice(key.length + 2);
+        lines.find((line) => line.startsWith(`${key}: `))?.slice(key.length + 2);
       const event = field("event");
       const data = field("data");
       if (event === undefined || data === undefined) continue;

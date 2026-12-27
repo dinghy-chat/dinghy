@@ -38,7 +38,6 @@ async function newBot(page: Page, name: string): Promise<string> {
   return key.token;
 }
 
-/** A request as a bot's key. */
 async function asBot(page: Page, token: string, path: string, data: unknown) {
   const response = await page.request.post(`${space()}${path}`, {
     data,
@@ -57,7 +56,6 @@ async function testVisitorSays(page: Page, body: string, conversationId?: string
   return sent.conversationId;
 }
 
-/** The one dropdown that says and picks who answers the open conversation. */
 const handlerButton = (page: Page) => page.getByRole("button", { name: /^Who answers/ });
 
 let clientIds = 0;
@@ -98,13 +96,14 @@ test("an operator sends, edits and discards a bot's suggested replies", async ({
   await expect(older).toHaveAttribute("aria-expanded", "false");
   await expect(card).toHaveCount(0);
   await expect(older).toContainText("Tess sent a new message.");
+  await alice.emulateMedia({ reducedMotion: "reduce" });
+  await expect(older.locator(".sugg-caret")).toHaveCSS("transition-duration", "0s");
   await older.click();
   await expect(card).toContainText("Written before the last message");
   await card.getByRole("button", { name: "Send" }).click();
   await expect(card).toContainText("New messages came after this. Send it anyway?");
   await card.getByRole("button", { name: "Cancel" }).click();
 
-  // Edit puts the text in the box, and sending it sends the draft.
   await card.getByRole("button", { name: "Edit" }).click();
   const box = alice.getByRole("textbox", { name: "Your reply" });
   await expect(box).toHaveText("Anything else?");
@@ -221,7 +220,6 @@ test("notes, a bot's handoff, giving it back, and the bot typing", async ({ brow
     clientId: "handoff-1",
     reason: "Refunds need a person",
   });
-  // The handoff shows as one line that says who took it, and the bot's note under it.
   const handoff = alice.locator(".handoff");
   await expect(handoff.locator(".handoff-line")).toContainText(
     "Helper bot handed this to the team",
@@ -251,7 +249,6 @@ test("notes, a bot's handoff, giving it back, and the bot typing", async ({ brow
   const row = alice.locator(".row", { hasText: "I want a refund" });
   await expect(row.getByRole("img", { name: "Helper bot" })).toBeVisible();
 
-  // One dropdown picks who answers: a person takes it over, and the bot gets it back.
   await handlerButton(alice).click();
   await alice.getByRole("option", { name: /^alice@example\.com/ }).click();
   await expect(handlerButton(alice)).toContainText("alice@example.com");

@@ -89,10 +89,7 @@ final class ExpoNativeTabBarView: ExpoView, UITabBarDelegate {
   }
 
   func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
-    emitPage(at: item.tag)
-  }
-
-  private func emitPage(at index: Int) {
+    let index = item.tag
     guard Self.pages.indices.contains(index) else {
       return
     }

@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { message } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
+import { isWritten } from "./messages.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { DAY_MS } from "./time.ts";
 
@@ -53,6 +54,7 @@ export async function sentClientIds(
       and(
         eq(message.workspaceId, workspaceId),
         eq(message.authorVisitorId, visitorId),
+        isWritten(),
         inArray(message.clientId, clientIds),
       ),
     );

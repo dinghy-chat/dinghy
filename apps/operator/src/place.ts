@@ -79,4 +79,4 @@ export function localHour(timeZone: string, now = new Date()): number | null {
 
 /** The place an IANA zone is named after: "Sao Paulo" for America/Sao_Paulo. */
 export const zoneCity = (timeZone: string) =>
-  (timeZone.split("/").at(-1) ?? timeZone).replaceAll("_", " ");
+  timeZone.slice(timeZone.lastIndexOf("/") + 1).replaceAll("_", " ");

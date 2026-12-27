@@ -36,15 +36,7 @@ import type {
 } from "./types";
 import { roleLabel, WorkspaceChoices } from "./workspace-choices";
 
-function SettingsHeader({
-  workspace,
-  palette,
-  topInset,
-}: {
-  workspace: string;
-  palette: Palette;
-  topInset: number;
-}) {
+function SettingsHeader({ workspace, palette }: { workspace: string; palette: Palette }) {
   const dark = palette === night;
   return (
     <View style={[screen.settingsHeader, { backgroundColor: palette.analyticsSky }]}>
@@ -65,7 +57,7 @@ function SettingsHeader({
           }
         />
       </View>
-      <View style={[screen.settingsHeaderCopy, { paddingTop: topInset + 22 }]}>
+      <View style={[screen.settingsHeaderCopy, { paddingTop: 22 }]}>
         <Text
           accessibilityRole="header"
           style={[screen.secondaryTitle, { color: palette.coverInk }]}
@@ -204,7 +196,6 @@ function SettingsRow({
   );
 }
 
-/** One setting that is on or off. */
 function SwitchRow({
   detail,
   disabled,
@@ -395,9 +386,10 @@ function WorkspaceSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setName(current?.name ?? ""), [current?.name]);
+  const next = name.trim();
+  const isDisabled = saving || !next || next === current?.name;
   const save = async () => {
-    const next = name.trim();
-    if (!next || next === current?.name || saving) return;
+    if (isDisabled) return;
     setSaving(true);
     setError(null);
     try {
@@ -445,18 +437,13 @@ function WorkspaceSheet({
               )}
               <Pressable
                 accessibilityRole="button"
-                disabled={saving || !name.trim() || name.trim() === current.name}
+                disabled={isDisabled}
                 onPress={() => void save()}
                 style={({ pressed }) => [
                   screen.formButton,
                   {
                     backgroundColor: palette.ink,
-                    opacity:
-                      saving || !name.trim() || name.trim() === current.name
-                        ? 0.42
-                        : pressed
-                          ? 0.72
-                          : 1,
+                    opacity: isDisabled ? 0.42 : pressed ? 0.72 : 1,
                   },
                 ]}
               >
@@ -565,7 +552,7 @@ function TeamSheet({
   );
 }
 
-function SavedRepliesSheet({
+export function SavedRepliesSheet({
   api,
   canWrite,
   palette,
@@ -594,6 +581,7 @@ function SavedRepliesSheet({
     if (!visible) return;
     let active = true;
     setReplies(null);
+    setError(null);
     void api.savedReplies().then(
       (result) => {
         if (active) setReplies(result.savedReplies);
@@ -670,8 +658,8 @@ function SavedRepliesSheet({
           replies?.map((reply) => (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: !canWrite }}
-              disabled={!canWrite}
+              accessibilityState={{ disabled: !canWrite || busy }}
+              disabled={!canWrite || busy}
               key={reply.id}
               onPress={() => edit(reply)}
               style={[screen.replySettingRow, { borderBottomColor: palette.line }]}
@@ -688,6 +676,7 @@ function SavedRepliesSheet({
                 <Pressable
                   accessibilityLabel={t("savedReplyDeleteLabel", { shortcut: reply.shortcut })}
                   accessibilityRole="button"
+                  disabled={busy}
                   hitSlop={8}
                   onPress={(event) => {
                     event.stopPropagation();
@@ -706,12 +695,18 @@ function SavedRepliesSheet({
             {t("savedRepliesNone")}
           </Text>
         )}
+        {error !== null && (
+          <Text accessibilityRole="alert" style={[screen.formError, { color: palette.amber }]}>
+            {error}
+          </Text>
+        )}
         {canWrite && (
           <View style={screen.sheetForm}>
             <Text style={[screen.formLabel, { color: palette.ink }]}>
               {selected === null ? t("savedReplyNew") : t("savedReplyEditLabel", { shortcut })}
             </Text>
             <TextInput
+              editable={!busy}
               accessibilityLabel={t("savedReplyShortcut")}
               autoCapitalize="none"
               autoCorrect={false}
@@ -726,6 +721,7 @@ function SavedRepliesSheet({
               value={shortcut}
             />
             <TextInput
+              editable={!busy}
               accessibilityLabel={t("savedReplyBody")}
               multiline
               onChangeText={setBody}
@@ -738,12 +734,9 @@ function SavedRepliesSheet({
               ]}
               value={body}
             />
-            {error !== null && (
-              <Text style={[screen.formError, { color: palette.amber }]}>{error}</Text>
-            )}
             <View style={screen.formActions}>
               {selected !== null && (
-                <Pressable onPress={reset} style={screen.cancelButton}>
+                <Pressable disabled={busy} onPress={reset} style={screen.cancelButton}>
                   <Text style={[screen.cancelButtonText, { color: palette.ink }]}>
                     {t("cancel")}
                   </Text>
@@ -783,7 +776,6 @@ export function SettingsScreen({
   session,
   signingOut,
   theme,
-  topInset,
   onAccountDeleted,
   onAppLock,
   onAway,
@@ -804,7 +796,6 @@ export function SettingsScreen({
   session: Session;
   signingOut: boolean;
   theme: ThemePreference;
-  topInset: number;
   onAccountDeleted(): void;
   onAppLock(isOn: boolean): Promise<void>;
   onAway(): void;
@@ -891,7 +882,7 @@ export function SettingsScreen({
           paddingBottom: 16 + dockInset,
         }}
       >
-        <SettingsHeader workspace={workspaceName} palette={palette} topInset={topInset} />
+        <SettingsHeader workspace={workspaceName} palette={palette} />
         <View
           style={[
             screen.profilePanel,
@@ -1046,7 +1037,6 @@ export function SettingsScreen({
               <AdminTools
                 api={api}
                 canWrite={workspace.active && !workspace.readOnly && !workspace.suspended}
-                session={session}
                 palette={palette}
               />
             )}

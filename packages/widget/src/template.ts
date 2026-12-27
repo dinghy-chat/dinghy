@@ -34,7 +34,21 @@ export type TemplateProblem =
 
 /** One `{{ ... }}`, or why it does not read. */
 function parseTag(inner: string): Tag | TemplateProblem {
-  const [path = "", ...rest] = inner.split("|");
+  const parts: string[] = [];
+  let start = 0;
+  let quote = "";
+  for (let i = 0; i < inner.length; i++) {
+    const char = inner[i];
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === "'" || char === '"') quote = char;
+    else if (char === "|") {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  const [path = "", ...rest] = parts;
   const variable = path.trim();
   if (!PATH.test(variable)) return { kind: "noVariable", tag: `{{${inner}}}` };
   const filters: Tag["filters"] = [];

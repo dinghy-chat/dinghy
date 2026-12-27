@@ -60,6 +60,6 @@ export function drawLapping(
   time: number,
 ) {
   for (let i = from; i <= to; i += 1) {
-    if ((i + Math.floor(time * speed)) % 4 < 2) fillRun(ctx, P.b, origin + i, y, 1);
+    if ((((i + Math.floor(time * speed)) % 4) + 4) % 4 < 2) fillRun(ctx, P.b, origin + i, y, 1);
   }
 }

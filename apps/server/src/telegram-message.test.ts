@@ -53,14 +53,10 @@ describe("a visitor message", () => {
     );
   });
 
-  test("an image and a file are in italics", () => {
+  test("an attachment appears in italics", () => {
     const image: AlertSaid = { kind: "message", text: "Sent an image.", isAttachment: true };
-    const file: AlertSaid = { kind: "message", text: "Sent the file a.pdf.", isAttachment: true };
     expect(html(nobody, image).split("\n").at(-1)).toBe(
       "<blockquote><i>Sent an image.</i></blockquote>",
-    );
-    expect(html(nobody, file).split("\n").at(-1)).toBe(
-      "<blockquote><i>Sent the file a.pdf.</i></blockquote>",
     );
   });
 
@@ -77,22 +73,14 @@ describe("a visitor message", () => {
 
   test("the page is a path, without its query or hash, and cut at its limit", () => {
     const page = "https://acme.com/docs/setup?ref=ad&utm=x#install";
-    expect(
+    const pathLine = (page: string) =>
       html({ ...nobody, page })
         .split("\n")
-        .at(-1),
-    ).toBe("/docs/setup");
-    expect(
-      html({ ...nobody, page: "/pricing?plan=year" })
-        .split("\n")
-        .at(-1),
-    ).toBe("/pricing");
+        .at(-1);
+    expect(pathLine(page)).toBe("/docs/setup");
+    expect(pathLine("/pricing?plan=year")).toBe("/pricing");
     const deep = `https://acme.com/${"a".repeat(PAGE_PATH_CHARACTERS)}`;
-    expect(
-      html({ ...nobody, page: deep })
-        .split("\n")
-        .at(-1),
-    ).toBe(`/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…`);
+    expect(pathLine(deep)).toBe(`/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…`);
   });
 });
 

@@ -8,14 +8,13 @@ import { INVALID, KEY_LIMITED, MEMBER_ERRORS } from "./errors.ts";
 import { firstReplies } from "./first-replies.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
 import { countedConversation, messageAuthors } from "./messages.ts";
-import { periodBounds, periodQuery, readInZone, UNKNOWN_ZONE } from "./periods.ts";
+import { periodBounds, readInZone, UNKNOWN_ZONE } from "./periods.ts";
+import { TimeZone } from "./time.ts";
 
 // Support numbers from the conversations and messages already stored. Nothing here tracks anyone.
 
-const PERIODS = [7, 30, 90] as const;
 const FAST_REPLY_SECONDS = 5 * 60;
 
-// Seconds from the start of a conversation to its first operator reply. Null with no reply.
 const medianSeconds = z.number().nullable();
 // Of the conversations started, the ones with a first reply within 5 minutes.
 const fast = z.number().int();
@@ -83,7 +82,14 @@ const Analytics = z
 export type AnalyticsResult = z.infer<typeof Analytics>;
 
 /** The period and the time zone: the route's query, and MCP's `get_analytics` arguments. */
-export const AnalyticsQuery = periodQuery(PERIODS, 30);
+export const AnalyticsQuery = z.object({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((days) => [7, 30, 90].includes(days), "7, 30 or 90")
+    .default(30),
+  tz: TimeZone.default("UTC"),
+});
 
 const analyticsRoute = createRoute({
   method: "get",
@@ -347,6 +353,15 @@ const reportQuery = AnalyticsQuery.extend({
   offset: z.coerce.number().int().nonnegative().max(2147483647).default(0),
 }).refine((q) => (q.group === "campaign" ? q.campaignId !== undefined : q.asOf !== undefined));
 
+const reportRow = z.object({
+  id: z.string(),
+  visitorId: z.string(),
+  name: z.string().nullable(),
+  createdAt: z.string(),
+  status: z.string(),
+});
+type ReportRow = z.infer<typeof reportRow>;
+
 const reportRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/analytics/conversations`,
@@ -361,15 +376,7 @@ const reportRoute = createRoute({
       content: {
         "application/json": {
           schema: z.object({
-            rows: z.array(
-              z.object({
-                id: z.string(),
-                visitorId: z.string(),
-                name: z.string().nullable(),
-                createdAt: z.string(),
-                status: z.string(),
-              }),
-            ),
+            rows: z.array(reportRow),
             more: z.boolean(),
           }),
         },
@@ -379,14 +386,6 @@ const reportRoute = createRoute({
     ...INVALID,
   },
 });
-
-type ReportRow = {
-  id: string;
-  visitorId: string;
-  name: string | null;
-  createdAt: string;
-  status: string;
-};
 
 async function reportPage(
   tx: Transaction,

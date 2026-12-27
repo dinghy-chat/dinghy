@@ -66,10 +66,6 @@
   gap: 24px 32px;
 }
 
-.footer-links a {
-  white-space: nowrap;
-}
-
 .footer-links h3 {
   margin-bottom: 12px;
   color: #a4b8d0;
@@ -78,6 +74,7 @@
 
 .footer-links a {
   display: block;
+  white-space: nowrap;
   color: #fff;
   font-size: 16px;
   line-height: 2;
@@ -267,7 +264,6 @@
 }
 
 .sand-row a {
-  color: inherit;
   text-underline-offset: 3px;
 }
 
@@ -352,6 +348,7 @@ main:has(> .lost) {
   top: 30%;
 }
 
+/* Keep the gull between the text and the water so it never crosses a line. */
 .lost .gull-a {
   bottom: 230px;
 }
@@ -382,12 +379,9 @@ main:has(> .lost) {
   transform: translate(50%, -90%);
 }
 
-/* Self-host page */
 .terminal {
   overflow: hidden;
-  border-radius: 18px;
   background: var(--navy);
-  box-shadow: 0 2px 4px rgb(11 34 57 / .1), 0 22px 50px rgb(11 34 57 / .22);
   text-align: left;
 }
 
@@ -395,7 +389,6 @@ main:has(> .lost) {
   display: flex;
   gap: 7px;
   align-items: center;
-  height: 46px;
   padding: 0 8px 0 16px;
   background: var(--navy-light);
 }
@@ -436,9 +429,8 @@ main:has(> .lost) {
 
 .terminal-code {
   margin: 0;
-  padding: 18px 20px 20px;
   color: #eef4fb;
-  font: 400 14.5px/1.85 var(--mono);
+  font: 400 14px/1.75 var(--mono);
 }
 
 .terminal-code code {

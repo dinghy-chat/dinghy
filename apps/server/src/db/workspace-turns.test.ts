@@ -30,7 +30,6 @@ let quiet: string;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   pool = new pg.Pool({
     connectionString: database.url("app"),
     max: WEB_CONNECTIONS,
@@ -68,8 +67,7 @@ describe("workspace turns", () => {
       await holder.query("rollback");
       await holder.end();
     }
-    // Once the lock frees, the queued sends all go through.
-    await expect(Promise.all(sends)).resolves.toHaveLength(SENDS);
+    await Promise.all(sends);
   });
 
   test("a stream's read in a workspace whose sends queue on its row lock does not wait for them", async () => {
@@ -92,14 +90,11 @@ describe("workspace turns", () => {
       await holder.query("rollback");
       await holder.end();
     }
-    await expect(Promise.all(sends)).resolves.toHaveLength(SENDS);
+    await Promise.all(sends);
   });
 
   test("API key lookups that queue do not hold up the workspace's writes", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const lookups = Array.from({ length: SENDS }, () => withKeyLookup(db, busy, () => held));
     try {
       const started = Date.now();
@@ -108,14 +103,11 @@ describe("workspace turns", () => {
     } finally {
       release();
     }
-    await expect(Promise.all(lookups)).resolves.toHaveLength(SENDS);
+    await Promise.all(lookups);
   });
 
   test("one workspace that fills every lane leaves a connection for the others", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const all = [withWorkspace, readWorkspace, withKeyLookup, readSlowly].flatMap((run) =>
       Array.from({ length: SENDS }, () => run(db, busy, () => held)),
     );
@@ -128,14 +120,11 @@ describe("workspace turns", () => {
     } finally {
       release();
     }
-    await expect(Promise.all(all)).resolves.toHaveLength(4 * SENDS);
+    await Promise.all(all);
   });
 
   test("slow reads that queue do not hold up the workspace's sends or streams", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const searches = Array.from({ length: SENDS }, () => readSlowly(db, busy, () => held));
     try {
       const started = Date.now();
@@ -145,7 +134,7 @@ describe("workspace turns", () => {
     } finally {
       release();
     }
-    await expect(Promise.all(searches)).resolves.toHaveLength(SENDS);
+    await Promise.all(searches);
   });
 
   test("a slow read that its request abandons stops in Postgres and passes its turn on", async () => {
@@ -159,9 +148,8 @@ describe("workspace turns", () => {
     const next = readSlowly(db, busy, async () => "ran");
     setTimeout(() => abandon.abort(), 200);
     const ended = await Promise.allSettled(abandoned);
-    expect(ended.every((one) => one.status === "rejected")).toBe(true);
     for (const one of ended) {
-      if (one.status === "rejected") expect(one.reason).toBeInstanceOf(AbandonedError);
+      expect(one).toEqual({ status: "rejected", reason: expect.any(AbandonedError) });
     }
     await expect(next).resolves.toBe("ran");
     expect(Date.now() - started).toBeLessThan(10_000);
@@ -194,25 +182,17 @@ describe("workspace turns", () => {
     expect(wasDone).toBe(false);
   });
 
-  test("a stream's read and a slow read cannot write", async () => {
+  test.each([readWorkspace, readSlowly])("%s cannot write", async (read) => {
     await expect(
-      readWorkspace(db, quiet, (tx) =>
+      read(db, quiet, (tx) =>
         tx.update(schema.workspace).set({ name: "Changed" }).where(eq(schema.workspace.id, quiet)),
       ),
-    ).rejects.toThrow();
-    await expect(
-      readSlowly(db, quiet, (tx) =>
-        tx.update(schema.workspace).set({ name: "Changed" }).where(eq(schema.workspace.id, quiet)),
-      ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ cause: { code: "25006" } });
   });
 
   test("a turn waits as long as the pool would, then fails as a full pool does", async () => {
     const workspaceId = crypto.randomUUID();
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const running = Array.from({ length: WORKSPACE_TURNS.write }, () =>
       inTurn(pool, workspaceId, "write", () => held),
     );

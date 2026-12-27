@@ -13,7 +13,6 @@ import { type TextId, t } from "./text.ts";
 import { Avatar, DeleteButton, ErrorNote, failureText, Loading } from "./ui.tsx";
 import { ContactDetails, hasDetails } from "./visitor-panel.tsx";
 
-/** "Maya Chen", or the email, or "Imported contact". */
 export const importedName = (contact: ImportedContact) =>
   contact.name ?? contact.email ?? t("importedContact");
 
@@ -22,7 +21,6 @@ function FromChip({ source }: { source: string }) {
   return from === null ? null : <span className="chip">{t(from)}</span>;
 }
 
-/** The imported contacts that match the search, a page at a time. */
 export function ImportedContactList({
   api,
   filters,
@@ -122,7 +120,6 @@ export function ImportedContactList({
   );
 }
 
-/** One imported contact: who they are, their details, their earlier conversations and Delete. */
 export function ImportedContactView({
   api,
   id,

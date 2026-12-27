@@ -14,7 +14,6 @@ work="$(mktemp -d)"
 # shellcheck source=scripts/links.sh
 . "$root/scripts/links.sh"
 port=$((39600 + $$ % 300))
-failures=0
 site="https://www.example.com"
 base="http://127.0.0.1:$port"
 export COMPOSE_PROJECT_NAME="dinghy-upgrade-$$" DINGHY_PORT="$port"
@@ -41,13 +40,8 @@ services:
 EOF
 current=(docker compose -f "$root/compose.yaml")
 next=(docker compose -f "$root/compose.yaml" -f "$work/next.yaml")
-upgrade() { COMPOSE_FILE="compose.yaml:$work/next.yaml" "$root/scripts/upgrade-postgres.sh" "$@"; }
+upgrade() { COMPOSE_FILE="compose.yaml:$work/next.yaml" "$root/scripts/upgrade-postgres.sh"; }
 
-pass() { echo "ok - $1"; }
-fail() {
-  echo "FAILED - $1"
-  failures=$((failures + 1))
-}
 cleanup() {
   "${current[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   docker rmi "$next_app" >/dev/null 2>&1 || true
@@ -61,7 +55,10 @@ send() { # send <text>
     -d "{\"clientId\":\"$RANDOM$RANDOM\",\"body\":\"$1\"}" "$base/v1/widget/$key/messages"
 }
 messages() { widget -H "Authorization: Bearer $token" "$base/v1/widget/$key/messages"; }
-has_message() { messages | grep -q "$1"; }
+has_message() {
+  local body
+  body="$(messages)" && grep -Fq "$1" <<<"$body"
+}
 sign_in() { # opens a new sign-in link, and prints ok once signed in
   local link
   link="$("${current[@]}" exec -T app chat sign-in-link owner@example.com | link_in)"
@@ -72,10 +69,12 @@ image_opens() {
   path="$(messages | sed -n 's#.*"url":"http://localhost:[0-9]*\(/v1/files/[^"]*\)".*#\1#p' | tail -1)"
   [ -n "$path" ] && curl -sf -o "$work/fetched.png" "$base$path" && cmp -s "$work/fetched.png" "$work/reencoded.png"
 }
-run_sql() { # run_sql <compose command...>, with the statement in sql_text
+run_sql() { # run_sql <statement> <compose command...>
+  local sql_text="$1"
+  shift
   "$@" exec -T postgres psql -U postgres -d dinghy -tAc "$sql_text"
 }
-major() { sql_text="show server_version_num" run_sql "$@" | cut -c1-2; }
+major() { run_sql "show server_version_num" "$@" | cut -c1-2; }
 in_volume() { "${current[@]}" run --rm --no-deps -T --entrypoint sh postgres -c "$1"; }
 
 # ---- A real install on today's version, with data.
@@ -111,8 +110,8 @@ if curl -sf "$base/readyz" >/dev/null; then fail "the app runs with no upgrade";
 "${current[@]}" up -d --wait >/dev/null 2>&1
 
 # ---- A failed upgrade. A table owned by a role that a new server does not have stops the restore.
-sql_text="create role stranger; create table blocks_the_restore (id int); alter table blocks_the_restore owner to stranger; grant select on blocks_the_restore to dinghy_backup" \
-  run_sql "${current[@]}" >/dev/null
+run_sql "create role stranger; create table blocks_the_restore (id int); alter table blocks_the_restore owner to stranger; grant select on blocks_the_restore to dinghy_backup" \
+  "${current[@]}" >/dev/null
 if upgrade >"$work/failed.log" 2>&1; then
   fail "the upgrade passed with a dump that cannot load"
 else
@@ -129,7 +128,7 @@ in_volume "test ! -e /var/lib/postgresql/$next_major/docker/PG_VERSION" && pass 
 send "Written after the failed upgrade" >/dev/null
 
 # ---- The upgrade again, with the cause gone.
-sql_text="drop table blocks_the_restore; drop role stranger" run_sql "${current[@]}" >/dev/null
+run_sql "drop table blocks_the_restore; drop role stranger" "${current[@]}" >/dev/null
 if upgrade >"$work/upgrade.log" 2>&1; then pass "the upgrade runs"; else
   tail -30 "$work/upgrade.log"
   fail "the upgrade failed"
@@ -140,7 +139,7 @@ has_message "Written on the old version" && has_message "Written after the faile
 image_opens && pass "an image opens" || fail "the image does not open"
 [ "$(sign_in)" = ok ] && pass "the owner signs in" || fail "the owner cannot sign in after the upgrade"
 send "Written on the new version" >/dev/null && has_message "Written on the new version" && pass "a visitor sends a new message" || fail "a new message failed"
-owned="$(sql_text="select count(*) from pg_tables where schemaname = 'public' and tableowner = 'dinghy_app'" run_sql "${next[@]}")"
+owned="$(run_sql "select count(*) from pg_tables where schemaname = 'public' and tableowner = 'dinghy_app'" "${next[@]}")"
 [ "$owned" = 0 ] && pass "the app role still owns no table" || fail "the app role owns $owned tables"
 in_volume "test -s /var/lib/postgresql/$old_major/docker/PG_VERSION" && pass "the old version's files stay until the owner removes them" || fail "the old files are gone"
 
@@ -166,9 +165,4 @@ fi
 in_volume "rm -rf /var/lib/postgresql/$next_major"
 upgrade >"$work/second.log" 2>&1 && has_message "Written after going back" && pass "after removing that copy, the upgrade keeps those messages" || fail "the second upgrade lost messages: $(tail -1 "$work/second.log" | cut -c1-120)"
 
-echo
-if [ "$failures" != 0 ]; then
-  echo "$failures checks failed"
-  exit 1
-fi
-echo "All checks passed"
+finish_checks

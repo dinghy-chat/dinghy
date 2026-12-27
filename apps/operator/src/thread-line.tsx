@@ -57,7 +57,6 @@ function FileLink({ download, onExpired }: { download: FileAttachment; onExpired
   );
 }
 
-/** A message's bubble: its quote and text, its image or file, or what stands in for them. */
 function Bubble({
   line,
   quote,
@@ -130,7 +129,6 @@ function Bubble({
   );
 }
 
-/** One message in the log: its bubble and its "…", or the editor that replaces them. */
 export function ThreadLine({
   line,
   quote,
@@ -150,11 +148,9 @@ export function ThreadLine({
   /** A note's author, for its "Internal note" label. Null for any other line. */
   noteBy: string | null;
   menu: ReactNode;
-  /** The inline editor while the operator edits this reply. */
   editor: ReactNode;
   /** Highlighted for a moment, after a click on a quote of it or a link to it. */
   flash: boolean;
-  /** The receipt line under this reply, or null when it shows none. */
   receipt: Receipt | null;
   /** The author and time line above the receipt, from groupMeta, or null when it shows none. */
   meta: string | null;
@@ -225,7 +221,6 @@ function outboundAuthor(line: Line, meId: string): string {
   return t("outboundSentAs", { name: shown, by: author });
 }
 
-/** Someone closed or reopened the conversation. */
 export const isStatusLine = (line: Line) => line.kind === "closed" || line.kind === "reopened";
 
 /**
@@ -254,7 +249,6 @@ export function StatusNote({ line, meId }: { line: Line; meId: string }) {
   );
 }
 
-/** A bot types a reply: its name, with dots that move. */
 export function BotTyping({ name }: { name: string }) {
   return (
     <div className="meta typing" role="status">
@@ -268,7 +262,6 @@ export function BotTyping({ name }: { name: string }) {
   );
 }
 
-/** A visitor's unsent words, faded, with dots that move while they type. */
 export function TypingDraft({ draft }: { draft: string }) {
   return (
     <>
@@ -300,7 +293,6 @@ export const sameSender = (one: Line | undefined, other: Line | undefined) =>
 export const dayOf = (line: Line | undefined) =>
   line?.createdAt === undefined ? null : new Date(line.createdAt).toDateString();
 
-/** "Today", "Yesterday" or the date, for the line between days. */
 export function dayLabel(iso: string): string {
   const day = new Date(iso);
   const today = new Date();

@@ -1,5 +1,3 @@
-# One image for every role. `web`, `worker` and `all` choose the process, and `chat ...` runs a command.
-
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS manifests
 WORKDIR /repo
 COPY package.json bun.lock ./
@@ -95,7 +93,6 @@ COPY LICENSE LICENSE-NOTICE.md ./
 COPY --from=bundles /out/widget public/widget
 COPY --from=bundles /out/operator public/operator
 COPY --from=geo /geo geo
-RUN find apps/server/src ee/server -name '*.test.ts' -delete
 ENV NODE_ENV=production \
     WIDGET_DIR=/app/public/widget \
     OPERATOR_DIR=/app/public/operator \

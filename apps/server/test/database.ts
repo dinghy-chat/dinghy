@@ -33,16 +33,22 @@ export async function createTestDatabase({ empty = false } = {}): Promise<TestDa
   const admin = new pg.Client({ connectionString: DATABASE_URL });
   await admin.connect();
   const template = (empty ? undefined : process.env[TEMPLATE_VARIABLE]) ?? "template1";
-  await admin.query(`CREATE DATABASE ${name} OWNER ${ROLES.migrator} TEMPLATE ${template}`);
+  try {
+    await admin.query(`CREATE DATABASE ${name} OWNER ${ROLES.migrator} TEMPLATE ${template}`);
+  } catch (error) {
+    await admin.end();
+    throw error;
+  }
   const pools: pg.Pool[] = [];
 
-  const roleUrl = (role: RoleName) => {
+  const databaseUrl = (username?: string) => {
     const url = new URL(DATABASE_URL);
-    url.username = ROLES[role];
+    if (username !== undefined) url.username = username;
     url.pathname = `/${name}`;
     return url.toString();
   };
 
+  const roleUrl = (role: RoleName) => databaseUrl(ROLES[role]);
   const connect = (role: RoleName, max = 5) => {
     const pool = new pg.Pool({ connectionString: roleUrl(role), max });
     pools.push(pool);
@@ -53,19 +59,15 @@ export async function createTestDatabase({ empty = false } = {}): Promise<TestDa
     name,
     connect,
     connectBypass(kind) {
-      const url = new URL(DATABASE_URL);
-      url.username = `dinghy_test_${kind}_bypass`;
-      url.pathname = `/${name}`;
-      const pool = new pg.Pool({ connectionString: url.toString(), max: 10 });
+      const pool = new pg.Pool({
+        connectionString: databaseUrl(`dinghy_test_${kind}_bypass`),
+        max: 10,
+      });
       pools.push(pool);
       return drizzle(pool, { schema });
     },
     url: roleUrl,
-    adminUrl() {
-      const url = new URL(DATABASE_URL);
-      url.pathname = `/${name}`;
-      return url.toString();
-    },
+    adminUrl: () => databaseUrl(),
     async migrate() {
       // Its own pool, closed here: Postgres cannot copy a template that has a connection.
       const pool = new pg.Pool({ connectionString: roleUrl("migrator"), max: 1 });
@@ -76,18 +78,21 @@ export async function createTestDatabase({ empty = false } = {}): Promise<TestDa
       }
     },
     async drop() {
-      await Promise.all(pools.map((pool) => pool.end()));
-      // pool.end() returns before its connections have closed, so wait for them to go.
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await admin.query(`DROP DATABASE ${name}`);
-          break;
-        } catch (error) {
-          if (attempt === 100 || (error as { code?: string }).code !== "55006") throw error;
-          await delay(20);
+      try {
+        await Promise.all(pools.map((pool) => pool.end()));
+        // pool.end() returns before its connections have closed, so wait for them to go.
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await admin.query(`DROP DATABASE ${name}`);
+            break;
+          } catch (error) {
+            if (attempt === 100 || (error as { code?: string }).code !== "55006") throw error;
+            await delay(20);
+          }
         }
+      } finally {
+        await admin.end();
       }
-      await admin.end();
     },
   };
 }

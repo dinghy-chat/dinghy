@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, count, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import {
   ARTICLE_BODY_MAX,
   ARTICLE_TITLE_MAX,
@@ -14,6 +14,7 @@ import {
   errorAnswer,
   FORBIDDEN,
   failure,
+  INVALID,
   jsonAnswer,
   jsonBody,
   KEY_LIMITED,
@@ -82,6 +83,7 @@ const listRoute = createRoute({
   description: `API keys can read published articles. Members can also read drafts. With \`q\`, the list returns up to ${FOUND_MAX} articles matching at least one search term. It omits article bodies.`,
   request: { params: workspaceParams, query: z.object({ q: ArticleSearch.optional() }) },
   responses: {
+    ...INVALID,
     ...KEY_LIMITED,
     200: jsonAnswer("The articles", z.object({ articles: z.array(Listed) })),
     ...MEMBER_ERRORS,
@@ -95,6 +97,7 @@ const readRoute = createRoute({
   summary: "Get a help article. API keys can only read published articles",
   request: { params: articleParams },
   responses: {
+    ...INVALID,
     ...KEY_LIMITED,
     200: jsonAnswer("The article", Article),
     ...MEMBER_ERRORS,
@@ -126,11 +129,15 @@ const changeRoute = createRoute({
   request: {
     params: articleParams,
     body: jsonBody(
-      z.object({
-        title: Title.optional(),
-        body: ArticleBody.optional(),
-        isPublished: z.boolean().optional(),
-      }),
+      z
+        .object({
+          title: Title.optional(),
+          body: ArticleBody.optional(),
+          isPublished: z.boolean().optional(),
+        })
+        .refine((change) => Object.keys(change).length > 0, {
+          message: "Change at least one field",
+        }),
     ),
   },
   responses: { 200: jsonAnswer("The article", Article), ...ROLE_WRITE_ERRORS },
@@ -201,7 +208,7 @@ export async function listArticles(
   const matched = sql.join(
     words.map((word) => sql`(${article.search} @@ ${has(word)})::int`),
     sql` + `,
-  ) as SQL<number>;
+  );
   const any = sql`to_tsquery('simple', ${words.map((word) => `${word}:*`).join(" | ")})`;
   const rows = await tx
     .select(listed)
@@ -280,11 +287,7 @@ export function registerArticleRoutes(app: App, db: Database, live: Live): void 
     const outcome = await write(id, async (tx) => {
       // Two adds at once take turns, so neither can pass the limit.
       await lockWrites(tx, "articles", id);
-      const [existing] = await tx
-        .select({ n: count() })
-        .from(article)
-        .where(eq(article.workspaceId, id));
-      if ((existing?.n ?? 0) >= ARTICLES_MAX) return LIMIT;
+      if ((await tx.$count(article, eq(article.workspaceId, id))) >= ARTICLES_MAX) return LIMIT;
       const [row] = await tx
         .insert(article)
         .values({ workspaceId: id, title, body, publishedAt: isPublished ? sql`now()` : null })

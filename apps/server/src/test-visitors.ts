@@ -13,6 +13,7 @@ import {
   withWorkspace,
 } from "./db/tenant.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   failure,
   jsonAnswer,
@@ -23,7 +24,7 @@ import {
 } from "./errors.ts";
 import { newBrowserToken, sha256Hex } from "./identity.ts";
 import { InboxMessage, messageView } from "./inbox.ts";
-import { Body } from "./inputs.ts";
+import { Body, VisitorName } from "./inputs.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
 import { closedFailure, OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import { appendMessage, catchClosed, joinVisitor, WorkspaceClosedError } from "./messages.ts";
@@ -43,14 +44,7 @@ export const testMessagesLimited = (waitSeconds: number) =>
 
 export const TestMessageInput = z.object({
   body: Body.describe("What the test visitor writes"),
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
-    .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u)
-    .optional()
-    .describe("The test visitor's name, as operators see it"),
+  name: VisitorName.optional().describe("The test visitor's name, as operators see it"),
   conversationId: z
     .uuid()
     .optional()
@@ -211,7 +205,7 @@ const deleteRoute = createRoute({
   responses: {
     ...KEY_LIMITED,
     200: jsonAnswer("How many test visitors were deleted", z.object({ deleted: z.number().int() })),
-    ...ROLE_WRITE_ERRORS,
+    ...CLOSED_ROLE_ERRORS,
   },
 });
 

@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { type Editor, useEditorState } from "@tiptap/react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { markdownHtml, plainText } from "../../../packages/widget/src/markdown.ts";
 import { savedReplyText } from "../../../packages/widget/src/template.ts";
 import type { Member, SavedReply, Visitor } from "./api.ts";
@@ -47,9 +47,7 @@ interface Typed {
 }
 
 /** The item the arrows chose, for the trigger at `from` and the word typed after it. */
-export interface Chosen {
-  from: number;
-  word: string;
+export interface Chosen extends Typed {
   index: number;
 }
 
@@ -57,8 +55,8 @@ export interface Chosen {
  * The chosen item of the open list: the one the arrows chose for this trigger and word, within the
  * items it has now, or else the first. A new trigger or word starts at the first.
  */
-export const chosenIndex = (chosen: Chosen, active: Typed, count: number): number =>
-  chosen.from === active.from && chosen.word === active.word
+export const chosenIndex = (chosen: Chosen | null, active: Typed, count: number): number =>
+  chosen?.trigger === active.trigger && chosen.from === active.from && chosen.word === active.word
     ? Math.min(chosen.index, Math.max(count - 1, 0))
     : 0;
 
@@ -102,7 +100,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
           from: editor.state.selection.from,
           to: editor.state.selection.to,
         };
-  const [chosen, setChosen] = useState<Chosen>({ from: -1, word: "", index: 0 });
+  const [chosen, setChosen] = useState<Chosen | null>(null);
   // Where Escape closed it. Once the trigger is gone, after a space or a send, the next one opens.
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const isTyping = typed !== null;
@@ -118,6 +116,27 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   const items = active === null || find === undefined ? [] : find(active.word, searching);
   const index = active === null ? 0 : chosenIndex(chosen, active, items.length);
   const optionId = (at: number) => `${listId}-${at}`;
+
+  const activeId = items[index] === undefined ? undefined : optionId(index);
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (activeId === undefined) {
+      setChosen(null);
+      return;
+    }
+    const box = popup.current;
+    const row = document.getElementById(activeId);
+    if (!box || !row) return;
+    // Scroll only the popup. Its sticky search field covers the top of the list.
+    const bounds = box.getBoundingClientRect();
+    // During the opening animation the rectangles are scaled, but scrollTop is not.
+    const scale = bounds.height / box.offsetHeight;
+    const top = search.current?.getBoundingClientRect().bottom ?? bounds.top;
+    const rect = row.getBoundingClientRect();
+    if (rect.top < top) box.scrollTop += Math.floor((rect.top - top) / scale);
+    else if (rect.bottom > bounds.bottom)
+      box.scrollTop += Math.ceil((rect.bottom - bounds.bottom) / scale);
+  }, [activeId]);
 
   const insert = (item: PickerItem) => {
     if (active === null) return;
@@ -141,13 +160,13 @@ export function usePicker(editor: Editor, sources: PickerSources) {
     if (key === "Enter" || key === "Tab") insert(item);
     else {
       const step = key === "ArrowDown" ? 1 : items.length - 1;
-      setChosen({ from: active.from, word: active.word, index: (index + step) % items.length });
+      setChosen({ ...active, index: (index + step) % items.length });
     }
     return true;
   };
 
   const list = active !== null && (
-    <div className="popup up side-start picker">
+    <div ref={popup} className="popup up side-start picker">
       {searching && (
         <input
           ref={search}
@@ -155,7 +174,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
           role="combobox"
           aria-controls={listId}
           aria-expanded="true"
-          aria-activedescendant={items[index] === undefined ? undefined : optionId(index)}
+          aria-activedescendant={activeId}
           aria-label={t("savedReplySearch")}
           placeholder={t("savedReplySearch")}
           value={query}
@@ -202,7 +221,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   );
   return {
     openReplies: () => {
-      setChosen({ from: -1, word: "", index: 0 });
+      setChosen(null);
       setQuery(searching ? null : "");
     },
     press,
@@ -210,7 +229,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
     picked,
     /** For the editor's ARIA attributes: the open list and its chosen item. */
     listId: active === null ? undefined : listId,
-    activeId: items[index] === undefined ? undefined : optionId(index),
+    activeId,
   };
 }
 

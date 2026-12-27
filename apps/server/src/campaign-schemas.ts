@@ -49,7 +49,8 @@ export const CampaignKey = z
   .regex(new RegExp(`^${CAMPAIGN_KEY_PATTERN}$`))
   .refine((key) => !CAMPAIGN_ID.test(key), "A key cannot look like a campaign's ID")
   .openapi({
-    description: "Lowercase letters, digits, - and _, unique in the workspace",
+    description:
+      "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
     example: "dns-help",
   });
 
@@ -73,15 +74,20 @@ export const PagePattern = z
 const TriggerSchema = z
   .discriminatedUnion("type", [
     z.strictObject({ type: z.literal("match"), delay: DurationText.optional() }),
-    z.strictObject({
-      type: z.literal("schedule"),
-      repeat: z.enum(["once", "daily", "weekly", "monthly"]),
-      time: TimeOfDay,
-      days: z.array(z.enum(WEEKDAYS)).min(1).max(7).optional(),
-      startDate: DateOnly,
-      endDate: DateOnly.optional(),
-      timeZone: TimeZone.default("UTC"),
-    }),
+    z
+      .strictObject({
+        type: z.literal("schedule"),
+        repeat: z.enum(["once", "daily", "weekly", "monthly"]),
+        time: TimeOfDay,
+        days: z.array(z.enum(WEEKDAYS)).min(1).max(7).optional(),
+        startDate: DateOnly,
+        endDate: DateOnly.optional(),
+        timeZone: TimeZone.default("UTC"),
+      })
+      .refine(({ startDate, endDate }) => endDate === undefined || startDate <= endDate, {
+        path: ["endDate"],
+        message: "A schedule must end on or after its start date",
+      }),
     z.strictObject({
       type: z.literal("event"),
       name: z.string().regex(EVENT_NAME),
@@ -163,10 +169,12 @@ const RulesSchema = z.strictObject({
     description: "Send only during the workspace's business hours",
   }),
   sendWindow: z
-    .strictObject({ from: TimeOfDay, to: TimeOfDay })
+    .strictObject({ from: TimeOfDay, to: TimeOfDay.openapi({ example: "17:00" }) })
     .refine(({ from, to }) => from !== to, "The window starts and ends at different times")
     .optional()
-    .openapi({ description: "Send only between these times on the visitor's own clock" }),
+    .openapi({
+      description: "Send only between these two different times on the visitor's own clock",
+    }),
   endsAt: z.iso.datetime().nullable().default(null),
   exitWhen: CampaignCondition.optional().openapi({
     description:
@@ -205,7 +213,7 @@ function problemText(problem: TemplateProblem): string {
   }
 }
 
-type Definition = z.infer<typeof DefinitionShape>;
+type Definition = Omit<z.infer<typeof DefinitionShape>, "key">;
 /** Why the parts of a definition do not fit together, one line each. */
 function definitionProblems(definition: Definition): string[] {
   const { trigger, presentation, variants = [] } = definition;
@@ -253,32 +261,41 @@ const DefinitionShape = z.strictObject({
   }),
   variants: z.array(VariantSchema).min(2).max(CAMPAIGN_VARIANTS_MAX).optional().openapi({
     description:
-      "A/B variants by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing",
+      "A/B variants with distinct keys, by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing",
   }),
 });
 
-/** A campaign's whole definition, as an upsert takes it and a read answers it. */
-export const CampaignDefinitionSchema = DefinitionShape.superRefine((definition, context) => {
+function checkDefinition(definition: Definition, context: z.RefinementCtx) {
   for (const problem of definitionProblems(definition)) context.addIssue(problem);
-}).openapi("CampaignDefinition", {
-  example: {
-    key: "dns-help",
-    name: "DNS help after signup",
-    audience: { field: "attributes.domainVerified", op: "ne", value: true },
-    trigger: { type: "match", delay: "1h" },
-    message: {
-      sender: { email: "julien@example.com" },
-      body: 'Hi {{ firstName | default: "there" }}, want me to check your DNS with you?',
-      buttons: [
-        { label: "Yes, please", value: "yes" },
-        { label: "I'm fine", dismiss: true, value: "no" },
-      ],
+}
+
+/** A PUT can take the key from the path alone. */
+export const CampaignUpsertSchema = DefinitionShape.partial({ key: true })
+  .superRefine(checkDefinition)
+  .openapi("CampaignUpsert");
+
+export const CampaignDefinitionSchema = DefinitionShape.superRefine(checkDefinition).openapi(
+  "CampaignDefinition",
+  {
+    example: {
+      key: "dns-help",
+      name: "DNS help after signup",
+      audience: { field: "attributes.domainVerified", op: "ne", value: true },
+      trigger: { type: "match", delay: "1h" },
+      message: {
+        sender: { email: "julien@example.com" },
+        body: 'Hi {{ firstName | default: "there" }}, want me to check your DNS with you?',
+        buttons: [
+          { label: "Yes, please", value: "yes" },
+          { label: "I'm fine", dismiss: true, value: "no" },
+        ],
+      },
+      presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
+      delivery: { sendEmail: false },
+      rules: { frequency: "once", businessHours: true, endsAt: null },
     },
-    presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
-    delivery: { sendEmail: false },
-    rules: { frequency: "once", businessHours: true, endsAt: null },
   },
-});
+);
 export type CampaignDefinition = z.infer<typeof CampaignDefinitionSchema>;
 
 /**
@@ -286,6 +303,10 @@ export type CampaignDefinition = z.infer<typeof CampaignDefinitionSchema>;
  * out keeps what was saved, so the defaults of `delivery` and `rules` apply only to a whole one.
  */
 export const CampaignPatchSchema = DefinitionShape.extend({
+  audience: z.union([AudienceCondition, z.null()]),
+  variants: DefinitionShape.shape.variants.unwrap().nullable(),
+  expectedVersion: z.number().int().positive(),
+  expectedStatus: z.enum(CAMPAIGN_STATUSES),
   delivery: DeliverySchema,
   rules: RulesSchema,
 })
@@ -383,6 +404,13 @@ export const EstimateSchema = z.object({
 /** Why a change to a campaign did not happen, by the error code its answer carries. */
 export const CAMPAIGN_REFUSALS = {
   not_found: SEND_REFUSALS.not_found,
+  changed: {
+    status: 409,
+    body: failure(
+      "campaign_changed",
+      "The campaign changed since you opened it. Reload it before saving.",
+    ),
+  },
   key_taken: {
     status: 409,
     body: failure("campaign_key_taken", "Another campaign has this key."),

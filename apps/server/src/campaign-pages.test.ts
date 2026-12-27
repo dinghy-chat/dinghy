@@ -3,10 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { addOperator } from "../test/operators.ts";
 import { SITE } from "../test/visitors.ts";
-import { createAuth } from "./auth.ts";
 import { pageCampaigns } from "./campaign-pages.ts";
 import { CampaignDefinitionSchema } from "./campaign-schemas.ts";
 import * as schema from "./db/schema.ts";
@@ -18,7 +16,6 @@ let database: TestDatabase;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
 });
 
 afterAll(async () => {
@@ -38,8 +35,7 @@ test("the beat skips unnecessary reads and lists no page campaigns for a blocked
   });
   const owner = database.connect("migrator").db;
   const { id: workspaceId } = await createWorkspace(db, "Pages", [SITE]);
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  const { id: authorOperatorId } = await addOperator({ auth, owner, workspaceId });
+  const { id: authorOperatorId } = await addOperator({ owner, workspaceId });
   const visitorId = randomUUID();
   await owner.insert(visitor).values({ workspaceId, id: visitorId, userId: "visitor" });
 

@@ -30,6 +30,7 @@ import {
   withWorkspace,
 } from "./db/tenant.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   FORBIDDEN,
   failure,
@@ -63,7 +64,7 @@ import {
 import { revokeGrantsOf } from "./oauth-grants.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
-import { MINUTE_MS } from "./time.ts";
+import { DAY_MS, HOUR_SECONDS, MINUTE_MS } from "./time.ts";
 import { removeTwoFactor, waitingRemoval } from "./two-factor-removal.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
 import { forgetWidgetWorkspaces } from "./workspaces.ts";
@@ -71,8 +72,7 @@ import { forgetWidgetWorkspaces } from "./workspaces.ts";
 export type Role = "owner" | "admin" | "member";
 
 const PREFIX = "/v1/operator/workspaces/{workspaceId}";
-const INVITE_LIFETIME_MS = 7 * 24 * 3_600_000;
-const HOUR_SECONDS = 3600;
+const INVITE_LIFETIME_MS = 7 * DAY_MS;
 /** Invite emails a workspace may send in an hour. */
 const INVITE_MAILS_PER_WORKSPACE = 20;
 /** Invite emails one address may get in an hour, from all workspaces together. */
@@ -120,12 +120,6 @@ export const allowed = {
 /** Owners and admins, and a Setup key, which the member check let through to a Setup route. */
 export const maySetUp = (actor: Actor, role: Role) =>
   actor.kind === "key" || allowed.settings(role);
-
-/** What a Setup route answers to a member who may not set up. */
-export const SETUP_DENIED = {
-  ...MEMBER_ERRORS,
-  403: errorAnswer("forbidden: this role, or a Chats (`conversations`) API key, may not do this"),
-};
 
 /** Refuses, before any handler, a member who may not set up on these routes' paths. */
 export function requireSetUp(app: App, routes: { getRoutingPath(): string }[]): void {
@@ -243,7 +237,7 @@ const removeMemberRoute = createRoute({
   request: { params: memberParams },
   responses: {
     200: ok,
-    ...ROLE_WRITE_ERRORS,
+    ...CLOSED_ROLE_ERRORS,
     409: errorAnswer("last_owner: this is the last owner"),
   },
 });
@@ -310,7 +304,7 @@ const revokeInviteRoute = createRoute({
   security: SESSION,
   summary: "Revoke an invite",
   request: { params: inviteParams },
-  responses: { 200: ok, ...ROLE_WRITE_ERRORS },
+  responses: { 200: ok, ...CLOSED_ROLE_ERRORS },
 });
 
 const getSettingsRoute = createRoute({
@@ -622,7 +616,7 @@ async function changeMember(
   actorId: string,
   targetId: string,
   change: MemberChange,
-): Promise<"ok" | "forbidden" | "not_found" | "last_owner"> {
+): Promise<"ok" | "unchanged" | "forbidden" | "not_found" | "last_owner"> {
   const members = await tx
     .select({ id: workspaceMember.operatorId, role: workspaceMember.role })
     .from(workspaceMember)
@@ -640,6 +634,7 @@ async function changeMember(
       ? allowed.changeRole(actor.role)
       : allowed.remove(actor.role, target.role, actorId === targetId);
   if (!permitted) return "forbidden";
+  if (change.kind === "role" && change.role === target.role) return "unchanged";
   const leavesOwner = change.kind === "remove" || change.role !== "owner";
   const owners = members.filter((member) => member.role === "owner");
   if (target.role === "owner" && leavesOwner && owners.length === 1) return "last_owner";
@@ -671,7 +666,7 @@ async function changeMember(
   const by = { operatorId: actorId };
   if (change.kind === "remove") {
     await recordAudit(tx, workspaceId, by, "member.removed", { targetId });
-  } else if (change.role !== target.role) {
+  } else {
     await recordAudit(tx, workspaceId, by, "member.role_changed", { targetId, role: change.role });
   }
   return "ok";
@@ -900,10 +895,12 @@ export function registerTeamRoutes(
     if (result === "forbidden") return c.json(FORBIDDEN, 403);
     if (result === "not_found") return c.json(NOT_FOUND, 404);
     if (result === "last_owner") return c.json(LAST_OWNER, 409);
-    auditChange("member.role_changed", c.get("memberWorkspaceId"), c.get("operatorId"), {
-      targetId: operatorId,
-      role,
-    });
+    if (result === "ok") {
+      auditChange("member.role_changed", c.get("memberWorkspaceId"), c.get("operatorId"), {
+        targetId: operatorId,
+        role,
+      });
+    }
     return c.json({ ok: true as const }, 200);
   });
 
@@ -1107,7 +1104,7 @@ export function registerTeamRoutes(
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const id = c.get("memberWorkspaceId");
     const { inviteId } = c.req.valid("param");
-    await withWorkspace(db, id, async (tx) => {
+    const changed = await withWorkspace(db, id, async (tx) => {
       const revoked = await tx
         .update(invite)
         .set({ revokedAt: new Date() })
@@ -1120,12 +1117,12 @@ export function registerTeamRoutes(
           ),
         )
         .returning({ id: invite.id });
-      if (revoked.length > 0) {
-        const by = { operatorId: c.get("operatorId") };
-        await recordAudit(tx, id, by, "invite.revoked", { inviteId });
-      }
+      if (revoked.length === 0) return false;
+      const by = { operatorId: c.get("operatorId") };
+      await recordAudit(tx, id, by, "invite.revoked", { inviteId });
+      return true;
     });
-    auditChange("invite.revoked", id, c.get("operatorId"), { inviteId });
+    if (changed) auditChange("invite.revoked", id, c.get("operatorId"), { inviteId });
     return c.json({ ok: true as const }, 200);
   });
 
@@ -1185,15 +1182,14 @@ export function registerTeamRoutes(
         .set({ name })
         .where(and(eq(workspace.id, id), ne(workspace.name, name)))
         .returning({ id: workspace.id });
-      if (renamedRows.length > 0) {
-        // The team sees the name anyway, so the history keeps it.
-        const by = { operatorId: c.get("operatorId") };
-        await recordAudit(tx, id, by, "workspace.renamed", { name });
-      }
+      if (renamedRows.length === 0) return null;
+      // The team sees the name anyway, so the history keeps it.
+      const by = { operatorId: c.get("operatorId") };
+      await recordAudit(tx, id, by, "workspace.renamed", { name });
       return { name };
     });
-    auditChange("workspace.renamed", id, c.get("operatorId"));
-    return c.json(renamed, 200);
+    if (renamed !== null) auditChange("workspace.renamed", id, c.get("operatorId"));
+    return c.json({ name }, 200);
   });
 
   app.openapi(assignRoute, async (c) => {
@@ -1376,18 +1372,8 @@ export function registerTeamRoutes(
         .where(usable(workspaceId, tokenHash));
       if (offered === undefined) return "invite_invalid" as const;
       if (offered.email !== c.get("operatorEmail").toLowerCase()) return "other_email" as const;
-      const [current] = await tx
-        .select({ removedAt: workspaceMember.removedAt })
-        .from(workspaceMember)
-        .where(
-          and(
-            eq(workspaceMember.workspaceId, workspaceId),
-            eq(workspaceMember.operatorId, operatorId),
-            isNull(workspaceMember.removedAt),
-          ),
-        );
       // The invite stays usable, and this member's role does not change by accident.
-      if (current !== undefined) return "member" as const;
+      if (await isActiveMember(tx, workspaceId, operatorId)) return "member" as const;
       await consumeInvite(tx, limits, workspaceId, tokenHash, operatorId);
       return "joined" as const;
     }).catch(joinFailure);

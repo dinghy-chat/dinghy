@@ -49,7 +49,7 @@ export type Op =
   | "older_than";
 
 /** The operators the builder offers for each kind. The server takes a few more. */
-const OPS_BY_KIND: Record<FieldKind, Op[]> = {
+const OPS_BY_KIND: Record<FieldKind, [Op, ...Op[]]> = {
   text: ["eq", "ne", "in", "not_in", "contains", "exists", "missing"],
   boolean: ["eq", "ne"],
   number: ["eq", "ne", "gt", "gte", "lt", "lte"],
@@ -71,8 +71,9 @@ export interface RuleDraft {
   /** The attribute's key or the event's name, for the fields that take one. */
   key: string;
   op: Op;
-  /** The value as typed: a list is split by commas, and a yes or no is "true" or "false". */
   text: string;
+  /** Keep typed values that the text input cannot represent, including seconds and lists. */
+  value?: Rule["value"];
 }
 
 export type GroupMatch = "all" | "any" | "none";
@@ -95,7 +96,7 @@ export const newRule = (field: FieldChoice = "attribute"): RuleDraft => ({
   id: nextId(),
   field,
   key: "",
-  op: OPS_BY_KIND[kindOf(field)][0] ?? "eq",
+  op: OPS_BY_KIND[kindOf(field)][0],
   text: kindOf(field) === "boolean" ? "true" : "",
 });
 
@@ -126,20 +127,25 @@ function fieldOf(field: string): Pick<RuleDraft, "field" | "key"> {
 
 function textOf(rule: Rule, kind: FieldKind): string {
   const { value } = rule;
-  if (value === undefined) return "";
-  if (Array.isArray(value)) return value.join(", ");
+  if (value === undefined || Array.isArray(value)) return "";
   if (kind === "time" && rule.op !== "older_than") return dateTimeInput(String(value));
   return String(value);
 }
 
 function ruleDraft(rule: Rule): RuleDraft {
   const field = fieldOf(rule.field);
-  return { id: nextId(), ...field, op: rule.op, text: textOf(rule, kindOf(field.field)) };
+  return {
+    id: nextId(),
+    ...field,
+    op: rule.op,
+    value: Array.isArray(rule.value) ? [...new Set(rule.value)] : rule.value,
+    text: textOf(rule, kindOf(field.field)),
+  };
 }
 
 function itemDraft(condition: Condition): RuleDraft | GroupDraft {
   if ("field" in condition) return ruleDraft(condition);
-  if ("all" in condition) return { ...newGroup(condition.all.map(itemDraft)), match: "all" };
+  if ("all" in condition) return newGroup(condition.all.map(itemDraft));
   if ("any" in condition) return { ...newGroup(condition.any.map(itemDraft)), match: "any" };
   // "None of these" is how the builder says `not`.
   const inner = condition.not;
@@ -179,16 +185,43 @@ function fieldName({ field, key }: RuleDraft): string {
   return field;
 }
 
+/** Only newly typed values use commas as separators. A saved name may contain a comma. */
+export function addValues(rule: RuleDraft, typed: string): Scalar[] {
+  const values = new Set(listValues(rule));
+  for (const part of typed.split(",")) {
+    const text = part.trim();
+    if (text !== "") values.add(scalarOf(text, rule));
+  }
+  return [...values];
+}
+
+export const listValues = (rule: RuleDraft): Scalar[] =>
+  Array.isArray(rule.value) ? rule.value : [];
+
+export function withOperator(rule: RuleDraft, op: Op): RuleDraft {
+  const next = { ...rule, op };
+  if ((op === "older_than") !== (rule.op === "older_than")) {
+    return { ...next, text: "", value: undefined };
+  }
+  if (kindOf(rule.field) === "boolean" && rule.text === "") return { ...next, text: "true" };
+  if (takesList(op) && !Array.isArray(rule.value)) {
+    const value = rule.value === undefined ? addValues(next, rule.text) : [rule.value];
+    return { ...next, text: "", value };
+  }
+  if (!takesList(op) && Array.isArray(rule.value)) {
+    const value = rule.value.length === 1 ? rule.value[0] : undefined;
+    return { ...next, text: String(value ?? ""), value };
+  }
+  return next;
+}
+
 function ruleOf(rule: RuleDraft): Rule {
   const field = fieldName(rule);
   if (!takesValue(rule.op)) return { field, op: rule.op };
-  if (!takesList(rule.op)) return { field, op: rule.op, value: scalarOf(rule.text, rule) };
-  const parts = rule.text.split(",").map((part) => part.trim());
-  return {
-    field,
-    op: rule.op,
-    value: parts.filter((part) => part !== "").map((part) => scalarOf(part, rule)),
-  };
+  if (takesList(rule.op))
+    return { field, op: rule.op, value: rule.value ?? addValues(rule, rule.text) };
+  const value = rule.op === "contains" ? rule.text : (rule.value ?? scalarOf(rule.text, rule));
+  return { field, op: rule.op, value };
 }
 
 /** The condition a group stands for, or undefined for an empty one. */

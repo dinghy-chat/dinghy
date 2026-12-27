@@ -141,7 +141,6 @@ async function hasEmail(tx: Transaction, workspaceId: string, visitorId: string)
 const emailIsDue = (row: Row) =>
   row.emailIfUnreadAt !== null &&
   row.emailIfUnreadAt.getTime() <= Date.now() &&
-  row.readAt === null &&
   (row.status === "sent" || row.status === "delivered");
 
 /**
@@ -156,6 +155,8 @@ export async function advance(
   botsPaused: boolean,
 ): Promise<Row> {
   if (hasExpired(row)) return end(tx, workspaceId, row, { status: "expired" });
+  // Older rows can still have an unread email deadline after a read.
+  if (row.readAt !== null) return change(tx, workspaceId, row, { dueAt: null });
   const emailDue = emailIsDue(row);
   if (emailDue && !(await hasEmail(tx, workspaceId, row.visitorId))) {
     return change(tx, workspaceId, row, { dueAt: null });
@@ -179,12 +180,11 @@ export async function advance(
   const sent = scheduled
     ? await becomeSent(tx, workspaceId, row, state.campaign?.emailIfUnread ?? null)
     : row;
-  if (scheduled && showsLater) return sent;
-  // On a recheck, record why it cannot show. A read message leaves the worker's queue.
-  if (showsLater || verdict.kind === "wait") {
+  if (showsLater) {
+    // The initial send already saved the deadline. Only rechecks need another write.
+    if (scheduled) return sent;
     const reason = verdict.kind === "wait" ? verdict.reason : null;
-    const dueAt = sent.readAt === null ? sent.emailIfUnreadAt : null;
-    return change(tx, workspaceId, sent, { statusReason: reason, dueAt });
+    return change(tx, workspaceId, sent, { statusReason: reason, dueAt: sent.emailIfUnreadAt });
   }
   // A `now` message that may go: in the visitor's conversation at once.
   await materializeOutbound(tx, workspaceId, row.id, row.visitorId, { answer: false });
@@ -204,7 +204,6 @@ const waitingFor = ({
   dueAt: until,
 });
 
-/** What a message gets when it becomes sent. */
 function sentNow(row: Pick<Row, "expiresAt" | "startConversation">, emailIfUnread: string | null) {
   const now = Date.now();
   const emailIfUnreadAt =
@@ -391,11 +390,15 @@ export async function readOutbound(
   if (row === undefined || row.visitorId !== visitorId) return null;
   if (!isOneOf(SHOWN_STATUSES, row.status)) return null;
   if (row.readAt !== null) return row;
+  if (hasExpired(row)) {
+    await end(tx, workspaceId, row, { status: "expired" });
+    return null;
+  }
   return change(
     tx,
     workspaceId,
     row,
-    { status: "read", readAt: new Date(), deliveredAt: row.deliveredAt ?? new Date() },
+    { status: "read", dueAt: null, readAt: new Date(), deliveredAt: row.deliveredAt ?? new Date() },
     "outbound_message.read",
   );
 }

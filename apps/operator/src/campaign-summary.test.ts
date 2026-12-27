@@ -27,6 +27,11 @@ test("a condition reads as one line: a list, a yes, a count and a group", () => 
   expect(conditionWords({ field: "attributes.plan", op: "in", value: ["trial", "pro"] })).toBe(
     "plan is trial or pro",
   );
+  expect(conditionWords({ field: "signedIn", op: "exists" })).toBe("Signed in is set");
+  expect(conditionWords({ field: "hasChatted", op: "missing" })).toBe("Has chatted is not set");
+  expect(conditionWords({ field: "name", op: "in", value: ["Doe, Jane", "Sam"] })).toBe(
+    "name is Doe, Jane or Sam",
+  );
   expect(conditionWords({ field: "signedIn", op: "eq", value: true })).toBe("they signed in");
   expect(conditionWords({ field: "hasChatted", op: "eq", value: false })).toBe(
     "they have never chatted",
@@ -64,6 +69,22 @@ test("the list's sentence says who, when and how it shows, in plain words", () =
       trigger: { type: "event", name: "export.finished" },
     }),
   ).toBe("After export.finished, once they have done it 3 times · as a card");
+  for (const op of ["gt", "gte"] as const) {
+    expect(
+      sentence({
+        audience: { field: "events.export.finished.count", op, value: 2.5 },
+        trigger: { type: "event", name: "export.finished" },
+      }),
+    ).toBe("After export.finished, once they have done it 3 times · as a card");
+  }
+  expect(
+    sentence({
+      audience: { field: "events.export.finished.count", op: "gte", value: 3 },
+      trigger: { type: "event", name: "export.finished", delay: "1h" },
+    }),
+  ).toBe(
+    "People who did export.finished at least 3 times, 1 hour after export.finished · as a card",
+  );
   // Another event, or a delay, keeps who and when apart.
   expect(
     sentence({

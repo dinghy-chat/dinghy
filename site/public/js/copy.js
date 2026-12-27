@@ -1,8 +1,5 @@
 const RESET_MS = 2000;
 
-/** The text of a code block. The prompts are drawn by CSS, so they are not part of it. */
-const commandsIn = (block) => block.textContent.trim();
-
 /** Selects the code, so a visitor can copy it by hand when the clipboard is refused. */
 function select(block) {
   const range = document.createRange();
@@ -24,7 +21,8 @@ export function startCopyButtons() {
     button.addEventListener("click", async () => {
       let copied = true;
       try {
-        await navigator.clipboard.writeText(commandsIn(block));
+        // CSS draws the prompts, so they are absent from the copied text.
+        await navigator.clipboard.writeText(block.textContent.trim());
       } catch {
         copied = false;
         block.hidden = false;
@@ -33,7 +31,7 @@ export function startCopyButtons() {
       label.textContent = copied ? "Copied" : "Selected";
       button.classList.toggle("is-done", copied);
       button.classList.toggle("is-selected", !copied);
-      if (status) status.textContent = copied ? "Copied to the clipboard" : "Selected. Press Ctrl+C or Cmd+C to copy";
+      status.textContent = copied ? "Copied to the clipboard" : "Selected. Press Ctrl+C or Cmd+C to copy";
       clearTimeout(timer);
       timer = setTimeout(() => {
         label.textContent = idle;

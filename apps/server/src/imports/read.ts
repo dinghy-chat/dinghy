@@ -56,3 +56,24 @@ export function nextStage<Stage extends string>(
   const start = current === null ? 0 : order.indexOf(current) + 1;
   return order.slice(start).find(wants) ?? null;
 }
+
+const ROSTER_PAGES_MAX = 100;
+
+/** Check and bot detection need the whole roster before they can match anyone. */
+export async function roster<T, Cursor extends string | number>(
+  readPage: (at: Cursor | null) => Promise<{ items: T[]; next: Cursor | null }>,
+) {
+  const people: T[] = [];
+  const seen = new Set<Cursor | null>();
+  let at: Cursor | null = null;
+  do {
+    if (seen.size === ROSTER_PAGES_MAX)
+      throw new SourceError("The tool returned too many pages of users.");
+    if (seen.has(at)) throw new SourceError("The tool repeated a page of users.");
+    seen.add(at);
+    const page = await readPage(at);
+    people.push(...page.items);
+    at = page.next;
+  } while (at !== null);
+  return people;
+}

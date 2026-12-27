@@ -48,19 +48,14 @@ old_image() {
 with_old() { DINGHY_POSTGRES_IMAGE="$(old_image "$old")" DINGHY_POSTGRES_DATA="$data/$old/docker" docker compose "$@"; }
 with_new() { DINGHY_POSTGRES_DATA="$loading" docker compose "$@"; }
 
-finished=0
-on_exit() {
-  local code=$?
-  if [ "$finished" = 0 ]; then
-    docker compose stop postgres >/dev/null 2>&1 || true
-    in_volume "rm -rf $loading" >/dev/null 2>&1 || true
-    echo >&2
-    echo "The upgrade failed. Your Postgres $old data is unchanged." >&2
-    echo "Fix the error above and run this again, or go back to your previous compose.yaml." >&2
-  fi
-  exit "$code"
+on_failure() {
+  docker compose stop postgres >/dev/null 2>&1 || true
+  in_volume "rm -rf $loading" >/dev/null 2>&1 || true
+  echo >&2
+  echo "The upgrade failed. Your Postgres $old data is unchanged." >&2
+  echo "Fix the error above and run this again, or go back to your previous compose.yaml." >&2
 }
-trap on_exit EXIT
+trap on_failure EXIT
 
 echo "Upgrading from Postgres $old to Postgres $target. The app stops until this ends."
 docker compose stop app postgres
@@ -81,7 +76,7 @@ with_new stop postgres
 
 # A start that Postgres refused leaves an empty directory at the real name. rmdir stops on anything else.
 in_volume "mkdir -p $data/$target && chown postgres:postgres $data/$target && { [ ! -e $data/$target/docker ] || rmdir $data/$target/docker; } && mv $loading $data/$target/docker"
-finished=1
+trap - EXIT
 
 docker compose up -d --wait
 echo

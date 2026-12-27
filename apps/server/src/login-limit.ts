@@ -18,23 +18,14 @@ interface AccountLimit {
  * counts before the attempt, so parallel requests cannot pass the limit. During a Valkey outage it
  * allows everything, because locking every operator out is worse.
  */
-function createAccountLimit(
-  valkey: Redis | null,
-  logger: Logger,
-  {
-    prefix,
-    maxPerAccountAddress,
-    maxPerAddress,
-    maxPerAccount,
-    windowSeconds,
-  }: {
-    prefix: string;
-    maxPerAccountAddress: number;
-    maxPerAddress: number;
-    maxPerAccount: number;
-    windowSeconds: number;
-  },
-): AccountLimit {
+export function createLinkLimit(valkey: Redis | null, logger: Logger): AccountLimit {
+  // Each request sends an email through the owner's mail server. Past the account total, an
+  // operator can still get a link from the server's admin with chat sign-in-link.
+  const prefix = "sign-in-link";
+  const maxPerAccountAddress = 5;
+  const maxPerAddress = 30;
+  const maxPerAccount = 20;
+  const windowSeconds = 60 * 60;
   const keyFor = (email: string) => `dinghy:${prefix}:${emailAddressHash(email)}`;
   const addressKeyFor = (ip: string) => `dinghy:${prefix}-address:${sha256Hex(ip)}`;
   return {
@@ -76,17 +67,6 @@ function createAccountLimit(
     },
   };
 }
-
-// Each link request sends one email through the owner's mail server, so an account also has a
-// total. An operator past it can still get a link from the server's admin, with chat sign-in-link.
-export const createLinkLimit = (valkey: Redis | null, logger: Logger) =>
-  createAccountLimit(valkey, logger, {
-    prefix: "sign-in-link",
-    maxPerAccountAddress: 5,
-    maxPerAddress: 30,
-    maxPerAccount: 20,
-    windowSeconds: 60 * 60,
-  });
 
 /** Wrong second-step codes an account may send in the window. The last one ends its session. */
 export const TWO_FACTOR_MAX_FAILURES = 5;

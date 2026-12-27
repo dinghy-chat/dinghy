@@ -4,14 +4,14 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
+import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { nativePushDevice, operator, session, widgetSettings } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const SITE = "https://app.example.com";
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const logger = pino({ level: "silent" });
 
 let database: TestDatabase;
@@ -22,7 +22,6 @@ let app: App;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -49,12 +48,8 @@ test("each step turns done with what it asks, and a dismiss hides them for that 
       string,
       boolean
     >;
-  const write = (method: string, path: string, body?: unknown, cookie = boss.cookie) =>
-    app.request(`${base}${path}`, {
-      method,
-      headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+  const write = (method: string, path: string, body?: unknown) =>
+    asOperator(app, boss.cookie, method, `${base}${path}`, body);
   expect(await read()).toEqual({
     install: false,
     logo: false,
@@ -81,16 +76,7 @@ test("each step turns done with what it asks, and a dismiss hides them for that 
   expect(
     (await write("POST", "/invites", { email: "new@example.com", role: "member" })).status,
   ).toBe(201);
-  const created = await app.request(`/v1/widget/${space.publicKey}/visitors`, {
-    method: "POST",
-    headers: { origin: SITE },
-  });
-  const { token } = (await created.json()) as { token: string };
-  await app.request(`/v1/widget/${space.publicKey}/messages`, {
-    method: "POST",
-    headers: { origin: SITE, authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ clientId: "first", body: "Test" }),
-  });
+  await visitorStarts(app, space.publicKey, "Test", { clientId: "first" });
   expect(await read()).toMatchObject({
     install: true,
     widget: true,

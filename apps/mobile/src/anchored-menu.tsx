@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Modal,
@@ -17,6 +16,7 @@ import { t } from "../../operator/src/text.ts";
 import { fonts } from "./fonts";
 import type { Palette } from "./theme";
 import { MENU_MARGIN, menuPlacement, type Rect } from "./thread-logic";
+import { useReduceMotionRef } from "./use-reduce-motion";
 
 export type MenuItem = {
   label: string;
@@ -76,22 +76,7 @@ export function AnchoredMenu({
   const [measured, setMeasured] = useState<number | null>(null);
   const progress = useRef(new Animated.Value(0)).current;
   const afterClose = useRef<(() => void) | null>(null);
-  const reduceMotion = useRef(false);
-
-  useEffect(() => {
-    if (!visible) return;
-    let alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      if (alive) reduceMotion.current = value;
-    });
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
-      reduceMotion.current = value;
-    });
-    return () => {
-      alive = false;
-      subscription.remove();
-    };
-  }, [visible]);
+  const reduceMotion = useReduceMotionRef(visible);
 
   useEffect(() => {
     if (visible && !presented) {
@@ -112,7 +97,7 @@ export function AnchoredMenu({
       if (Platform.OS !== "ios") runAfterClose(afterClose);
     });
     return () => animation.stop();
-  }, [visible, presented, progress]);
+  }, [visible, presented, progress, reduceMotion]);
 
   // The Modal stays mounted once used: iOS calls onDismiss only for a Modal that closes, not one
   // that unmounts, and the chosen item runs from there.

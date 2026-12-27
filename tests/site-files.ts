@@ -1,7 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-
-export const PUBLIC = "site/public";
+import { PUBLIC } from "../site/pages.ts";
 
 export function filesUnder(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true, recursive: true })
@@ -16,5 +15,5 @@ export function fileForPath(path: string): string | undefined {
   const clean = path.endsWith("/") ? `${path}index.html` : path;
   return [clean, `${clean}.html`]
     .map((candidate) => join(PUBLIC, candidate))
-    .find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+    .find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
 }

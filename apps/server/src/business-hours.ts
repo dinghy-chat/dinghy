@@ -11,7 +11,7 @@ import {
   jsonAnswer,
   jsonBody,
   KEY_LIMITED,
-  MEMBER_ERRORS,
+  RESTRICTED_READ,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import type { Live } from "./live.ts";
@@ -82,7 +82,7 @@ export type SavedHours = z.infer<typeof BusinessHoursSchema>;
 
 const answer = jsonAnswer(
   "The business hours, or null when nobody saved them, which means off",
-  BusinessHoursSchema.nullable(),
+  z.union([BusinessHoursSchema, z.null()]),
 );
 
 const getRoute = createRoute({
@@ -91,7 +91,7 @@ const getRoute = createRoute({
   security: SESSION_OR_SETUP_KEY,
   summary: "Get the business hours",
   request: { params: workspaceParams },
-  responses: { ...KEY_LIMITED, 200: answer, ...MEMBER_ERRORS },
+  responses: { ...KEY_LIMITED, 200: answer, ...RESTRICTED_READ },
 });
 
 const putRoute = createRoute({

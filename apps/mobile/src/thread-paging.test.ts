@@ -218,11 +218,16 @@ test("an answer that a newer one overtook changes nothing", async () => {
   expect(bodyOf("m3")).toBe("Second edit");
 });
 
+async function openHistory(count = 250) {
+  const server = new Server(count);
+  const hook = phone(server);
+  hook.open();
+  await vi.waitFor(() => expect(ids()).toHaveLength(PAGE));
+  return { server, ...hook };
+}
+
 test("older pages reach the first message, once each, and give the subject", async () => {
-  const server = new Server(250);
-  const { open, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadOlder } = await openHistory();
   await Promise.all([loadOlder("chat"), loadOlder("chat")]);
   expect(ids()).toEqual(idsFrom(51, 250));
   await loadOlder("chat");
@@ -233,10 +238,7 @@ test("older pages reach the first message, once each, and give the subject", asy
 });
 
 test("a find reads several pages and shows them together", async () => {
-  const server = new Server(450);
-  const { open, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadOlder } = await openHistory(450);
   const drawn = hooks.stored.length;
   await loadOlder("chat", 10);
   expect(ids()).toEqual(idsFrom(1, 450));
@@ -245,10 +247,7 @@ test("a find reads several pages and shows them together", async () => {
 });
 
 test("a new message and an edit arrive while an older page is slow, and the edit stays", async () => {
-  const server = new Server(250);
-  const { open, loadThread, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadThread, loadOlder } = await openHistory();
   const slow = Promise.withResolvers<void>();
   server.held = { accepts: (query) => query.startsWith("before"), until: slow.promise };
   const page = loadOlder("chat");
@@ -264,10 +263,7 @@ test("a new message and an edit arrive while an older page is slow, and the edit
 });
 
 test("an edit of a message that is not loaded comes with its page", async () => {
-  const server = new Server(250);
-  const { open, loadThread, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadThread, loadOlder } = await openHistory();
   server.edit("m60", "Edited");
   await loadThread("chat", false);
   expect(ids()).toEqual(idsFrom(151, 250));
@@ -276,10 +272,7 @@ test("an edit of a message that is not loaded comes with its page", async () => 
 });
 
 test("a retried reply that the server took long ago shows with its page, not above a gap", async () => {
-  const server = new Server(250);
-  const { open, keepMessage, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { keepMessage, loadOlder } = await openHistory();
   keepMessage({ id: "m60", seq: "60", conversationId: "chat" } as Message);
   expect(ids()).toEqual(idsFrom(151, 250));
   await loadOlder("chat");
@@ -325,10 +318,7 @@ test("a copy from a while ago shows at once, and its newest page replaces it", a
 });
 
 test("a conversation open for long renews its attachments and keeps the pages above", async () => {
-  const server = new Server(250);
-  const { open, loadThread, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadThread, loadOlder } = await openHistory();
   await loadOlder("chat");
   server.asked = [];
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11 * 60_000 });
@@ -342,10 +332,7 @@ test("a conversation open for long renews its attachments and keeps the pages ab
 });
 
 test("a restored server replaces the messages, and an older page on its way is dropped", async () => {
-  const server = new Server(250);
-  const { open, loadThread, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, loadThread, loadOlder } = await openHistory();
   const slow = Promise.withResolvers<void>();
   server.held = { accepts: (query) => query.startsWith("before"), until: slow.promise };
   const page = loadOlder("chat");
@@ -359,10 +346,7 @@ test("a restored server replaces the messages, and an older page on its way is d
 });
 
 test("a connection that drops in an older page keeps what is loaded, and the page loads later", async () => {
-  const server = new Server(250);
-  const { open, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { loadOlder } = await openHistory();
   vi.mocked(fetch).mockRejectedValueOnce(new Error("Network lost"));
   await loadOlder("chat");
   expect(failures).toEqual([expect.any(ConnectionError)]);
@@ -373,20 +357,14 @@ test("a connection that drops in an older page keeps what is loaded, and the pag
 });
 
 test("a server error in an older page waits for the operator to retry", async () => {
-  const server = new Server(250);
-  const { open, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { loadOlder } = await openHistory();
   vi.mocked(fetch).mockResolvedValueOnce(new Response("{}", { status: 500 }) as never);
   await loadOlder("chat");
   expect(older()).toBe("failed");
 });
 
 test("a page for a conversation that closed or signed out goes nowhere", async () => {
-  const server = new Server(250);
-  const { open, loadOlder, scopeRef } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { server, open, loadOlder, scopeRef } = await openHistory();
   for (const leave of [() => open("other"), () => (scopeRef.current = "")]) {
     const slow = Promise.withResolvers<void>();
     server.held = { accepts: (query) => /before=\d/.test(query), until: slow.promise };
@@ -423,10 +401,7 @@ test.each(["0.76", "0.59.0"] as const)(
 );
 
 test("a server that lost its older pages starts the history over", async () => {
-  const server = new Server(250);
-  const { open, loadOlder } = phone(server);
-  open();
-  await vi.waitFor(() => expect(ids()).toHaveLength(100));
+  const { loadOlder } = await openHistory();
   const old = new Server(250, "0.76");
   // Positions start at 1, so its first page reaches the one asked for.
   vi.mocked(fetch).mockImplementation((input) => old.answer(String(input)) as never);

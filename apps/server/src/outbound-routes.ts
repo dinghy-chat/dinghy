@@ -37,7 +37,6 @@ const sendRoute = createRoute({
     "The message waits on the contact. With `startConversation: on_reply`, it goes in a conversation when the visitor answers it. With `now`, it goes in one at once. `sendAt` or `delay` holds it until then, and `unless` cancels it when the contact matches at that time. A retry with the same `clientId`, and a send with a `dedupeKey` that this visitor already has, answer 200 with the first outbound message.",
   request: { params: workspaceParams, body: jsonBody(SendSchema) },
   responses: {
-    ...KEY_LIMITED,
     200: jsonAnswer("A retry, or a `dedupeKey` already used: the first outbound message", Answer),
     201: jsonAnswer("The new outbound message", Answer),
     ...MEMBER_WRITE_ERRORS,
@@ -78,11 +77,16 @@ const readRoute = createRoute({
   security: SESSION_OR_KEY,
   summary: "Get one outbound message",
   request: { params: itemParams },
-  responses: { ...KEY_LIMITED, 200: jsonAnswer("The outbound message", Answer), ...MEMBER_ERRORS },
+  responses: {
+    ...INVALID,
+    ...KEY_LIMITED,
+    200: jsonAnswer("The outbound message", Answer),
+    ...MEMBER_ERRORS,
+  },
 });
 
 const CANCEL_TEXT =
-  "A message that the visitor has not read ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already read, answered or ended stays as it is: read its `status`.";
+  "An unread message outside a conversation ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already in a conversation, read, answered or ended stays as it is.";
 
 const cancelRoute = createRoute({
   method: "post",
@@ -112,7 +116,7 @@ const cancelByKeyRoute = createRoute({
     ...KEY_LIMITED,
     200: jsonAnswer(
       "The outbound message after the cancel, or null",
-      z.object({ outboundMessage: OutboundMessageSchema.nullable() }),
+      z.object({ outboundMessage: z.union([OutboundMessageSchema, z.null()]) }),
     ),
     ...MEMBER_WRITE_ERRORS,
   },

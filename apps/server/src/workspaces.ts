@@ -30,7 +30,7 @@ export async function createWorkspace(
   db: Database,
   name: string,
   allowedOrigins: string[],
-  options: { active?: boolean } = {},
+  options?: { active?: boolean },
 ): Promise<NewWorkspace> {
   const created = workspaceKeys();
   await withWorkspace(db, created.id, (tx) =>

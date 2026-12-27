@@ -19,7 +19,6 @@ describe("the wait before the stream's next try", () => {
     vi.useRealTimers();
   });
 
-  /** Starts a wait, and returns a mock that is called when it ends. */
   function start(ms: number, online: AbortSignal) {
     const ended = vi.fn();
     void waitForRetry(ms, online).then(ended);

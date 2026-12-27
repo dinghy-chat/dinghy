@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { SignJWT } from "jose";
 import { pino } from "pino";
-import sharp from "sharp";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { until } from "../test/delivery.ts";
 import { AUTH_SECRET, fromSocket, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { addOperator, captureMail, signIn as signInWithLink } from "../test/operators.ts";
+import { hostToken } from "../test/host-tokens.ts";
+import { png } from "../test/images.ts";
+import { untilWaiting } from "../test/locks.ts";
+import { addOperator, captureMail, signedInOperator } from "../test/operators.ts";
+import { ORIGIN, asOperator as request } from "../test/requests.ts";
+import { SITE, widgetHeaders } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type AppOptions, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -29,8 +33,6 @@ import { createUploads } from "./uploads.ts";
 import { startWorker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const SITE = "https://app.example.com";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 const connections: Redis[] = [];
@@ -84,26 +86,16 @@ const send = (server: Server, token: string, socket: string, body = "Hello") =>
     `/v1/widget/${space.publicKey}/messages`,
     {
       method: "POST",
-      headers: {
-        origin: SITE,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(SITE, token),
       body: JSON.stringify({ clientId: randomUUID(), body }),
     },
     fromSocket(socket),
   );
 
-const makeOperator = (role: "owner" | "admin" | "member") =>
-  addOperator({
-    auth: auth(),
-    owner,
-    email: `${role}-${randomUUID()}@example.com`,
-    workspaceId: space.id,
-    role,
-  });
+const makeOperator = () => addOperator({ owner, workspaceId: space.id, role: "member" });
+const signIn = (app: Server, role: "admin" | "member") =>
+  signedInOperator({ app, auth: auth(), owner, workspaceId: space.id, role });
 
-/** Asks for a sign-in link from `socket`. */
 const askLink = (server: Server, email: string, socket: string, headers = {}) =>
   server.request(
     "/v1/auth/sign-in/magic-link",
@@ -115,22 +107,11 @@ const askLink = (server: Server, email: string, socket: string, headers = {}) =>
     fromSocket(socket),
   );
 
-const signIn = (server: Server, email: string) => signInWithLink(server, auth(), email);
-
 const asOperator = (server: Server, cookie: string, method: string, path: string, body?: unknown) =>
-  server.request(`/v1/operator/workspaces/${space.id}${path}`, {
-    method,
-    headers: {
-      cookie,
-      origin: ORIGIN,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  request(server, cookie, method, `/v1/operator/workspaces/${space.id}${path}`, body);
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker").db;
@@ -145,14 +126,12 @@ beforeEach(async () => {
   space = await createWorkspace(db, "Acme", [SITE]);
 });
 
+// 20 visitors an hour becomes 2.
+const small = { limitScale: 0.1 };
 describe("rate limits", () => {
-  // A small scale, so these tests reach a limit in a few requests. 20 visitors an hour becomes 2.
-  const small = { limitScale: 0.1 };
-
   test("a limit applies across two instances, and says when to return", async () => {
-    const shared = { ...small };
-    const first = makeApp({ ...shared, valkey: valkey() });
-    const second = makeApp({ ...shared, valkey: valkey() });
+    const first = makeApp({ ...small, valkey: valkey() });
+    const second = makeApp({ ...small, valkey: valkey() });
     const address = `198.51.100.${Math.floor(Math.random() * 200)}`;
     expect((await newVisitor(first, address)).status).toBe(201);
     expect((await newVisitor(second, address)).status).toBe(201);
@@ -213,7 +192,6 @@ describe("rate limits", () => {
 });
 
 describe("the client address behind a proxy", () => {
-  const small = { limitScale: 0.1 };
   const proxy = "10.0.0.1";
 
   test("visitors behind one proxy each have their own limit", async () => {
@@ -266,7 +244,7 @@ describe("the link request limits", () => {
 
   test("an attacker's requests do not stop the operator's own link from elsewhere", async () => {
     const server = linkApp();
-    const { email } = await makeOperator("member");
+    const { email } = await makeOperator();
     const attacker = randomAddress();
     for (let index = 0; index < 5; index++) {
       expect((await askLink(server, email, attacker)).status).toBe(200);
@@ -277,7 +255,7 @@ describe("the link request limits", () => {
 
   test("a forged X-Forwarded-For gives an attacker no new requests", async () => {
     const server = linkApp({ trustedProxyHops: 1 });
-    const { email } = await makeOperator("member");
+    const { email } = await makeOperator();
     const client = randomAddress();
     const attempt = (fake: string) =>
       askLink(server, email, "10.0.0.1", { "x-forwarded-for": `${fake}, ${client}` });
@@ -288,29 +266,23 @@ describe("the link request limits", () => {
   test("one address cannot ask for many accounts", async () => {
     const server = linkApp();
     const address = randomAddress();
-    let last = 0;
-    for (let index = 0; index < 31; index++) {
-      last = (await askLink(server, `nobody-${randomUUID()}@example.com`, address)).status;
-    }
-    expect(last).toBe(429);
+    const ask = () => askLink(server, `nobody-${randomUUID()}@example.com`, address);
+    for (let i = 0; i < 30; i++) expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(429);
   });
 
   test("many addresses still cannot flood one mailbox", async () => {
     const server = linkApp();
-    const { email } = await makeOperator("member");
-    let last = 0;
-    for (let index = 0; index < 21; index++) {
-      last = (await askLink(server, email, randomAddress())).status;
-    }
-    expect(last).toBe(429);
+    const { email } = await makeOperator();
+    const ask = () => askLink(server, email, randomAddress());
+    for (let i = 0; i < 20; i++) expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(429);
   });
 });
 
 describe("blocking a visitor", () => {
-  async function blockedWorld() {
-    const server = makeApp();
-    const { email } = await makeOperator("member");
-    const cookie = await signIn(server, email);
+  async function blockedWorld(server = makeApp()) {
+    const { cookie } = await signIn(server, "member");
     const address = "198.51.100.80";
     const { visitorId, token } = await visitorToken(server, address);
     const sent = await send(server, token, address);
@@ -359,35 +331,26 @@ describe("blocking a visitor", () => {
 
   test("a signed-in visitor at a blocked address is not affected", async () => {
     const { server, address } = await blockedWorld();
-    const now = Math.floor(Date.now() / 1000);
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(space.publicKey)
-      .setSubject("office-colleague")
-      .setIssuedAt(now)
-      .setExpirationTime(now + 600)
-      .sign(new TextEncoder().encode(space.signingSecret));
+    const token = await hostToken(space, "office-colleague");
     expect((await send(server, token, address)).status).toBe(201);
   });
 
   test("a signed-in visitor can be blocked, by identity and with no address block", async () => {
     const server = makeApp();
-    const { email } = await makeOperator("member");
-    const cookie = await signIn(server, email);
-    const now = Math.floor(Date.now() / 1000);
-    const tokenFor = () =>
-      new SignJWT({})
-        .setProtectedHeader({ alg: "HS256" })
-        .setAudience(space.publicKey)
-        .setSubject("abusive-user")
-        .setIssuedAt(now)
-        .setExpirationTime(now + 600)
-        .sign(new TextEncoder().encode(space.signingSecret));
-    const sent = await send(server, await tokenFor(), "198.51.100.90");
+    const { cookie } = await signIn(server, "member");
+    const tokenFor = () => hostToken(space, "abusive-user", { jti: randomUUID() });
+    const first = await tokenFor();
+    const sent = await send(server, first, "198.51.100.90");
+    expect(sent.status).toBe(201);
     const { conversationId } = (await sent.json()) as { conversationId: string };
-    await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {});
+    expect(
+      (await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {}))
+        .status,
+    ).toBe(200);
     // A new token and a new address are the same identity.
-    expect((await send(server, await tokenFor(), "198.51.100.91")).status).toBe(403);
+    const replacement = await tokenFor();
+    expect(replacement).not.toBe(first);
+    expect((await send(server, replacement, "198.51.100.91")).status).toBe(403);
     expect((await newVisitor(server, "198.51.100.90")).status).toBe(201);
     expect(await owner.select().from(ipBlock).where(eq(ipBlock.workspaceId, space.id))).toEqual([]);
   });
@@ -405,31 +368,30 @@ describe("blocking a visitor", () => {
   test("two visitors at one address: unblocking one leaves the other's block", async () => {
     const { server, cookie, address, path } = await blockedWorld();
     // A second visitor at the same address, from before the block.
-    const second = await (async () => {
-      await owner.execute(
-        sql`update ip_block set expires_at = now() - interval '1 second' where workspace_id = ${space.id}`,
-      );
-      const made = await visitorToken(server, address);
-      const sent = await send(server, made.token, address);
-      const { conversationId } = (await sent.json()) as { conversationId: string };
-      await owner.execute(
-        sql`update ip_block set expires_at = now() + interval '1 hour' where workspace_id = ${space.id}`,
-      );
-      await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {});
-      return `/conversations/${conversationId}/block`;
-    })();
-    await asOperator(server, cookie, "DELETE", second);
+    await owner.execute(
+      sql`update ip_block set expires_at = now() - interval '1 second' where workspace_id = ${space.id}`,
+    );
+    const made = await visitorToken(server, address);
+    const sent = await send(server, made.token, address);
+    const { conversationId } = (await sent.json()) as { conversationId: string };
+    await owner.execute(
+      sql`update ip_block set expires_at = now() + interval '1 hour' where workspace_id = ${space.id}`,
+    );
+    const second = `/conversations/${conversationId}/block`;
+    expect((await asOperator(server, cookie, "POST", second, {})).status).toBe(200);
+    expect((await asOperator(server, cookie, "DELETE", second)).status).toBe(200);
     // The first is still blocked, so clearing a browser at this address still does not help.
     expect((await newVisitor(server, address)).status).toBe(403);
-    await asOperator(server, cookie, "DELETE", path);
+    expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
     expect((await newVisitor(server, address)).status).toBe(201);
   });
 
   test("a visitor with no conversation left is listed, and can be unblocked", async () => {
     const { server, cookie, address, token, visitorId, conversationId } = await blockedWorld();
-    const admin = await makeOperator("admin");
-    const adminCookie = await signIn(server, admin.email);
-    await asOperator(server, adminCookie, "DELETE", `/conversations/${conversationId}`);
+    const { cookie: adminCookie } = await signIn(server, "admin");
+    expect(
+      (await asOperator(server, adminCookie, "DELETE", `/conversations/${conversationId}`)).status,
+    ).toBe(200);
     const listed = await asOperator(server, cookie, "GET", "/blocked-visitors");
     const { visitors } = (await listed.json()) as { visitors: { id: string }[] };
     expect(visitors.map((one) => one.id)).toEqual([visitorId]);
@@ -444,7 +406,7 @@ describe("blocking a visitor", () => {
   });
 
   test("pruning one expired block leaves another visitor's live block at that address", async () => {
-    const { server, cookie, address, visitorId } = await blockedWorld();
+    const { server, cookie, address } = await blockedWorld();
     // The second block came later, so the first runs out first.
     await owner.execute(
       sql`update ip_block set expires_at = now() - interval '1 second' where workspace_id = ${space.id}`,
@@ -452,11 +414,10 @@ describe("blocking a visitor", () => {
     const made = await visitorToken(server, address);
     const sent = await send(server, made.token, address);
     const { conversationId } = (await sent.json()) as { conversationId: string };
-    await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {});
-    await owner.execute(
-      sql`update ip_block set expires_at = now() - interval '1 second'
-          where workspace_id = ${space.id} and visitor_id = ${visitorId}`,
-    );
+    expect(
+      (await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {}))
+        .status,
+    ).toBe(200);
     await pruneOnce(workerDb, new Date(0));
     const left = await owner.select().from(ipBlock).where(eq(ipBlock.workspaceId, space.id));
     expect(left.map((row) => row.visitorId)).toEqual([made.visitorId]);
@@ -465,8 +426,7 @@ describe("blocking a visitor", () => {
 
   test("every blocked visitor can be reached, past the first page", async () => {
     const server = makeApp();
-    const { email } = await makeOperator("member");
-    const cookie = await signIn(server, email);
+    const { cookie } = await signIn(server, "member");
     const ids = Array.from({ length: 55 }, () => randomUUID());
     await owner.insert(visitor).values(
       ids.map((id, index) => ({
@@ -507,24 +467,14 @@ describe("blocking a visitor", () => {
 
   test("a blocked visitor cannot upload an image, and nothing is stored", async () => {
     const directory = await mkdtemp(join(tmpdir(), "dinghy-safety-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
     const uploads = createUploads({
       store: localStore(directory),
       secret: AUTH_SECRET,
       publicUrl: PUBLIC_URL,
     });
-    const server = makeApp({ uploads });
-    const { email } = await makeOperator("member");
-    const cookie = await signIn(server, email);
-    const address = "198.51.100.83";
-    const { token } = await visitorToken(server, address);
-    const sent = await send(server, token, address);
-    const { conversationId } = (await sent.json()) as { conversationId: string };
-    await asOperator(server, cookie, "POST", `/conversations/${conversationId}/block`, {});
-    const body = await sharp({
-      create: { width: 2, height: 2, channels: 3, background: "#123456" },
-    })
-      .png()
-      .toBuffer();
+    const { server, address, token } = await blockedWorld(makeApp({ uploads }));
+    const body = await png(2, 2);
     const refused = await server.request(
       `/v1/widget/${space.publicKey}/uploads?clientId=${randomUUID()}`,
       {
@@ -544,8 +494,7 @@ describe("deleting a conversation", () => {
   function flakyStore(inner: ObjectStore) {
     const state = { down: false, deletes: 0 };
     const store: ObjectStore = {
-      put: (key, bytes, type) => inner.put(key, bytes, type),
-      get: (key) => inner.get(key),
+      ...inner,
       async delete(key) {
         state.deletes += 1;
         if (state.down) throw new Error("The object store is down");
@@ -557,6 +506,7 @@ describe("deleting a conversation", () => {
 
   async function world() {
     const directory = await mkdtemp(join(tmpdir(), "dinghy-delete-"));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
     const flaky = flakyStore(localStore(directory));
     const uploads = createUploads({
       store: flaky.store,
@@ -564,17 +514,12 @@ describe("deleting a conversation", () => {
       publicUrl: PUBLIC_URL,
     });
     const server = makeApp({ uploads });
-    const admin = await makeOperator("admin");
-    const cookie = await signIn(server, admin.email);
+    const { cookie } = await signIn(server, "admin");
     const address = "198.51.100.84";
     const { token } = await visitorToken(server, address);
     const sent = await send(server, token, address, "Private text");
     const { conversationId } = (await sent.json()) as { conversationId: string };
-    const body = await sharp({
-      create: { width: 2, height: 2, channels: 3, background: "#123456" },
-    })
-      .png()
-      .toBuffer();
+    const body = await png(2, 2);
     const uploaded = await server.request(
       `/v1/widget/${space.publicKey}/uploads?clientId=${randomUUID()}`,
       {
@@ -593,8 +538,12 @@ describe("deleting a conversation", () => {
     (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) =>
       entry.isFile(),
     );
-  const worker = (store: ObjectStore) =>
-    startWorker({
+  async function withWorker(
+    store: ObjectStore,
+    check: () => Promise<void>,
+    deleteTimeoutMs?: number,
+  ) {
+    const running = startWorker({
       db: workerDb,
       appDb: db,
       logger,
@@ -603,12 +552,12 @@ describe("deleting a conversation", () => {
       secret: AUTH_SECRET,
       pollMs: 20,
       retryMs: 5,
+      ...(deleteTimeoutMs !== undefined && { deleteTimeoutMs }),
     });
-  async function until(check: () => Promise<boolean>, what: string) {
-    const deadline = Date.now() + 8000;
-    while (!(await check())) {
-      if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-      await new Promise((resolve) => setTimeout(resolve, 15));
+    try {
+      await check();
+    } finally {
+      await running.stop();
     }
   }
   const queued = () =>
@@ -636,9 +585,7 @@ describe("deleting a conversation", () => {
     // The file stays until the worker runs.
     expect(await files(directory)).toHaveLength(1);
     expect(await queued()).toHaveLength(1);
-    const running = worker(store);
-    await until(async () => (await queued()).length === 0, "the delete");
-    await running.stop();
+    await withWorker(store, () => until(async () => (await queued()).length === 0, "the delete"));
     expect(await files(directory)).toEqual([]);
   });
 
@@ -646,31 +593,27 @@ describe("deleting a conversation", () => {
     const { server, cookie, path, directory, store, state } = await world();
     state.down = true;
     expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
-    const running = worker(store);
-    await until(async () => state.deletes >= 4, "several failed attempts");
-    expect(await queued()).toHaveLength(1);
-    expect(await files(directory)).toHaveLength(1);
+    await withWorker(store, async () => {
+      await until(async () => state.deletes >= 4, "several failed attempts");
+      expect(await queued()).toHaveLength(1);
+      expect(await files(directory)).toHaveLength(1);
 
-    state.down = false;
-    await until(async () => (await queued()).length === 0, "the delete");
-    await running.stop();
+      state.down = false;
+      await until(async () => (await queued()).length === 0, "the delete");
+    });
     expect(await files(directory)).toEqual([]);
   });
 
   test("a stopped worker leaves the delete for the next one", async () => {
     const { server, cookie, path, directory, store, state } = await world();
     state.down = true;
-    await asOperator(server, cookie, "DELETE", path);
-    const first = worker(store);
-    await until(async () => state.deletes >= 1, "a failed attempt");
-    await first.stop();
+    expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
+    await withWorker(store, () => until(async () => state.deletes >= 1, "a failed attempt"));
     state.down = false;
     await owner.execute(
       sql`update storage_deletion set claimed_until = null, next_attempt_at = now()`,
     );
-    const second = worker(store);
-    await until(async () => (await queued()).length === 0, "the delete");
-    await second.stop();
+    await withWorker(store, () => until(async () => (await queued()).length === 0, "the delete"));
     expect(await files(directory)).toEqual([]);
   });
 
@@ -684,20 +627,8 @@ describe("deleting a conversation", () => {
         return new Promise<void>(() => {});
       },
     };
-    await asOperator(server, cookie, "DELETE", path);
-    const running = startWorker({
-      db: workerDb,
-      appDb: db,
-      logger,
-      store: stalled,
-      publicUrl: PUBLIC_URL,
-      secret: AUTH_SECRET,
-      pollMs: 20,
-      retryMs: 1,
-      deleteTimeoutMs: 30,
-    });
-    await until(async () => calls >= 3, "several attempts");
-    await running.stop();
+    expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
+    await withWorker(stalled, () => until(async () => calls >= 3, "several attempts"), 30);
     expect(await queued()).toHaveLength(1);
   });
 
@@ -738,7 +669,7 @@ describe("deleting a conversation", () => {
         sql`select event_seq from workspace where id = ${space.id} for no key update`,
       );
       deleting = Promise.resolve(asOperator(server, cookie, "DELETE", path));
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await untilWaiting(owner);
       await tx.execute(sql`select 1 from conversation where id = ${conversationId} for key share`);
     });
     expect((await deleting)?.status).toBe(200);
@@ -749,14 +680,13 @@ describe("deleting a conversation", () => {
     const url = new URL(image.url);
     const local = `${url.pathname}${url.search}`;
     expect((await server.request(local)).status).toBe(200);
-    await asOperator(server, cookie, "DELETE", path);
+    expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
     expect((await server.request(local)).status).toBe(404);
   });
 
   test("a member cannot delete, and a second delete finds nothing", async () => {
     const { server, cookie, path } = await world();
-    const agent = await makeOperator("member");
-    const agentCookie = await signIn(server, agent.email);
+    const { cookie: agentCookie } = await signIn(server, "member");
     expect((await asOperator(server, agentCookie, "DELETE", path)).status).toBe(403);
     expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
     expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(404);
@@ -764,7 +694,7 @@ describe("deleting a conversation", () => {
 
   test("the visitor's next message starts a new conversation", async () => {
     const { server, cookie, path, conversationId, token, address } = await world();
-    await asOperator(server, cookie, "DELETE", path);
+    expect((await asOperator(server, cookie, "DELETE", path)).status).toBe(200);
     const next = await send(server, token, address, "Are you there?");
     expect(next.status).toBe(201);
     const body = (await next.json()) as { conversationId: string };
@@ -772,10 +702,13 @@ describe("deleting a conversation", () => {
     const read = await server.request(`/v1/widget/${space.publicKey}/messages`, {
       headers: { origin: SITE, authorization: `Bearer ${token}` },
     });
-    expect(await read.text()).not.toContain("Private text");
+    expect(read.status).toBe(200);
+    const history = await read.text();
+    expect(history).toContain("Are you there?");
+    expect(history).not.toContain("Private text");
   });
 
-  test("the app role can queue a deletion and cannot read the queue", async () => {
+  test("the app role cannot read the deletion queue", async () => {
     await expect(db.select().from(storageDeletion)).rejects.toThrow();
   });
 });

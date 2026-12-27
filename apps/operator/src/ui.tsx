@@ -16,7 +16,7 @@ import { navigate } from "./nav.ts";
 import { countryName, flag } from "./place.ts";
 import { PageSkeleton } from "./skeleton.tsx";
 import { type TextId, t } from "./text.ts";
-import { toast } from "./toast.tsx";
+import { copy, toast } from "./toast.tsx";
 
 export const ROLE_TEXT: Record<Role, TextId> = {
   owner: "roleOwner",
@@ -120,7 +120,6 @@ export function Modal({
   );
 }
 
-/** A modal form with a title, help text, the fields, an error and a Cancel and submit row. */
 export function FormDialog({
   title,
   help,
@@ -191,7 +190,6 @@ export function StatusNote({ text }: { text: TextId | null }) {
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp";
 
-/** The words of one image upload, such as the logo's. */
 export interface UploadText {
   upload: TextId;
   replace: TextId;
@@ -219,6 +217,7 @@ export function ImageUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TextId | null>(null);
   const change = async (save: () => Promise<unknown>) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -243,7 +242,7 @@ export function ImageUpload({
             onDragOver={(event) => {
               if (!event.dataTransfer.types.includes("Files")) return;
               event.preventDefault();
-              setDropping(true);
+              if (!busy) setDropping(true);
             }}
             onDragLeave={() => setDropping(false)}
             onDrop={(event) => {
@@ -276,6 +275,7 @@ export function ImageUpload({
           ref={picker}
           id={fieldId}
           type="file"
+          disabled={busy}
           accept={IMAGE_TYPES}
           hidden
           aria-label={t(text.upload)}
@@ -298,21 +298,18 @@ export function ImageUpload({
   );
 }
 
-/** How long a copy control says it copied. */
 const COPIED_MS = 2000;
 
-/** Copies `value` on demand, and is true for a moment after. */
 function useCopy(value: string): [done: boolean, copy: () => void] {
   const [done, setDone] = useState(false);
-  const copy = () =>
-    void navigator.clipboard.writeText(value).then(() => {
-      setDone(true);
-      setTimeout(() => setDone(false), COPIED_MS);
-    });
-  return [done, copy];
+  const write = async () => {
+    if (!(await copy(value))) return;
+    setDone(true);
+    setTimeout(() => setDone(false), COPIED_MS);
+  };
+  return [done, write];
 }
 
-/** A value in running text, in bold, that copies itself when clicked. */
 function CopyText({ value }: { value: string }) {
   const [done, copy] = useCopy(value);
   return (
@@ -328,7 +325,6 @@ function CopyText({ value }: { value: string }) {
   );
 }
 
-/** A small icon button that copies a value. The label names what it copies. */
 export function CopyIcon({ value, label }: { value: string; label: string }) {
   const [done, copy] = useCopy(value);
   return (
@@ -336,7 +332,6 @@ export function CopyIcon({ value, label }: { value: string; label: string }) {
       type="button"
       className="icon-button copy-icon"
       aria-label={done ? t("copied") : label}
-      title={done ? t("copied") : label}
       onClick={copy}
     >
       <Icon name={done ? "check" : "copy"} size={14} />
@@ -344,7 +339,6 @@ export function CopyIcon({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** An ID, such as the site's user ID: monospace, cut to its line, with a button that copies it. */
 export function CopyId({ value, label }: { value: string; label: TextId }) {
   return (
     <p className="copy-id">
@@ -356,8 +350,8 @@ export function CopyId({ value, label }: { value: string; label: TextId }) {
 
 export function CopyButton({
   value,
-  label = t("copy"),
   text = t("copy"),
+  label = text,
 }: {
   value: string;
   label?: string;
@@ -381,7 +375,6 @@ export function CopyButton({
 /** The longest name the server takes, for a workspace or an operator. */
 const NAME_MAX_LENGTH = 100;
 
-/** A name with its own Save, such as the workspace's or the operator's. */
 export function NameField({
   label,
   name,
@@ -404,7 +397,7 @@ export function NameField({
     setError(null);
     try {
       await onSave(trimmed);
-      setTyped(trimmed);
+      setTyped((current) => (current === typed ? trimmed : current));
       toast("saved");
     } catch (failure) {
       setError(failureText(failure, {}));
@@ -439,7 +432,6 @@ export function NameField({
   );
 }
 
-/** A value to copy, such as a secret shown once or an invite link, under a line about it. */
 export function CopyField({
   hint,
   label,
@@ -494,13 +486,11 @@ export function DeleteButton({
   );
 }
 
-/** Where the docs live. Each link names a page and, often, a section on it. */
 export const DOCS_URL = "https://dinghy.chat/docs/";
 
-/** A section of the docs, such as `api#webhooks`, and the words of its link. */
+/** A section of the docs, such as `webhooks#webhooks`, and the words of its link. */
 export type Doc = { path: string; text: TextId };
 
-/** A link to the docs, in a new tab, with a book so it reads as documentation. */
 export function DocLink({ path, text }: Doc) {
   return (
     <a className="doc-link" href={`${DOCS_URL}${path}`} target="_blank" rel="noopener noreferrer">
@@ -517,7 +507,6 @@ interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "value"
   hint?: string;
   /** A sentence or two, which a one-line box would cut off on a phone. */
   multiline?: boolean;
-  /** A button that puts an emoji in the text. */
   emoji?: boolean;
   value: string;
   onChange(value: string): void;
@@ -635,8 +624,7 @@ export function TypeToConfirm({
 /** The emoji button and its grid. The caller puts the picked emoji where its caret is. */
 export function EmojiButton({ onPick }: { onPick(emoji: string): void }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  // A click anywhere else closes it.
+  const root = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (event: PointerEvent) => {
@@ -646,28 +634,29 @@ export function EmojiButton({ onPick }: { onPick(emoji: string): void }) {
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
   return (
-    <div className="emoji-picker" ref={root}>
+    <fieldset
+      className="emoji-picker"
+      aria-label={t("emoji")}
+      ref={root}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        // Leave the surrounding dialog open.
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }}
+    >
       <button
         type="button"
         className="icon-button"
         aria-label={t("emoji")}
-        title={t("emoji")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
         <Icon name="smiley" />
       </button>
       {open && (
-        <fieldset
-          className="emoji-grid"
-          aria-label={t("emoji")}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            // Escape closes the grid, and nothing behind it.
-            event.stopPropagation();
-            setOpen(false);
-          }}
-        >
+        <div className="emoji-grid">
           {EMOJIS.map((emoji) => (
             <button
               key={emoji}
@@ -680,9 +669,9 @@ export function EmojiButton({ onPick }: { onPick(emoji: string): void }) {
               {emoji}
             </button>
           ))}
-        </fieldset>
+        </div>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -810,10 +799,6 @@ export function Tip({ text, children }: { text: string; children(tipId: string):
   );
 }
 
-/**
- * A page inside the white panel: a large title, one line of context, and the page's actions on the
- * right as pills.
- */
 export function Page({
   title,
   context,
@@ -833,7 +818,6 @@ export function Page({
   );
 }
 
-/** One choice of a Choices control, with an icon before its words if it has one. */
 export type Option<T> = {
   value: T;
   label: TextId;
@@ -890,7 +874,6 @@ export function Choices<T extends string>({
   );
 }
 
-/** One card of OptionCards: a small drawing or icon, its words and a line of help. */
 export type OptionCard<T> = { value: T; label: TextId; hint: TextId; art: ReactNode };
 
 /**
@@ -934,7 +917,6 @@ export function OptionCards<T extends string>({
   );
 }
 
-/** The title, its line of context and the actions, at the top of a page or of the inbox list. */
 export function PageHead({
   title,
   context,
@@ -955,10 +937,7 @@ export function PageHead({
   );
 }
 
-/**
- * One row of a page: a title, its help and its docs on the left, the controls on the right, and a
- * thin line between rows. A danger row, for what cannot be undone, has a red outline.
- */
+/** Use danger for actions that cannot be undone. */
 export function PageRow({
   title,
   help,
@@ -968,7 +947,6 @@ export function PageRow({
 }: {
   title: ReactNode;
   help?: string | undefined;
-  /** The docs sections that explain the row, as links under its help. */
   docs?: Doc[];
   danger?: boolean;
   children: ReactNode;
@@ -987,10 +965,6 @@ export function PageRow({
   );
 }
 
-/**
- * One line of a settings form, such as Appearance or Business hours: the label and its hint on
- * the left, the control on the right.
- */
 export function SettingRow({
   label,
   hint,
@@ -1000,8 +974,7 @@ export function SettingRow({
 }: {
   label: string;
   hint?: string | undefined;
-  /** A docs section that explains the setting, as a link under the hint. */
-  doc?: { path: string; text: TextId } | undefined;
+  doc?: Doc | undefined;
   /** The control goes under the label, for a control too wide to share the line. */
   stacked?: boolean;
   /** The control, which names the hint with this ID, so a screen reader reads it too. */
@@ -1024,7 +997,6 @@ export function SettingRow({
   );
 }
 
-/** An on or off setting, as a switch, with a hint under its label. */
 export function Switch({
   label,
   hint,

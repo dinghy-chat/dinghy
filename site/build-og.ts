@@ -18,7 +18,6 @@ import { stylesheet } from "./styles.ts";
 
 /** A made-up origin, so the card loads the site's files by their root-relative paths. */
 const ORIGIN = "http://og.dinghy.test";
-/** How many cards render at the same time. */
 const TABS = 8;
 
 const STYLE = `

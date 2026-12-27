@@ -1,6 +1,5 @@
 /** @jsxImportSource preact */
-// The chat's panel, as pieces that hold no state of their own. The chat puts them together, and so
-// does the operator app's preview of the Widget tab, so both show the same widget.
+// The chat and the operator app's preview share the panel so both show the same widget.
 import { Fragment, h, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Attachment, LinkCard } from "./client.ts";
@@ -54,12 +53,12 @@ export const CSS = `
 .scene small+small::before{content:none}
 .logo{flex:none;width:36px;height:36px;border-radius:10px;object-fit:contain;background:#fff}
 .log{flex:1;display:flex;flex-direction:column;gap:7px;padding:20px 16px;overflow-y:auto;background:var(--sand)}
-.history,.entry{display:flex;flex-direction:column;gap:7px;flex:none}.history{min-height:100%;gap:0}.history>:not(:first-child){margin-top:7px}.entry{gap:4px}.entry+.entry{margin-top:4px}.entry+.turn{margin-top:16px}.entry .who{margin-top:0}.jump{align-self:center;background:var(--primary);color:var(--d-primary-text,#fff);border:0;border-radius:20px;padding:7px 14px;font:inherit;cursor:pointer}
+.history,.entry{display:flex;flex-direction:column;flex:none}.history{min-height:100%}.history>:not(:first-child){margin-top:7px}.entry{gap:4px}.entry+.entry{margin-top:4px}.entry+.turn{margin-top:16px}.entry .who{margin-top:0}.jump{align-self:center;background:var(--primary);color:var(--d-primary-text,#fff);border:0;border-radius:20px;padding:7px 14px;font:inherit;cursor:pointer}
 .empty{margin:auto 0;display:grid;justify-items:center;gap:12px;color:var(--mute);text-align:center}
 .empty p{margin:0}
 .pond{position:relative;display:block;border:0;padding:0;background:transparent;line-height:0;cursor:pointer;border-radius:8px}.pond:disabled{visibility:hidden;width:220px;height:156px}.pond canvas{display:block;image-rendering:pixelated}.pond .gull-flyer{position:absolute;top:0;left:0;pointer-events:none}.pond[hidden],.pond [hidden]{display:none}
 .email-slot{display:flow-root;flex:none}.email-slot:empty{display:none}.entry .email-slot:not(:empty){margin-top:8px}
-.msg{font-size:15px;align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
+.msg{position:relative;font-size:15px;align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
 .msg :where(p,ul,ol,pre,blockquote){margin:0}.msg blockquote{padding:6px 10px;border-radius:10px;background:rgb(127 127 127/.14)}.msg>*+*{margin-top:10px}.msg ul,.msg ol{padding-left:20px}
 .msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;white-space:pre-wrap}.msg a{color:inherit}
 .doc{display:flex;align-items:center;gap:8px;text-decoration:none}.doc>*+*{margin-top:0}.doc span{min-width:0}.doc small{flex:none;opacity:.7}
@@ -67,27 +66,25 @@ export const CSS = `
 .note{align-self:center;margin:6px 0;font-size:12px;line-height:16px;color:var(--mute);text-align:center}
 .state{font-size:12.5px;line-height:16px;color:var(--mute);align-self:flex-end}
 .bad{color:var(--bad)}
-.action{display:grid;place-items:center;font:inherit;font-weight:600;flex:none;min-height:44px;min-width:44px;padding:0 14px;border:0;border-radius:22px;cursor:pointer;background:var(--d-accent,${ACCENT});color:var(--d-accent-text,#fff)}
-.action:hover{filter:brightness(.92)}
+.action{display:grid;place-items:center;font:inherit;font-weight:600;flex:none;min-height:44px;min-width:44px;padding:0 14px;border:0;border-radius:22px;cursor:pointer}
 .duo{fill:var(--d-accent,${ACCENT});opacity:.3}
-.x{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer;opacity:.85}
+.x,.tool{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;background:none;cursor:pointer}
+.x{border-radius:8px;color:inherit;opacity:.85}
 .x:hover{opacity:1;background:rgb(255 255 255/.16)}
 .retry{font:inherit;border:0;padding:0;background:transparent;cursor:pointer;color:var(--bad);font-size:12.5px;line-height:16px;text-decoration:underline;align-self:flex-end}
 button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 input:focus-visible{outline:2px solid #1f6bff;outline-offset:-1px}
 .head button:focus-visible{outline-color:currentColor}
-form{display:flex;align-items:flex-end;gap:10px;padding:10px 12px 12px;border-top:1px solid var(--line)}
 input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--fog);border:1px solid transparent;border-radius:22px;padding:11px 16px}
-.compose{display:block;padding:12px 16px 6px;border:0}
+.compose{position:relative;display:block;padding:12px 16px 6px;border:0}
 .box{display:flex;align-items:flex-end;gap:4px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.05)}
 .box:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
 textarea{flex:1;min-width:0;max-height:117px;margin:0 2px;padding:5px 0;font:inherit;color:inherit;background:none;border:0;outline:0;resize:none}
-.tool{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:none;color:var(--mute);cursor:pointer}
+.tool{border-radius:9px;color:var(--mute)}
 .tool:hover{background:var(--fog);color:var(--ink)}
 .tool .duo{fill:currentColor;opacity:.2}
-.send:enabled{background:var(--d-accent,${ACCENT});color:var(--d-accent-text,#fff)}
-.send:enabled:hover{filter:brightness(.92)}
-.msg{position:relative}
+.action,.send:enabled{background:var(--d-accent,${ACCENT});color:var(--d-accent-text,#fff)}
+.action:hover,.send:enabled:hover{filter:brightness(.92)}
 .re{position:absolute;left:100%;top:50%;margin:-16px 0 0 2px;opacity:0}
 .msg:hover .re,.re:focus-visible{opacity:1}
 @media (hover:none){.re{opacity:.7}}
@@ -117,7 +114,7 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .opened{display:none!important}
 .badge{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:#e5352b;color:#fff;box-shadow:0 0 0 2px #fff;font:700 12px/22px system-ui,sans-serif;text-align:center}
 .panel.drop{outline:3px dashed var(--d-accent,${ACCENT});outline-offset:-6px}
-.compose{position:relative}.tray{max-height:min(140px,25vh);overflow:auto}.staged{display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--fog);border-radius:8px;margin-bottom:4px}.staged>div{flex:1;min-width:0;overflow-wrap:anywhere}.staged small{display:block}.staged canvas{width:36px;height:36px;object-fit:contain}.tool:disabled{opacity:.55;cursor:default}
+.tray{max-height:min(140px,25vh);overflow:auto}.staged{display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--fog);border-radius:8px;margin-bottom:4px}.staged>div{flex:1;min-width:0;overflow-wrap:anywhere}.staged small{display:block}.staged canvas{width:36px;height:36px;object-fit:contain}.tool:disabled{opacity:.55;cursor:default}
 .emojis{position:absolute;left:8px;right:8px;bottom:100%;margin:0;min-width:0;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgb(13 34 64/.18)}
 .emojis button{height:36px;padding:0;border:0;border-radius:8px;background:none;font-size:20px;cursor:pointer}
 .emojis button:hover{background:var(--fog)}
@@ -278,17 +275,20 @@ export function emailLayout(
   return { form: ask === "after_first" && chatted, composer: true };
 }
 
-/** A cross that closes what it sits on: the chat, or a message's card. */
-export function CloseButton({ label, onClick }: { label: string; onClick(): void }) {
+/** The panel and cards share the same close, back and help controls. */
+export function PanelButton({
+  label,
+  onClick,
+  path = "M18 6 6 18M6 6l12 12",
+}: {
+  label: string;
+  onClick(): void;
+  path?: string;
+}) {
   return (
     <button type="button" class="x" aria-label={label} onClick={onClick}>
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-        <path
-          d="M18 6 6 18M6 6l12 12"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-        />
+        <path d={path} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
       </svg>
     </button>
   );
@@ -304,7 +304,7 @@ function Face({ name, pictureUrl, bot = false }: TeamFace & { bot?: boolean }) {
           <path d={BOT_ICON} />
         </svg>
       ) : (
-        name.slice(0, 1).toUpperCase()
+        [...name][0]?.toUpperCase()
       )}
     </span>
   );
@@ -412,19 +412,13 @@ export function ChatHead({
         </span>
       )}
       {onHelp && (
-        <button type="button" class="x" aria-label={t("help")} onClick={onHelp}>
-          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3q-1 .5-1 1.7m0 3v.01"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            />
-          </svg>
-        </button>
+        <PanelButton
+          label={t("help")}
+          onClick={onHelp}
+          path="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3q-1 .5-1 1.7m0 3v.01"
+        />
       )}
-      {onClose !== undefined && <CloseButton label={t("close")} onClick={onClose} />}
+      {onClose !== undefined && <PanelButton label={t("close")} onClick={onClose} />}
     </div>
   );
 }

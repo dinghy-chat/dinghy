@@ -35,7 +35,7 @@ jobs:
       # The repository does not require it, so this keeps every action pinned to a full commit SHA.
       - name: Every action is pinned to a commit
         run: |
-          unpinned="$(grep -rhE '^\s*-?\s*uses:' .github/workflows | grep -vE 'uses: *\./|@[0-9a-f]{40}( |$)' || true)"
+          unpinned="$(grep -rhE '^\s*-?\s*uses:' .github/workflows .github/actions | grep -vE 'uses: *\./|@[0-9a-f]{40}( |$)' || true)"
           if [ -n "$unpinned" ]; then echo "Pin these to a commit SHA:"; echo "$unpinned"; exit 1; fi
       - name: Docs that name a changed file
         if: github.event_name == 'pull_request'

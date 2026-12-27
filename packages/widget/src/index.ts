@@ -120,14 +120,14 @@ export function init(options: InitOptions): DinghyApi {
   const script = document.createElement("script");
   script.src = new URL("widget/loader.js", base).href;
   script.async = true;
-  const attributes: [string, string | number | undefined][] = [
+  const attributes: [string, string | number | boolean | undefined][] = [
     ["key", options.key],
     ["primary", options.primary],
     ["accent", options.accent],
     ["position", options.position],
     ["offset-x", options.offsetX],
     ["offset-y", options.offsetY],
-    ["mascot", options.mascot === undefined ? undefined : String(options.mascot)],
+    ["mascot", options.mascot],
     ["launcher", options.launcher === false ? "hidden" : undefined],
     ["locale", options.locale],
   ];

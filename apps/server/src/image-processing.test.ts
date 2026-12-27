@@ -5,11 +5,13 @@ import { imageFormat, MAX_BYTES, processImage, smallCopy } from "./uploads.ts";
 
 describe("processing an image", () => {
   test.each([
-    ["PNG", png, "image/png"],
-    ["JPEG", jpeg, "image/jpeg"],
-    ["WebP", webp, "image/webp"],
-  ])("a %s keeps its format", async (_name, make, type) => {
-    const result = await processImage(await make());
+    ["png", png, "image/png"],
+    ["jpeg", jpeg, "image/jpeg"],
+    ["webp", webp, "image/webp"],
+  ])("a %s keeps its format", async (format, make, type) => {
+    const bytes = await make();
+    expect(imageFormat(bytes)).toBe(format);
+    const result = await processImage(bytes);
     expect(result).toMatchObject({ contentType: type, width: 40, height: 20 });
   });
 
@@ -39,14 +41,6 @@ describe("processing an image", () => {
     ["a RIFF that is not WebP", Buffer.from("RIFF\0\0\0\0WAVEfmt ")],
   ])("%s never reaches the decoder", (_name, bytes) => {
     expect(imageFormat(bytes)).toBeNull();
-  });
-
-  test.each([
-    ["png", png],
-    ["jpeg", jpeg],
-    ["webp", webp],
-  ])("the first bytes of a %s name its format", async (format, make) => {
-    expect(imageFormat(await make())).toBe(format);
   });
 
   test("a truncated image is refused", async () => {

@@ -37,17 +37,16 @@ export const sameFilter = (one: Filter, other: Filter) =>
 export function filterInAddress(search = location.search): Filter {
   const params = new URLSearchParams(search);
   const scope = params.get("queue");
-  const queue =
-    params.get("view") === "closed"
-      ? null
-      : scope === "personal" || scope === "waiting" || scope === "snoozed" || scope === "today"
-        ? scope
-        : null;
-  const who = params.get("who");
   const isOpen = params.get("view") !== "closed";
+  const queue =
+    isOpen &&
+    (scope === "personal" || scope === "waiting" || scope === "snoozed" || scope === "today")
+      ? scope
+      : null;
+  const who = params.get("who");
   return {
     queue,
-    status: params.get("view") === "closed" ? "closed" : "open",
+    status: isOpen ? "open" : "closed",
     who: who === "mine" || who === "unassigned" ? who : "all",
     label: params.get("label"),
     started: !queue && params.get("started") === "team" ? "team" : "anyone",

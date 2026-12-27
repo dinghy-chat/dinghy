@@ -26,6 +26,15 @@ describe("renderTemplate", () => {
     expect(renderTemplate("{{ firstName | downcase | append: '!' }}", lookup)).toBe("ada!");
   });
 
+  test("quoted pipes stay inside filter arguments during validation and rendering", () => {
+    const text = `{{ firstName | prepend: "it's | " | append: ' | "end"' | upcase }}`;
+    expect(templateProblems(text, knownVariable("match"))).toEqual([]);
+    expect(renderTemplate(text, lookup)).toBe(`IT'S | ADA | "END"`);
+    expect(templateProblems("{{ firstName | append: ' | }}", knownVariable("match"))).toHaveLength(
+      1,
+    );
+  });
+
   test("prepend and append leave an empty value empty", () => {
     expect(renderTemplate('Bonjour{{ firstName | prepend: " " }},', lookup)).toBe("Bonjour Ada,");
     expect(renderTemplate('Bonjour{{ empty | prepend: " " }},', lookup)).toBe("Bonjour,");

@@ -144,6 +144,8 @@ export function siteChatTests(site: string) {
         })),
       );
       const longest = bars.reduce((a, b) => (a.price > b.price ? a : b));
+      expect(longest.width).toBeGreaterThan(0);
+      expect(bars.some((bar) => bar.price < longest.price)).toBe(true);
       for (const bar of bars) {
         expect(bar.width).toBeCloseTo((bar.price / longest.price) * longest.width, 1);
       }
@@ -191,7 +193,7 @@ export function siteChatTests(site: string) {
       await expect(sample.getByText("Flour & Co")).toBeVisible();
       await sample.getByText("Team inbox").click();
       await expect(sample.getByText("Flour & Co")).toBeHidden();
-      await expect(sample.getByText("Assigned to Ana", { exact: false })).toBeVisible();
+      await expect(sample.getByText("Assigned to Ana")).toBeVisible();
       const menu = page.getByRole("button", { name: "Menu" });
       await menu.click();
       await page.keyboard.press("Tab");

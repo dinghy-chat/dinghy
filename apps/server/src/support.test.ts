@@ -1,28 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { CONTEXT_VERSION } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, fromSocket, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { hostToken as signHostToken } from "../test/host-tokens.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { ORIGIN as OWN } from "../test/requests.ts";
+import { openStream, readStream } from "../test/sse.ts";
+import { SITE } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
-import { chatLinkWorkspace, createChatLink } from "./chat-link.ts";
+import { CHAT_LINK_DAYS, chatLinkWorkspace, createChatLink } from "./chat-link.ts";
 import { chatLink, conversation, pageView, visitor, workspace } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { deviceLine } from "./device.ts";
-import { verifyHostToken } from "./identity.ts";
+import { sha256Hex, verifyHostToken } from "./identity.ts";
 import { recordPage } from "./journey.ts";
 import { createLive, type Live } from "./live.ts";
 import { recordConversationChange } from "./messages.ts";
+import { DAY_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const SITE = "https://app.example.com";
-const OWN = new URL(PUBLIC_URL).origin;
 const CHROME_MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const logger = pino({ level: "silent" });
@@ -38,10 +41,10 @@ let b: NewWorkspace;
 let ownerCookie: string;
 
 const inA = (path: string) => `/v1/operator/workspaces/${a.id}${path}`;
-const asOperator = (path: string, cookie = ownerCookie, init: RequestInit = {}) =>
+const asOperator = (path: string, init: RequestInit = {}) =>
   app.request(path, {
     ...init,
-    headers: { cookie, origin: OWN, "content-type": "application/json" },
+    headers: { cookie: ownerCookie, origin: OWN, "content-type": "application/json" },
   });
 
 /** A request to the widget API, from the host site unless told otherwise. */
@@ -83,6 +86,7 @@ async function newVisitor(key = a.publicKey, agent?: string) {
     method: "POST",
     ...(agent === undefined ? {} : { agent }),
   });
+  expect(response.status).toBe(201);
   return (await response.json()) as { visitorId: string; token: string };
 }
 
@@ -91,6 +95,7 @@ async function send(token: string, body: string, key = a.publicKey) {
     method: "POST",
     body: { clientId: randomUUID(), body },
   });
+  expect(response.status).toBe(201);
   return (await response.json()) as { conversationId: string };
 }
 
@@ -98,32 +103,10 @@ const visitorRow = async (id: string) =>
   (await owner.select().from(visitor).where(eq(visitor.id, id)))[0];
 
 const hostToken = (payload: Record<string, unknown>, subject: string = randomUUID()) =>
-  new SignJWT(payload)
-    .setProtectedHeader({ alg: "HS256" })
-    .setAudience(a.publicKey)
-    .setSubject(subject)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .sign(new TextEncoder().encode(a.signingSecret));
-
-/** Reads a stream until the marker, then leaves it open for the caller to cancel. */
-async function readUntil(response: Response, marker: string) {
-  const reader = response.body?.getReader();
-  if (reader === undefined) throw new Error("No stream");
-  const decoder = new TextDecoder();
-  let text = "";
-  const deadline = Date.now() + 5000;
-  while (!text.includes(marker) && Date.now() < deadline) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    text += decoder.decode(value);
-  }
-  return { text, reader };
-}
+  signHostToken(a, subject, payload);
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
@@ -146,7 +129,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
-  await live.stop();
+  live.stop();
   valkey.disconnect();
   await database.drop();
 });
@@ -157,7 +140,9 @@ describe("host token attributes and name", () => {
 
   test("attributes are read, and a `claims` field is ignored", async () => {
     expect((await verify({ attributes: { plan: "pro" } }))?.attributes).toEqual({ plan: "pro" });
-    expect((await verify({ claims: { plan: "old" } }))?.attributes).toBeUndefined();
+    const identity = await verify({ claims: { plan: "old" } });
+    expect(identity).not.toBeNull();
+    expect(identity?.attributes).toBeUndefined();
   });
 
   test("attributes over 2 KB refuse the token", async () => {
@@ -220,6 +205,13 @@ describe("device line", () => {
   });
 });
 
+const journey = (visitorId: string) =>
+  owner
+    .select()
+    .from(pageView)
+    .where(eq(pageView.visitorId, visitorId))
+    .orderBy(desc(pageView.viewedAt));
+
 describe("page reports", () => {
   test("keep the origin and path, the time and the device, and no User-Agent", async () => {
     const { visitorId, token } = await newVisitor();
@@ -266,10 +258,12 @@ describe("page reports", () => {
     const { visitorId, token } = await newVisitor();
     await send(token, "Hi");
     await widget(a.publicKey, "page", token, { method: "POST", body: { page: `${SITE}/a` } });
-    await widget(a.publicKey, "page", token, {
+    const offSite = await widget(a.publicKey, "page", token, {
       method: "POST",
-      body: { page: "https://evil.example.com/b" },
+      body: { page: "https://evil.example.com/b", title: "Evil" },
     });
+    expect(offSite.status).toBe(200);
+    expect(await journey(visitorId)).toMatchObject([{ path: `${SITE}/a`, title: null }]);
     expect((await visitorRow(visitorId))?.lastPage).toBe(`${SITE}/a`);
   });
 
@@ -281,17 +275,14 @@ describe("page reports", () => {
   test("are rate-limited per address", async () => {
     const { token } = await newVisitor(b.publicKey);
     const from = randomAddress();
-    const statuses: number[] = [];
-    for (let index = 0; index < 32; index++) {
+    for (let index = 0; index <= 30; index++) {
       const response = await widget(b.publicKey, "page", token, {
         method: "POST",
         body: { page: `${SITE}/${index}` },
         from,
       });
-      statuses.push(response.status);
+      expect(response.status).toBe(index < 30 ? 200 : 429);
     }
-    expect(statuses.slice(0, 30).every((status) => status === 200)).toBe(true);
-    expect(statuses.at(-1)).toBe(429);
   });
 });
 
@@ -301,12 +292,6 @@ describe("page journey", () => {
       method: "POST",
       body: { page: `${SITE}${page}`, ...(title === undefined ? {} : { title }) },
     });
-  const journey = (visitorId: string) =>
-    owner
-      .select()
-      .from(pageView)
-      .where(eq(pageView.visitorId, visitorId))
-      .orderBy(desc(pageView.viewedAt));
   const pagesFor = async (conversationId: string) =>
     (
       (await (await asOperator(inA(`/conversations/${conversationId}/messages`))).json()) as {
@@ -388,21 +373,12 @@ describe("page journey", () => {
       .select({ page: conversation.startedPage })
       .from(conversation)
       .where(eq(conversation.id, conversationId));
-    expect(started?.page).toHaveLength(2000);
-    expect((await visitorRow(visitorId))?.lastPage).toHaveLength(2000);
+    const truncated = `${SITE}${long}`.slice(0, 2000);
+    expect(started?.page).toBe(truncated);
+    expect((await visitorRow(visitorId))?.lastPage).toBe(truncated);
   });
 
-  test("a page on another site adds no row", async () => {
-    const { visitorId, token } = await newVisitor();
-    await send(token, "Hi");
-    await widget(a.publicKey, "page", token, {
-      method: "POST",
-      body: { page: "https://evil.example.com/b", title: "Evil" },
-    });
-    expect(await journey(visitorId)).toEqual([]);
-  });
-
-  test("keeps the newest 100 rows of a visitor, and operators see 20", async () => {
+  test("keeps the newest 100 rows of a visitor", async () => {
     const { visitorId, token } = await newVisitor(b.publicKey);
     await send(token, "Hi", b.publicKey);
     // Older rows straight into the table, past the report rate limit.
@@ -446,13 +422,13 @@ describe("page journey", () => {
         workspaceId: a.id,
         visitorId,
         path: `${SITE}/old`,
-        viewedAt: new Date(Date.now() - 91 * 86_400_000),
+        viewedAt: new Date(Date.now() - 91 * DAY_MS),
       },
       {
         workspaceId: a.id,
         visitorId,
         path: `${SITE}/recent`,
-        viewedAt: new Date(Date.now() - 89 * 86_400_000),
+        viewedAt: new Date(Date.now() - 89 * DAY_MS),
       },
     ]);
     const worker = database.connect("worker").db;
@@ -464,8 +440,7 @@ describe("page journey", () => {
     const { visitorId, token } = await newVisitor();
     const first = await send(token, "One");
     await report(token, "/one", "One");
-    const remove = (id: string) =>
-      asOperator(inA(`/conversations/${id}`), ownerCookie, { method: "DELETE" });
+    const remove = (id: string) => asOperator(inA(`/conversations/${id}`), { method: "DELETE" });
     // A second conversation, which a visitor gets only from before reopening, or after a delete.
     const [second] = await withWorkspace(db, a.id, (tx) =>
       tx
@@ -484,20 +459,14 @@ describe("page journey", () => {
     const { visitorId, token } = await newVisitor();
     const { conversationId } = await send(token, "Hi");
     let deleted: Promise<Response> | undefined;
-    let doneWhileReporting = false;
     await withWorkspace(db, a.id, async (tx) => {
       // The report has checked the conversation and written its row, and has not committed.
       await recordPage(tx, a.id, visitorId, { path: `${SITE}/race`, title: null, device: "x" });
-      const pending = Promise.resolve(
-        asOperator(inA(`/conversations/${conversationId}`), ownerCookie, { method: "DELETE" }),
+      deleted = Promise.resolve(
+        asOperator(inA(`/conversations/${conversationId}`), { method: "DELETE" }),
       );
-      deleted = pending;
-      void pending.then(() => {
-        doneWhileReporting = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await untilWaiting(owner);
     });
-    expect(doneWhileReporting).toBe(false);
     expect((await deleted)?.status).toBe(200);
     expect(await journey(visitorId)).toEqual([]);
   });
@@ -513,9 +482,9 @@ describe("page journey", () => {
         .set({ blockedAt: null })
         .where(and(eq(visitor.workspaceId, a.id), eq(visitor.id, visitorId)));
       deleted = Promise.resolve(
-        asOperator(inA(`/conversations/${conversationId}`), ownerCookie, { method: "DELETE" }),
+        asOperator(inA(`/conversations/${conversationId}`), { method: "DELETE" }),
       );
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await untilWaiting(owner);
       // In the opposite order, the delete would hold this lock now, and Postgres would end one.
       await recordConversationChange(tx, a.id, conversationId, "conversation.moderated");
     });
@@ -557,16 +526,15 @@ describe("visitor details for operators", () => {
     });
     expect(before.visitorOnline).toBe(false);
 
-    const stream = await widget(a.publicKey, "stream", token);
-    const { reader } = await readUntil(stream, "event: ready");
-    expect((await read()).visitorOnline).toBe(true);
-    await reader.cancel();
-    // The release runs as the stream ends, a moment after the cancel.
-    const deadline = Date.now() + 3000;
-    while ((await read()).visitorOnline !== false && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    {
+      await using stream = openStream(await widget(a.publicKey, "stream", token));
+      await stream.until("event: ready");
+      expect((await read()).visitorOnline).toBe(true);
     }
-    expect((await read()).visitorOnline).toBe(false);
+    // The release runs as the stream ends, a moment after the cancel.
+    await expect
+      .poll(async () => (await read()).visitorOnline, { timeout: 3000, interval: 20 })
+      .toBe(false);
   });
 
   test("a send goes through while the visitors who all left at once are noted", async () => {
@@ -575,8 +543,9 @@ describe("visitor details for operators", () => {
     const ids = leaving.map(({ visitorId }) => visitorId);
     const readers = await Promise.all(
       leaving.map(async ({ token }) => {
-        const stream = await widget(a.publicKey, "stream", token);
-        return (await readUntil(stream, "event: ready")).reader;
+        const reader = openStream(await widget(a.publicKey, "stream", token));
+        await reader.until("event: ready");
+        return reader;
       }),
     );
     const noted = async () =>
@@ -591,7 +560,7 @@ describe("visitor details for operators", () => {
     // Holds their rows, so the writes that note them cannot end.
     await owner.transaction(async (tx) => {
       await tx.select().from(visitor).where(inArray(visitor.id, ids)).for("update");
-      await Promise.all(readers.map((reader) => reader.cancel()));
+      await Promise.all(readers.map((reader) => reader[Symbol.asyncDispose]()));
       await new Promise((resolve) => setTimeout(resolve, 200));
       const sent = send(writer, "Still here").then(({ conversationId }) => conversationId);
       const late = new Promise((resolve) => setTimeout(resolve, 3000, "late"));
@@ -604,29 +573,20 @@ describe("visitor details for operators", () => {
     const ok = async () => {};
     const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
     const bare = createApp({ db, logger, auth, checks: { postgres: ok, valkey: ok } });
-    const { cookie } = await signedInOperator({ app: bare, auth, owner, workspaceId: a.id });
     const { token } = await newVisitor();
     const { conversationId } = await send(token, "Anyone?");
     const response = await bare.request(inA(`/conversations/${conversationId}/messages`), {
-      headers: { cookie },
+      headers: { cookie: ownerCookie },
     });
     expect(((await response.json()) as { visitorOnline: unknown }).visitorOnline).toBeNull();
   });
 
   test("a change for a new message says who wrote it", async () => {
-    const stream = await asOperator(inA("/stream"));
-    const { reader } = await readUntil(stream, "event: ready");
+    await using stream = openStream(await asOperator(inA("/stream")));
+    const before = await stream.until("event: ready");
     const { token } = await newVisitor();
-    await send(token, "Ping");
-    const decoder = new TextDecoder();
-    let text = "";
-    const deadline = Date.now() + 5000;
-    while (!text.includes("fromVisitor") && Date.now() < deadline) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value);
-    }
-    await reader.cancel();
+    const { conversationId } = await send(token, "Ping");
+    const text = (await stream.until(conversationId)).slice(before.length);
     expect(text).toContain('"kind":"message.created"');
     expect(text).toContain('"fromVisitor":true');
   });
@@ -651,10 +611,16 @@ describe("search", () => {
     );
     const { conversationId } = await send(token, `The invoice ${tag} is wrong`);
     await send(token, "Something else, later");
-    await asOperator(inA(`/conversations/${conversationId}`), ownerCookie, {
+    const closed = await asOperator(inA(`/conversations/${conversationId}`), {
       method: "PATCH",
       body: JSON.stringify({ status: "closed" }),
     });
+    expect(closed.status).toBe(200);
+    const [changed] = await owner
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, conversationId));
+    expect(changed?.status).toBe("closed");
     for (const q of [`searchable ${tag}`, `FIND-${tag}`, `user-${tag}`]) {
       expect((await search(q)).body.conversations.map((row) => row.id)).toEqual([conversationId]);
     }
@@ -668,7 +634,7 @@ describe("search", () => {
     const tag = randomUUID().slice(0, 8);
     const { token } = await newVisitor();
     const { conversationId } = await send(token, `Refund ${tag} please`);
-    await asOperator(inA(`/conversations/${conversationId}/messages`), ownerCookie, {
+    await asOperator(inA(`/conversations/${conversationId}/messages`), {
       method: "POST",
       body: JSON.stringify({ clientId: randomUUID(), body: "Done." }),
     });
@@ -684,7 +650,7 @@ describe("search", () => {
     const { conversationId } = await send(token, `Parcel ${tag} is late`);
     await send(token, `Where is parcel ${tag}?`);
     await send(token, "Hello?");
-    await asOperator(inA(`/conversations/${conversationId}/messages`), ownerCookie, {
+    await asOperator(inA(`/conversations/${conversationId}/messages`), {
       method: "POST",
       body: JSON.stringify({ clientId: randomUUID(), body: `Checked PARCEL ${tag}`, note: true }),
     });
@@ -700,6 +666,8 @@ describe("search", () => {
     const { conversationId } = await send(token, `discount 50%_off ${tag}`);
     const { token: other } = await newVisitor();
     await send(other, `discount 50 percent off ${tag}`);
+    await send(other, `discount 50 percent_off ${tag}`);
+    await send(other, `discount 50%Xoff ${tag}`);
     expect((await search(`50%_off ${tag}`)).body.conversations.map((row) => row.id)).toEqual([
       conversationId,
     ]);
@@ -721,7 +689,7 @@ describe("search", () => {
 
 describe("chat links", () => {
   // The page's limit counts per address alone, so each run uses its own.
-  const address = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
+  const address = randomAddress();
   const open = (token: string, from = address) =>
     app.request(`/chat/${token}`, {}, fromSocket(from));
 
@@ -729,7 +697,8 @@ describe("chat links", () => {
   async function linked(expiresInMs?: number) {
     const { visitorId, token } = await newVisitor();
     const { conversationId } = await send(token, "Help me");
-    const now = expiresInMs === undefined ? Date.now() : Date.now() - 30 * 86_400_000 + expiresInMs;
+    const now =
+      expiresInMs === undefined ? Date.now() : Date.now() - CHAT_LINK_DAYS * DAY_MS + expiresInMs;
     const link = await withWorkspace(owner, a.id, (tx) =>
       createChatLink(tx, a.id, visitorId, conversationId, now),
     );
@@ -737,9 +706,13 @@ describe("chat links", () => {
   }
 
   test("the token names its workspace, and only its hash is stored", async () => {
-    const { link } = await linked();
+    const { link, conversationId } = await linked();
     expect(chatLinkWorkspace(link)).toBe(a.id);
-    const rows = await owner.select().from(chatLink).where(eq(chatLink.workspaceId, a.id));
+    const rows = await owner
+      .select()
+      .from(chatLink)
+      .where(and(eq(chatLink.workspaceId, a.id), eq(chatLink.conversationId, conversationId)));
+    expect(rows).toMatchObject([{ tokenHash: sha256Hex(link) }]);
     expect(JSON.stringify(rows)).not.toContain(link);
   });
 
@@ -775,7 +748,6 @@ describe("chat links", () => {
     const { link, visitorId } = await linked();
     // From before languages, or before a report: the widget picks from its setting.
     const unknown = await (await open(link)).text();
-    // Its language is not known here, so the page names none.
     expect(unknown).toContain("<html>");
     expect(unknown).not.toContain("data-locale");
     await owner.update(visitor).set({ locale: "fr" }).where(eq(visitor.id, visitorId));
@@ -787,13 +759,13 @@ describe("chat links", () => {
 
   test("a deleted conversation takes its links with it", async () => {
     const { link, conversationId } = await linked();
-    await asOperator(inA(`/conversations/${conversationId}`), ownerCookie, { method: "DELETE" });
+    await asOperator(inA(`/conversations/${conversationId}`), { method: "DELETE" });
     expect((await open(link)).status).toBe(404);
   });
 
   test("a blocked visitor and a suspended workspace get a clear page", async () => {
     const { link, conversationId } = await linked();
-    await asOperator(inA(`/conversations/${conversationId}/block`), ownerCookie, {
+    await asOperator(inA(`/conversations/${conversationId}/block`), {
       method: "POST",
       body: "{}",
     });
@@ -837,17 +809,19 @@ describe("chat links", () => {
     expect(((await sent.json()) as { conversationId: string }).conversationId).toBe(conversationId);
     // A retry with the same client ID returns the first message.
     expect((await reply(OWN)).status).toBe(200);
-    // The page's address holds the token, so it is never kept.
-    const [row] = await owner
-      .select({ startedPage: conversation.startedPage })
-      .from(conversation)
-      .where(eq(conversation.id, conversationId));
-    expect(row?.startedPage ?? "").not.toContain("dcl_");
+    // A report from this page would put the link token in the visitor's journey.
+    const report = await widget(a.publicKey, "page", link, {
+      origin: OWN,
+      method: "POST",
+      body: { page: `${OWN}/chat/${link}` },
+    });
+    expect(report.status).toBe(200);
+    expect(await journey(visitorId)).toEqual([]);
+    expect((await visitorRow(visitorId))?.lastPage).toBeNull();
     const presence = await widget(a.publicKey, "presence", link, { origin: null });
     expect(presence.status).toBe(200);
     const stream = await widget(a.publicKey, "stream", link, { origin: null });
-    const { text, reader } = await readUntil(stream, "event: ready");
-    await reader.cancel();
+    const text = await readStream(stream);
     expect(text).toContain("Thanks");
   });
 
@@ -885,11 +859,9 @@ describe("chat links", () => {
   });
 
   test("lookups are rate-limited per address", async () => {
-    const statuses: number[] = [];
-    const from = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
-    for (let index = 0; index < 31; index++) {
-      statuses.push((await open(`nonsense-${index}`, from)).status);
+    const from = randomAddress();
+    for (let index = 0; index <= 30; index++) {
+      expect((await open(`nonsense-${index}`, from)).status).toBe(index < 30 ? 404 : 429);
     }
-    expect(statuses.at(-1)).toBe(429);
   });
 });

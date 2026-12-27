@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { loadTexts } from "../../../packages/widget/src/locale.ts";
 import {
   clearPreview,
@@ -7,8 +7,19 @@ import {
   renderPreview,
 } from "../../../packages/widget/src/preview.tsx";
 import type { Locale } from "../../../packages/widget/src/shared.ts";
-import { setLanguage, type Texts } from "../../../packages/widget/src/text.ts";
+import { setLanguage, type Texts, t as widgetText } from "../../../packages/widget/src/text.ts";
 import { type TextId, t } from "./text.ts";
+
+// The form uses the same translations as the preview, including its English fallbacks.
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useWidgetText(id: keyof Texts) {
+  return useSyncExternalStore(subscribe, () => widgetText(id));
+}
 
 /**
  * The chat as visitors see it, in `locale`, drawn by the widget's own code in a Shadow DOM. It is a
@@ -30,12 +41,16 @@ export function WidgetDrawing({
       current = false;
     };
   }, [locale]);
+  useEffect(() => {
+    if (texts?.locale !== locale) return;
+    setLanguage(locale, texts.texts);
+    for (const listener of listeners) listener();
+  }, [locale, texts]);
   // On every render, so each change in the form shows at once.
   useEffect(() => {
     const element = host.current;
     if (element === null) return;
     const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
-    if (texts?.locale === locale) setLanguage(locale, texts.texts);
     renderPreview(shadow, props);
   });
   // With the page, so the sea's animation frames and listeners stop.
@@ -79,10 +94,6 @@ export function WidgetDrawing({
   );
 }
 
-/**
- * The preview's box, which stays in view beside a form. On a phone it sits above the form, and
- * folds away. `controls` sit over the drawing, such as the visitor's device, and `note` under it.
- */
 export function PreviewFrame({
   controls,
   note,

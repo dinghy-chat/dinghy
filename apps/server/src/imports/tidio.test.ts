@@ -2,16 +2,15 @@ import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { sourceHttp } from "./http.ts";
 import { RetryLater, SourceError } from "./source.ts";
+import { ok } from "./test-answers.ts";
 import { tidioSource } from "./tidio.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import type { ImportKind } from "./types.ts";
 
 const API = "https://api.tidio.com";
 const credential = { clientId: "ci_7f3a", clientSecret: "cs_9b1c" };
 const JO = "6a1b2c3d-0000-4000-8000-000000000001";
 const SAM = "6a1b2c3d-0000-4000-8000-000000000002";
 const OPERATOR = "a1b4ca4c-1108-4432-b256-1e4cf2bf6f9e";
-
-const ok = (json: unknown): ToolAnswer => ({ json });
 
 const contact = (id: string, fields: Record<string, unknown>) => ({
   id,
@@ -123,6 +122,33 @@ const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
   readAllPages(tidioSource, credential, bring, tool);
 
 describe("the Tidio source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/operators`;
+    const map = routes()
+      .set(
+        url,
+        ok({ operators: [{ id: "first", email: "first@acme.test" }], meta: { cursor: "two=" } }),
+      )
+      .set(
+        `${url}?cursor=two%3D`,
+        ok({ operators: [{ id: "next", email: "next@acme.test" }], meta: { cursor: null } }),
+      );
+    const http = await sourceHttp(tidioSource, credential, fakeTool(map).transport);
+    const { teammates } = await tidioSource.check(credential, http);
+    expect(teammates).toHaveLength(2);
+    expect(teammates.at(-1)?.sourceId).toBe("next");
+  });
+
+  test("Check reports a repeated roster cursor instead of hanging", async () => {
+    const repeated = ok({ operators: [], meta: { cursor: "same" } });
+    const tool = fakeTool(
+      routes().set(`${API}/operators`, repeated).set(`${API}/operators?cursor=same`, repeated),
+    );
+    const http = await sourceHttp(tidioSource, credential, tool.transport);
+    await expect(tidioSource.check(credential, http)).rejects.toThrow("repeated a page of users");
+    expect(tool.seen).toHaveLength(2);
+  });
+
   test("Check reads operators and a contact sample, with the OpenAPI headers", async () => {
     const tool = fakeTool(routes());
     const http = await sourceHttp(tidioSource, credential, tool.transport);
@@ -150,7 +176,9 @@ describe("the Tidio source", () => {
       ]),
     );
     const http = await sourceHttp(tidioSource, credential, tool.transport);
-    await expect(tidioSource.check(credential, http)).rejects.toBeInstanceOf(SourceError);
+    const refused = tidioSource.check(credential, http);
+    await expect(refused).rejects.toBeInstanceOf(SourceError);
+    await expect(refused).rejects.toThrow("answered 403: Upgrade");
   });
 
   test("each page of contacts, then each contact's messages by cursor, as one conversation", async () => {
@@ -227,22 +255,10 @@ describe("the Tidio source", () => {
         ],
       ]),
     );
-    const http = await sourceHttp(tidioSource, credential, tool.transport);
-    let cursor: SourceCursor | null = null;
-    const ids: string[] = [];
-    do {
-      const page = await tidioSource.page({
-        cursor,
-        credential,
-        bring: new Set(["conversations"]),
-        http,
-      });
-      const found = messagesOf(page.items);
-      expect(found.length).toBeLessThanOrEqual(100);
-      ids.push(...found.map((one) => one.sourceId));
-      cursor = page.next;
-    } while (cursor !== null);
-    expect(new Set(ids).size).toBe(250);
+    const { items, pages } = await readAll(["conversations"], tool);
+    for (const page of pages) expect(messagesOf(page).length).toBeLessThanOrEqual(100);
+    const ids = messagesOf(items).map((one) => one.sourceId);
+    expect(ids).toEqual(long.map((one) => one.id));
   });
 
   test("Tidio's 429 asks the worker to wait", async () => {

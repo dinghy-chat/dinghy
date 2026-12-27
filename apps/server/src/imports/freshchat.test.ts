@@ -3,6 +3,7 @@ import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
 import { freshchatSource } from "./freshchat.ts";
 import { sourceHttp } from "./http.ts";
 import { type Imported, RetryLater, SourceError } from "./source.ts";
+import { ok } from "./test-answers.ts";
 import type { SourceCursor } from "./types.ts";
 
 const NOW = "2026-12-01T00:00:00.000Z";
@@ -12,7 +13,6 @@ const credential = freshchatSource.credential.parse({
   token: "eyJhbGciOiJSUzI1NiJ9.a-freshchat-token",
 });
 
-const ok = (json: unknown): ToolAnswer => ({ json });
 const usersUrl = (page: number) =>
   `${API}/users?created_from=2000-01-01T00:00:00.000Z&created_to=${NOW}&items_per_page=100&page=${page}`;
 
@@ -93,6 +93,20 @@ async function readAll(tool = fakeTool(routes())) {
 }
 
 describe("the Freshchat source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/agents?items_per_page=100`;
+    const map = routes()
+      .set(url, ok({ agents: [{ id: "first" }], pagination: { total_items: 2, total_pages: 2 } }))
+      .set(
+        `${url}&page=2`,
+        ok({ agents: [{ id: "next" }], pagination: { total_items: 2, total_pages: 2 } }),
+      );
+    const http = await sourceHttp(freshchatSource, credential, fakeTool(map).transport);
+    const { teammates } = await freshchatSource.check(credential, http);
+    expect(teammates).toHaveLength(2);
+    expect(teammates.at(-1)?.sourceId).toBe("next");
+  });
+
   test("Check reads agents, the contact count and a sample of reference IDs, with the bearer token", async () => {
     const tool = fakeTool(routes());
     const http = await sourceHttp(freshchatSource, credential, tool.transport);

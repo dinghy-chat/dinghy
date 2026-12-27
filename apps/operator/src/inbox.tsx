@@ -31,7 +31,7 @@ import { useDeviceSync } from "./notifications.tsx";
 import { useOutbox } from "./outbox.ts";
 import { Settings, type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
 import { ShiftHandoff } from "./shift-handoff.tsx";
-import { NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
+import { NAV, NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
 import { Sidebar, type View } from "./sidebar.tsx";
 import type { StagedFile } from "./staged-files.tsx";
 import { readStored, store } from "./stored.ts";
@@ -42,8 +42,8 @@ import type { ThreadCache } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
 import { VisitorsPage } from "./visitors.tsx";
 
-/** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
 const NO_FILES: StagedFile[] = [];
+/** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
 const PAGES = ["contacts", "visitors", "analytics", "campaigns"] as const;
 /** The views that show one item at `/<view>/<id>`: a contact, or a campaign. */
 const ITEM_PAGES: ReadonlySet<View> = new Set(["contacts", "campaigns"]);
@@ -117,7 +117,7 @@ function useViews(setFilter: Dispatch<SetStateAction<Filter>>) {
  * With none open, it is the first row.
  */
 function rowFrom(by: 1 | -1): HTMLElement | undefined {
-  const rows = [...document.querySelectorAll<HTMLElement>(".list .rows .row")];
+  const rows = [...document.querySelectorAll<HTMLElement>(".list .rows .row[data-conversation]")];
   const at = rows.findIndex((row) => row.getAttribute("aria-current") === "true");
   return rows[at === -1 ? 0 : at + by];
 }
@@ -207,7 +207,6 @@ export function Inbox({
     workspaceId,
     meId: me.id,
     filter,
-    selected,
     // A page such as Analytics hides the thread, so its conversation is not in view then.
     shownConversation: view === "inbox" ? selected : null,
     onSignedOut,
@@ -225,6 +224,7 @@ export function Inbox({
   const role = members.find((member) => member.id === me.id)?.role ?? membership?.role ?? "member";
   const readOnly = membership?.readOnly ?? false;
   const suspended = membership?.suspended ?? false;
+  const isWritable = !readOnly && !suspended;
   const waitsForCloud = membership?.waiting ?? false;
   const botsPaused = membership?.botsPaused ?? false;
   const botsPausedBy = membership?.botsPausedBy ?? null;
@@ -268,7 +268,7 @@ export function Inbox({
   };
   const openSettings = (page: SettingsPage | null) => leave(() => showView("settings", page));
   const setupHint =
-    steps.data && !steps.data.install && !readOnly && !suspended ? (
+    steps.data && !steps.data.install && isWritable ? (
       <div className="replying widget-jumps">
         {role === "member" ? (
           t("testInboxMember")
@@ -293,7 +293,7 @@ export function Inbox({
 
   /** Shows another filter, and puts it in the address, so a reload or a shared link keeps it. */
   const showFilter = (next: Filter) => {
-    if (next.status === "closed" && next.queue !== null) next = { ...next, queue: null };
+    if (next.status === "closed") next = { ...next, queue: null, sort: "activity" };
     if (sameFilter(next, shownFilter)) return;
     replaceAddress(filterAddress(next));
     setFilter(next);
@@ -375,12 +375,7 @@ export function Inbox({
       [...document.querySelectorAll<HTMLElement>("input[type='search']")]
         .find((field) => field.getClientRects().length > 0)
         ?.focus(),
-    "g i": () => openView("inbox"),
-    "g c": () => openView("contacts"),
-    "g v": () => openView("visitors"),
-    "g a": () => openView("analytics"),
-    "g m": () => openView("campaigns"),
-    "g s": () => openView("settings"),
+    ...Object.fromEntries(NAV.map(({ keys, view }) => [keys, () => openView(view)])),
     ...(view === "inbox" && {
       [NEXT_ROW_KEY]: () => openRow(rowFrom(1)),
       k: () => openRow(rowFrom(-1)),
@@ -429,7 +424,7 @@ export function Inbox({
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />
           }
-          onGoAway={data.isTeam && !readOnly && !suspended ? () => setLeavingShift(true) : null}
+          onGoAway={data.isTeam && isWritable ? () => setLeavingShift(true) : null}
           onWaiting={showWaiting}
           onToggleNav={(collapse) => {
             const preference = collapse ? "yes" : "no";
@@ -472,7 +467,6 @@ export function Inbox({
                 role={role}
                 members={members}
                 onMembersChanged={loadMembers}
-                workspaceId={workspaceId}
                 workspaceName={name}
                 logoUrl={logoUrl}
                 billing={billing}
@@ -530,6 +524,7 @@ export function Inbox({
             <div className="split">
               <InboxList
                 api={api}
+                inView={view === "inbox"}
                 storageKey={`dinghy.views.${me.id}.${workspaceId}`}
                 query={query}
                 setQuery={setQuery}
@@ -543,8 +538,8 @@ export function Inbox({
                 hasMore={data.hasMore}
                 members={members}
                 labels={labels}
-                isWritable={!readOnly && !suspended}
-                mayDelete={role !== "member" && !readOnly && !suspended}
+                isWritable={isWritable}
+                mayDelete={role !== "member" && isWritable}
                 selected={selected}
                 typing={data.typing}
                 drafts={drafts}
@@ -552,7 +547,7 @@ export function Inbox({
                 reads={data.reads}
                 replying={data.replying}
                 steps={steps.data}
-                maySetUp={role !== "member" && !readOnly && !suspended}
+                maySetUp={role !== "member" && isWritable}
                 onFilter={showFilter}
                 onSelect={(id, byClick, findWords) => {
                   const caret = byClick && matchMedia("(pointer: fine)").matches;
@@ -598,7 +593,7 @@ export function Inbox({
                   labels={labels}
                   onLabelAdded={data.reloadLabels}
                   replying={data.replying(selected)}
-                  mayDeleteAnyone={role !== "member" && !readOnly && !suspended}
+                  mayDeleteAnyone={role !== "member" && isWritable}
                   emailAvailable={emailAvailable}
                   readOnly={readOnly}
                   suspended={suspended}

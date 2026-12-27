@@ -47,14 +47,17 @@ describe("the install snippet", () => {
 
   test("a plain site, Rails, Laravel and WordPress get the loader tag before </body>", () => {
     const tag = `<script src="https://chat.example.com/widget/loader.js" data-key="${install.publicKey}" async></script>`;
-    for (const framework of ["html", "rails", "laravel", "wordpress"] as const) {
-      expect(installSnippet(framework, install).code).toContain(tag);
+    for (const framework of ["html", "rails", "laravel"] as const) {
+      const snippet = installSnippet(framework, install);
+      expect(snippet.code).toContain(tag);
+      expect(snippet.placement).toContain("before the closing </body>");
     }
     expect(installSnippet("rails", install).file).toBe("app/views/layouts/application.html.erb");
     expect(installSnippet("laravel", install).file).toContain(
       "resources/views/layouts/app.blade.php",
     );
     const wordpress = installSnippet("wordpress", install);
+    expect(wordpress.code).toContain(tag);
     expect(wordpress.code).toMatch(/^add_action\('wp_footer'/);
     expect(wordpress.file).toContain("functions.php");
   });
@@ -110,7 +113,6 @@ describe("the identity setup", () => {
       name: "Ada Lovelace",
       email: "ada@example.com",
     });
-    // Signed with another secret, the server refuses it.
     expect(await verifyHostToken(token, "another-secret", install.publicKey)).toBeNull();
   });
 
@@ -118,6 +120,7 @@ describe("the identity setup", () => {
     "%s reads the secret from the environment, signs HS256 and sets every claim",
     (language) => {
       const setup = identitySetup(language, install.publicKey);
+      expect(JSON.stringify(setup)).not.toMatch(/whsec_|dk_/);
       expect(setup.serverCode).toContain(SECRET_VARIABLE);
       expect(setup.serverCode).toContain(install.publicKey);
       expect(setup.serverCode).toMatch(/HS256/);
@@ -128,14 +131,6 @@ describe("the identity setup", () => {
       expect(setup.secretNote).toContain("never paste it in a chat");
     },
   );
-
-  test("no sample holds anything that looks like a secret", () => {
-    for (const language of IDENTITY_LANGUAGES) {
-      const text = JSON.stringify(identitySetup(language, install.publicKey));
-      expect(text).not.toContain(SECRET);
-      expect(text).not.toMatch(/whsec_|dk_/);
-    }
-  });
 });
 
 describe("the webhook signature check", () => {

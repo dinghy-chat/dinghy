@@ -21,15 +21,22 @@ export function usePresence(client: Client, token: string | null, asking: boolea
   });
   useEffect(() => {
     if (!asking) return;
-    const ask = () => {
-      client.presence(token).then(setState, () =>
-        // Nothing the failed answer would have said stays, so no face keeps an old green dot.
-        setState((current) => ({ ...current, online: null, members: [], replySeconds: null })),
+    let latest = 0;
+    const ask = async () => {
+      const request = ++latest;
+      const answer = await client.presence(token).catch(() => null);
+      if (request !== latest) return;
+      // A failed answer clears the old green dots.
+      setState(
+        (current) => answer ?? { ...current, online: null, members: [], replySeconds: null },
       );
     };
     ask();
     const timer = setInterval(ask, PRESENCE_EVERY_MS);
-    return () => clearInterval(timer);
+    return () => {
+      latest++;
+      clearInterval(timer);
+    };
   }, [asking, client, token]);
   return state;
 }

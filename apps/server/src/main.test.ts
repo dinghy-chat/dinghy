@@ -17,7 +17,6 @@ let database: TestDatabase;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
 }, 30_000);
 
 afterAll(() => database.drop());
@@ -66,6 +65,12 @@ function exitCode(child: ChildProcess): Promise<number | null> {
   return new Promise((resolve) => child.on("exit", resolve));
 }
 
+async function stopCleanly(child: ChildProcess) {
+  const exited = exitCode(child);
+  child.kill("SIGTERM");
+  expect(await exited).toBe(0);
+}
+
 describe.each([
   { role: "web", started: "listening" },
   { role: "worker", started: "worker started" },
@@ -74,9 +79,7 @@ describe.each([
   test("starts and stops cleanly", async () => {
     const { child, output } = start(role);
     await waitFor(output, started);
-    const exited = exitCode(child);
-    child.kill("SIGTERM");
-    expect(await exited).toBe(0);
+    await stopCleanly(child);
     expect(output()).toContain('"msg":"stopped"');
   }, 15_000);
 });
@@ -89,9 +92,7 @@ test("the web role serves readiness against real services", async () => {
       timeout: 5000,
     })
     .toBe(200);
-  const exited = exitCode(child);
-  child.kill("SIGTERM");
-  await exited;
+  await stopCleanly(child);
 }, 15_000);
 
 test("a stop notes when the visitors with an open stream left", async () => {
@@ -186,9 +187,7 @@ test("the web role reports not ready when Postgres is down", async () => {
   const port = await listeningPort(output);
   const response = await fetch(`http://127.0.0.1:${port}/readyz`);
   expect(response.status).toBe(503);
-  const exited = exitCode(child);
-  child.kill("SIGTERM");
-  await exited;
+  await stopCleanly(child);
 }, 15_000);
 
 test("the web role survives a connection that Postgres closes during a request", async () => {
@@ -224,9 +223,7 @@ test("the web role survives a connection that Postgres closes during a request",
   expect(await answer, output()).toBe(500);
   // The next request gets a new connection.
   expect((await fetch(`http://127.0.0.1:${port}/readyz`)).status).toBe(200);
-  const exited = exitCode(child);
-  child.kill("SIGTERM");
-  expect(await exited).toBe(0);
+  await stopCleanly(child);
 }, 20_000);
 
 test("the web role keeps connections open while nobody asks for one", async () => {
@@ -246,9 +243,7 @@ test("the web role keeps connections open while nobody asks for one", async () =
   expect(kept.rowCount).toBeGreaterThan(0);
   expect(kept.rowCount).toBeLessThanOrEqual(2);
   await expect.poll(async () => (await ready()).status, { timeout: 5000 }).toBe(200);
-  const exited = exitCode(child);
-  child.kill("SIGTERM");
-  expect(await exited).toBe(0);
+  await stopCleanly(child);
 }, 30_000);
 
 test("an unknown role exits with a usage error", async () => {
@@ -257,8 +252,9 @@ test("an unknown role exits with a usage error", async () => {
 });
 
 test("a missing setting stops the start", async () => {
-  const { child } = start("web", { DATABASE_URL: "" });
-  expect(await exitCode(child)).not.toBe(0);
+  const { child, output } = start("web", { DATABASE_URL: "" });
+  expect(await exitCode(child)).toBe(1);
+  expect(output()).toContain("DATABASE_URL");
 });
 
 test("no role starts with a database role that skips row-level security", async () => {

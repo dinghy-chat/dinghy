@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { openInbox } from "./chat.ts";
-
-// The Campaigns page in the operator app: an owner writes a campaign in the editor's steps, starts
-// it, tests it and reads its results, starts one from a template, and a member reads campaigns
-// without changing them.
+import { workspaceRequest } from "./workspace-request.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 /** The customer's server key, which tracks contacts and sends campaigns. */
@@ -22,18 +19,8 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-/** A call to the API with the server's key. */
-async function api(method: string, path: string, body?: unknown) {
-  const response = await fetch(
-    `${server.apiOrigin}/v1/operator/workspaces/${server.workspaceId()}${path}`,
-    {
-      method,
-      headers: { authorization: `Bearer ${serverKey}`, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    },
-  );
-  return { status: response.status, json: (await response.json()) as Record<string, unknown> };
-}
+const api = (method: string, path: string, body?: unknown) =>
+  workspaceRequest(server, serverKey, method, path, body);
 
 async function openCampaigns(page: Page, email: string) {
   await openInbox(page, server, email);
@@ -41,11 +28,16 @@ async function openCampaigns(page: Page, email: string) {
   await expect(page.getByRole("heading", { name: "Campaigns", exact: true })).toBeVisible();
 }
 
+async function copyAsCode(page: Page) {
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy as code" }).click();
+  return page.getByRole("dialog", { name: "Copy as code" });
+}
+
 /** The editor's preview, which the widget's own code draws. */
 const preview = (page: Page) => page.locator(".preview-stage");
 
 test("an owner writes a campaign, starts it, tests it and reads its results", async ({ page }) => {
-  // Two customers on the pro plan, and one on a trial.
   for (const [userId, plan] of [
     ["pro-1", "pro"],
     ["pro-2", "pro"],
@@ -66,7 +58,6 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await expect(page.getByRole("textbox", { name: "Key" })).toHaveValue("pro-welcome");
   await expect(page.getByText("Not saved yet")).toBeVisible();
 
-  // Who gets it: the attribute plan is pro, with the count of who matches now in the step's head.
   const who = page.getByRole("region", { name: "Who gets it" });
   await expect(who.getByText("3 people match the audience")).toBeVisible();
   await who.getByRole("button", { name: "Add a rule" }).click();
@@ -75,7 +66,6 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await expect(who.getByText("2 people match the audience")).toBeVisible();
   await expect(page.getByText("Would have reached 2 people in the last 7 days.")).toBeVisible();
 
-  // When it goes: the customer's code, which shows the call to make.
   await page.getByRole("radio", { name: "From code" }).check();
   await expect(page.getByText('dinghy.campaigns.send("pro-welcome"')).toBeVisible();
 
@@ -84,11 +74,9 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await page.getByPlaceholder("Button text").fill("Yes please");
   await expect(page.getByPlaceholder("Value in results")).toHaveValue("yes-please");
   await expect(page.getByRole("button", { name: "Edit the button Yes please" })).toBeVisible();
-  // The preview draws the message with the widget's own code.
   await expect(preview(page).getByText("Welcome to Pro! Want a tour?")).toBeVisible();
   await expect(preview(page).getByRole("button", { name: "Yes please" })).toBeVisible();
 
-  // Going live asks first, with what the campaign does.
   await page.getByRole("button", { name: "Go live" }).click();
   const goLive = page.getByRole("dialog", { name: "Go live with Pro welcome?" });
   await expect(goLive).toContainText("Recipients your code selects, when your code sends it");
@@ -116,10 +104,7 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await expect(sentStat.locator(".stat-value")).toHaveText("1");
   await expect(page.getByRole("table").getByRole("cell", { name: "1" }).first()).toBeVisible();
 
-  // "Copy as code" gives the JSON and the SDK call.
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Copy as code" }).click();
-  const code = page.getByRole("dialog", { name: "Copy as code" });
+  const code = await copyAsCode(page);
   await expect(code.getByText('"key": "pro-welcome"')).toBeVisible();
   await code.getByRole("radio", { name: "SDK" }).check();
   await expect(code.getByText("dinghy.campaigns.upsert(")).toBeVisible();
@@ -135,7 +120,6 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   );
   await expect(row.locator(".row-stat").first()).toContainText("1sent");
 
-  // Pause all campaigns from the header's menu, with who paused them, and the resume.
   const header = page.locator(".page-actions");
   await header.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Pause all campaigns" }).click();
@@ -144,7 +128,6 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await banner.getByRole("button", { name: "Resume all campaigns" }).click();
   await expect(banner).toHaveCount(0);
 
-  // The time between two messages sits in the same menu.
   await header.getByRole("button", { name: "More actions" }).click();
   await expect(page.getByRole("menuitem", { name: "Pause all campaigns" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Time between messages" }).click();
@@ -184,7 +167,6 @@ test("a member reads campaigns and cannot change them", async ({ page }) => {
   await expect(page.getByText("Only owners and admins can edit campaigns.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Trial help" })).toBeVisible();
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
-  // A member reads each part as text, with no field to change.
   await expect(page.getByRole("region", { name: "When it sends" })).toHaveText(
     /After export\.finished/,
   );
@@ -213,7 +195,6 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
     await expect(page.getByRole("heading", { name: step })).toBeVisible();
   }
 
-  // A rule's list takes its values as tokens, each removed with its ×.
   const who = page.getByRole("region", { name: "Who gets it" });
   await who.getByRole("button", { name: "Add a rule" }).click();
   await who.getByPlaceholder("Attribute key").fill("plan");
@@ -250,9 +231,7 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
   await page.getByRole("button", { name: "Other field" }).click();
   await page.getByRole("menuitem", { name: "email" }).click();
   await expect(text.locator(".variable-token")).toHaveText(["first name", "email"]);
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Copy as code" }).click();
-  const code = page.getByRole("dialog", { name: "Copy as code" });
+  const code = await copyAsCode(page);
   await expect(code.getByText('"body": "Hi {{ firstName }}{{ email }}"')).toBeVisible();
   await code.getByRole("button", { name: "Done" }).click();
   // With the keyboard: the caret steps over a token, and Backspace removes it whole.
@@ -293,7 +272,6 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
   await page.getByRole("radio", { name: "Badge" }).check();
   await expect(preview(page).getByText("Hi Alex")).toHaveCount(0);
 
-  // A translation and an A/B test start from the message's head.
   await page.getByRole("button", { name: "Translation" }).click();
   await page.getByRole("menuitem", { name: "French" }).click();
   await expect(page.getByRole("radio", { name: "French" }).first()).toBeChecked();
@@ -327,7 +305,6 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
   await page.getByRole("button", { name: "Remove test" }).click();
   await expect(page.getByRole("heading", { name: "A/B test" })).toHaveCount(0);
 
-  // Rules, the goal and delivery are folded to one line, and open in place.
   const rules = page.getByRole("region", { name: "Rules" });
   await expect(rules).toContainText("Once per person · any time");
   await rules.getByRole("button", { name: "Edit Rules" }).click();
@@ -386,7 +363,6 @@ test("a pause keeps the changes not saved yet", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 });
 
-/** The name the server has for a campaign. */
 const savedName = async (key: string) =>
   ((await api("GET", `/campaigns/by-key/${key}`)).json.campaign as { definition: { name: string } })
     .definition.name;
@@ -466,12 +442,14 @@ test("the list: tabs count only what they hold, and a goal's bar counts the cont
   });
   expect(saved.status).toBe(201);
   expect((await api("POST", "/campaigns/by-key/goal-control/resume")).status).toBe(200);
-  for (const userId of ["goal-1", "goal-2", "goal-3"]) {
+  // Random assignment gives each contact a 1% chance of receiving the message.
+  for (const userId of ["goal-1", "goal-2", "goal-3", "goal-4", "goal-5", "unverified"]) {
     const sent = await api("POST", "/campaigns/by-key/goal-control/send", {
       clientId: randomUUID(),
       visitor: { userId },
     });
     expect(sent.status).toBe(201);
+    if (userId === "unverified") continue;
     const tracked = await api("POST", "/track", {
       visitor: { userId, attributes: { verified: true } },
       name: "domain.verified",
@@ -479,12 +457,16 @@ test("the list: tabs count only what they hold, and a goal's bar counts the cont
     expect(tracked.status).toBe(200);
   }
   const list = await api("GET", "/campaigns");
-  type Totals = { goalReached: number; entered: number };
+  type Totals = { goalReached: number; entered: number; sent: number };
   const found = (list.json.campaigns as { definition: { key: string }; totals: Totals }[]).find(
     (one) => one.definition.key === "goal-control",
   );
-  const { goalReached, entered } = found?.totals ?? { goalReached: 0, entered: 0 };
-  expect(entered).toBe(3);
+  if (!found) throw new Error("Missing goal campaign");
+  const { goalReached, entered, sent } = found.totals;
+  expect(entered).toBe(6);
+  expect(goalReached).toBe(5);
+  // More completions than sends proves that control participants counted.
+  expect(goalReached).toBeGreaterThan(sent);
   await openCampaigns(page, "julien@shipmail.example");
   const tabs = page.getByRole("group", { name: "Status" });
   await expect(tabs.getByRole("radio", { name: /^Drafts/ })).toBeVisible();
@@ -568,7 +550,15 @@ test("a row's menu renames a campaign, deletes one that never sent and ends one 
   await page.getByRole("button", { name: "Actions for Row sent" }).click();
   await expect(page.getByRole("menuitem", { name: "End campaign" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Delete campaign" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "End campaign" }).click();
+  await page
+    .getByRole("alertdialog", { name: "End Row sent?" })
+    .getByRole("button", { name: "End campaign" })
+    .click();
+  await expect(page.getByText("Campaign ended.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Row sent/ }).locator(".chip")).toHaveText(
+    "Ended",
+  );
 
   await page.getByRole("button", { name: "Actions for Row renamed" }).click();
   await page.getByRole("menuitem", { name: "Delete campaign" }).click();
@@ -719,9 +709,7 @@ test("campaign rules take a number and unit or a confirmed date and time", async
   await value.pressSequentially("024");
   await expect(value).toHaveValue("24");
   await expect(units).toHaveText("hours");
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Copy as code" }).click();
-  const code = page.getByRole("dialog", { name: "Copy as code" });
+  const code = await copyAsCode(page);
   await expect(code).toContainText('"value": "24h"');
   await code.getByRole("button", { name: "Done" }).click();
 
@@ -801,9 +789,7 @@ test("audience choices show names and store the exact codes for single and list 
   await language.fill("French");
   await language.press("Enter");
   await expect(language).toHaveValue("French");
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Copy as code" }).click();
-  const code = page.getByRole("dialog", { name: "Copy as code" });
+  const code = await copyAsCode(page);
   for (const raw of ["America/New_York", "Europe/Paris", "US", "fr"]) {
     await expect(code).toContainText(JSON.stringify(raw));
   }

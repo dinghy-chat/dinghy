@@ -43,7 +43,7 @@ export const emptyCounts = (): Counts => ({
     CampaignCount,
     number
   >),
-  clicks: {},
+  clicks: Object.create(null),
 });
 
 /** Adds a row's counts to a running total, clicks by value too. */
