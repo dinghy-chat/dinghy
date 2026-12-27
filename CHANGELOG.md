@@ -7,12 +7,16 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Upgrading
 
 - If you use the generated TypeScript `paths` or generate a client from OpenAPI, use `{ref}` instead of `{key}` for PUT on `/campaigns/by-key/{ref}`. The URL and the SDK method stay the same. If you also send a key in the body, it must match the path.
+- If you set `SMTP_URL` on your own server, set `MAIL_FROM` too, and start `SMTP_URL` with `smtp://` or `smtps://`. The app now refuses to start otherwise and names the setting. Until now, it started and sent no email.
 - Send JSON with `Content-Type: application/json`. A request with the wrong media type now gets a structured 415 error. Empty Help article edits return 400.
 
 ### Added
 
 - In the OpenAPI document at `/v1/openapi.json`, each operation has an `operationId`, such as `getWorkspaceConversations`, for code generators and AI function calling.
 - The OpenAPI document lists OAuth as a way to sign in, with the scope each route needs: `conversations` or `setup`.
+- `sudo ./upgrade.sh` moves your own server to the latest release. It shows what the releases in between need from you, asks before it goes on, and prints the commands to go back. For this upgrade, use the `git` commands in [Self-hosting](docs/self-hosting.md#upgrading), because your folder does not have the script yet.
+- `chat test-email <email>` sends a test email from your own server, and prints the mail server's reason when it fails.
+- The [Coolify and Dokploy](docs/deploy-coolify-dokploy.md) guide has steps tested on both platforms.
 
 ### Changed
 
@@ -20,6 +24,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Campaign edits can include `expectedVersion` and `expectedStatus`. A stale edit returns 409 with `campaign_changed`. Send null to clear the audience or variants.
 - OpenAPI and the SDK now describe optional page context, disabled wait alerts, uploads, login headers, body limits and error responses. The SDK resumes a stream after the initial ready event even if no message has arrived.
 - The installer checks the address the running app uses, including a proxy or custom port. It refuses to combine `--local` and `--domain`.
+- The installer and `chat setup` take a website such as `example.com` and use `https://`. They print the address the chat works on. The installer checks the email before it downloads anything, and `chat setup` names each wrong answer.
+- The installer ends with only what you need next: the backup key, 1 sign-in link, the tag for your site and links to the docs.
+- When a setting in `.env` is wrong, the app's log says which one and why, in plain text instead of JSON.
+- The setup of replies by email is on its own page, [Replies by email](docs/replies-by-email.md).
 
 ### Fixed
 
@@ -31,6 +39,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Changing an email address invalidates chat links and reply addresses sent to the old one. Incoming email preserves line breaks and rejects oversized messages before creating a contact.
 - Imports keep confirmed contact IDs and messages from deleted teammates without restoring their sign-in. They handle more than one page of mailboxes, messages with identical timestamps and files deleted in Zendesk.
 - Backups handle short reads and writes and reject individual files of 8 GiB or more instead of writing a damaged archive. Failed restores put the original secrets and images back. If cleanup fails after a successful restore, Dinghy names the old database.
+- `chat setup` and `chat sign-in-link` print the whole command for a new sign-in link. The short one they printed does not exist on the server.
+- After a one-line install with `sudo`, the upgrade's `git` commands work without it.
 - The CLI rejects blank setup names, waits for chats to close during suspension and restores backups with long database names. Development seeds preserve workspaces created by other checkouts.
 - Dinghy Cloud keeps a new payment if it arrives during a cancellation check. Billing shows the correct end date and lets the owner restart an ended subscription.
 - The site's calculators keep precise values in shared links and handle exact uptime limits and very short outages.
@@ -165,7 +175,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Upgrading
 
-- If you use the Cloudflare Worker for support email, replace its code with the version in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It passes the forwarding address to Dinghy. The old Worker still handles replies by email.
+- If you use the Cloudflare Worker for support email, replace its code with the version in [Self-hosting](docs/replies-by-email.md#receive-replies-through-cloudflare). It passes the forwarding address to Dinghy. The old Worker still handles replies by email.
 - Ratings and all automations are off by default.
 - If your script calls `PUT /v1/operator/workspaces/{workspaceId}/widget`, include the new `rating` field. This route requires every field.
 

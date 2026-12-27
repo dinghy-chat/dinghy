@@ -67,7 +67,7 @@ There are step-by-step [install guides](/guides/) for WordPress, Shopify, Webflo
 
 Dinghy works without a mail server. Use the command above to make sign-in links for your team.
 
-With one connected, sign-in links arrive by email and your team can get alerts by email. Visitors who closed the tab and left an email still get your reply, plus a [transcript](/blog/live-chat-transcripts) when the conversation closes. Turn on [replies by email](/docs/self-hosting#replies-by-email) too, and they can answer from their mail app, straight into the same conversation. Set `SMTP_URL` and `MAIL_FROM` in `.env`, next to `compose.yaml`, then run:
+With one connected, sign-in links arrive by email and your team can get alerts by email. Visitors who closed the tab and left an email still get your reply, plus a [transcript](/blog/live-chat-transcripts) when the conversation closes. Turn on [replies by email](/docs/replies-by-email) too, and they can answer from their mail app, straight into the same conversation. Set `SMTP_URL` and `MAIL_FROM` in `.env`, next to `compose.yaml`, then run:
 
 ```sh
 docker compose up -d --wait

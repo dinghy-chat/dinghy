@@ -47,16 +47,21 @@ if install_with --local >"$work/no-terminal.log" 2>&1; then
 else
   grep -q 'Pass --email' "$work/no-terminal.log" && pass "with no terminal, it names the missing flag" || fail "wrong error: $(tail -1 "$work/no-terminal.log")"
 fi
+if install_with --local --email not-an-email --name A --workspace B --origin https://www.example.com >"$work/email.log" 2>&1; then
+  fail "it accepted a bad email"
+else
+  grep -q 'The email is not valid: not-an-email' "$work/email.log" && pass "a bad email gets a clear error before the download" || fail "wrong error: $(tail -1 "$work/email.log")"
+fi
 [ ! -e "$work/.env" ] && pass "a refusal writes no settings" || fail "a refusal wrote settings"
 
 # An answer that the setup refuses, then the same run again with a good one.
-if install_with --local --no-backup-cron --email not-an-email --name Owner --workspace Acme --origin https://www.example.com >"$work/bad.log" 2>&1; then
-  fail "it accepted a bad email"
+if install_with --local --no-backup-cron --email owner@example..com --name Owner --workspace Acme --origin https://www.example.com >"$work/bad.log" 2>&1; then
+  fail "it accepted an email that the setup refuses"
 else
-  grep -q 'Nothing was created' "$work/bad.log" && pass "a bad email stops the setup" || fail "wrong error: $(tail -1 "$work/bad.log")"
+  grep -q 'Nothing was created' "$work/bad.log" && pass "an answer that the setup refuses stops it" || fail "wrong error: $(tail -1 "$work/bad.log")"
 fi
 
-output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin https://www.example.com 2>&1)" || {
+output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin www.example.com 2>&1)" || {
   printf '%s\n' "$output" | tail -30
   fail "the install failed"
   exit 1
@@ -65,7 +70,10 @@ link="$(link_in <<<"$output")"
 [ -n "$link" ] && pass "it prints a sign-in link" || fail "it printed no sign-in link"
 grep -qi 'password' <<<"$output" && fail "it still mentions a password" || pass "it mentions no password"
 grep -q 'data-key=' <<<"$output" && pass "it prints the tag for the site" || fail "it printed no tag"
-grep -q 'Backup private key' <<<"$output" && pass "it prints the backup key" || fail "it printed no backup key"
+grep -q 'The chat works on https://www.example.com\.' <<<"$output" && pass "a website with no scheme gets https" || fail "it did not say which address the chat works on"
+key="$(grep -A1 '^Save this backup key' <<<"$output" | tail -1 | tr -d ' ')"
+[ "${#key}" -ge 40 ] && [ "$(grep -c -- "$key" <<<"$output")" = 2 ] && pass "it prints the backup key at once and at the end" || fail "it did not print the backup key twice"
+[ "$(grep -c '/link?for=' <<<"$output")" = 1 ] && pass "it prints 1 sign-in link" || fail "it prints more than 1 sign-in link"
 grep -q 'Restart to turn on' <<<"$output" && fail "it tells the owner to do a restart that it already did" || pass "it does the restart itself"
 grep -q "Dinghy is running at http://localhost:$port" <<<"$output" && pass "it says where Dinghy runs" || fail "it did not say where Dinghy runs"
 [ "$(stat -c %a "$work/.env")" = 600 ] && pass "the settings are private" || fail "the settings have mode $(stat -c %a "$work/.env")"
@@ -79,7 +87,7 @@ sed -i "s/^DINGHY_PORT=.*/DINGHY_PORT=$port/" "$work/.env"
 unset DINGHY_PORT
 second="$(install_with --no-backup-cron 2>&1)" && pass "a second run succeeds with no answers" || fail "a second run failed: $(tail -1 <<<"$second")"
 grep -q "Dinghy is running at http://localhost:$port" <<<"$second" && pass "a second run reads the port from the settings" || fail "a second run did not find the port"
-grep -q 'Backup private key' <<<"$second" && fail "a second run made a new owner" || pass "a second run makes no new owner"
+grep -qi 'backup key' <<<"$second" && fail "a second run made a new owner" || pass "a second run makes no new owner"
 code="$(press_link "$(cd "$work" && docker compose exec -T app chat sign-in-link owner@example.com | link_in)")"
 [ "$code" = ok ] && pass "chat sign-in-link still signs the owner in" || fail "sign-in answered $code after a second run"
 

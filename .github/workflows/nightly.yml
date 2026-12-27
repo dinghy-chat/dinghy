@@ -33,7 +33,7 @@ jobs:
           # If GitHub cannot answer, it runs everything rather than skip.
           last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow Nightly --branch main --status success -L 1 --json headSha --jq '.[0].headSha // empty' || true)"
           if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$last" ] || ! git cat-file -e "$last^{commit}" 2>/dev/null ||
-            ! git diff --quiet "$last" HEAD -- apps packages ee tests site docs scripts install.sh settings.example \
+            ! git diff --quiet "$last" HEAD -- apps packages ee tests site docs scripts install.sh upgrade.sh settings.example \
               compose.yaml compose.dev.yaml Dockerfile .dockerignore LICENSE LICENSE-NOTICE.md \
               playwright.config.ts tsconfig.json package.json bun.lock .github/workflows/nightly.yml .github/actions/setup; then
             echo "changed=true" >> "$GITHUB_OUTPUT"

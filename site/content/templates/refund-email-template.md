@@ -215,7 +215,7 @@ Leave out "per our policy" unless you also explain the policy. And don't make th
 
 Lots of refund requests start in chat. The short version works there too. Say the amount, the place and the timing in one message, then confirm by email so they have it in writing. Our [canned responses](/templates/canned-responses#billing-and-refunds) have chat-length refund replies, and [customer service response templates](/templates/customer-service-response-templates) cover the complaint that often comes with one.
 
-If your server sends mail and a visitor left their email, Dinghy emails them the replies they haven't read yet. With [replies by email](/docs/self-hosting#replies-by-email) set up, they can answer from their inbox, right into the same conversation. Your team can keep your refund wording in [saved replies](/docs/operator-guide#saved-replies), so everyone gives the same answer.
+If your server sends mail and a visitor left their email, Dinghy emails them the replies they haven't read yet. With [replies by email](/docs/replies-by-email) set up, they can answer from their inbox, right into the same conversation. Your team can keep your refund wording in [saved replies](/docs/operator-guide#saved-replies), so everyone gives the same answer.
 
 ## Questions people ask
 

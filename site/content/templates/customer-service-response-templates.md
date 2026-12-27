@@ -318,7 +318,7 @@ Chat replies should be two or three sentences. The customer is waiting with the 
 
 Email has room for the whole story, so say what happened, what you did and what happens next. Put the most useful line first, because people read the first two lines in their inbox and decide from there.
 
-In Dinghy, a chat and its emails are the same conversation. If your server sends mail and a visitor left their email, Dinghy emails them the replies they haven't read yet, so the chat version still reaches them. With [replies by email](/docs/self-hosting#replies-by-email) set up, they can answer from their inbox, right into the same conversation. Your team can store the versions you use most as [saved replies](/docs/operator-guide#saved-replies) and insert them by typing **/** in the reply box.
+In Dinghy, a chat and its emails are the same conversation. If your server sends mail and a visitor left their email, Dinghy emails them the replies they haven't read yet, so the chat version still reaches them. With [replies by email](/docs/replies-by-email) set up, they can answer from their inbox, right into the same conversation. Your team can store the versions you use most as [saved replies](/docs/operator-guide#saved-replies) and insert them by typing **/** in the reply box.
 
 For short everyday replies, see the [canned responses](/templates/canned-responses).
 

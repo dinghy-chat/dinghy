@@ -75,6 +75,13 @@ const DOCS: DocEntry[] = [
       "Sign in, answer chats, send images and files, use saved replies, notes and labels, and get alerts on your phone.",
   },
   {
+    slug: "replies-by-email",
+    nav: "Replies by email",
+    group: "Use it",
+    description:
+      "Let visitors answer Dinghy's emails from their mail app, and forward support email to your inbox, with Cloudflare or Shipmail.",
+  },
+  {
     slug: "agents",
     nav: "AI agents",
     group: "Use it",
@@ -113,7 +120,7 @@ const DOCS: DocEntry[] = [
     slug: "deploy-coolify-dokploy",
     nav: "Deploy on Coolify or Dokploy",
     group: "Help",
-    description: "How Dinghy's Compose file fits Coolify and Dokploy, behind the platform's own proxy.",
+    description: "How to run Dinghy on Coolify or Dokploy, behind the platform's own proxy.",
   },
   {
     slug: "architecture",

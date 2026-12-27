@@ -31,7 +31,7 @@ On the web, you sign in with a link sent to your email, and you can add a code f
 
 In **Settings > Business hours**, set your time zone and the hours you answer. The chat shows your return time on the visitor's clock. A new anonymous visitor must give an email before writing outside those hours when your server sends email.
 
-Dinghy Cloud handles email in both directions. If you self-host, set up a mail server for outgoing messages and an inbound address for [replies by email](/docs/self-hosting#replies-by-email).
+Dinghy Cloud handles email in both directions. If you self-host, set up a mail server for outgoing messages and an inbound address for [replies by email](/docs/replies-by-email).
 
 Save the steps for common requests, such as getting an invoice, as saved replies. Type **/** to insert one. These [canned responses](/templates/canned-responses) are a place to start.
 

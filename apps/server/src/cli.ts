@@ -42,6 +42,10 @@ async function main(): Promise<number> {
       const { appCommand } = await import("./cli-app.ts");
       return appCommand(command, args);
     }
+    case "test-email": {
+      const { testEmailCommand } = await import("./cli-app.ts");
+      return testEmailCommand(args);
+    }
     default:
       console.error(USAGE);
       return 2;

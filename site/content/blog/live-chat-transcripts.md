@@ -58,7 +58,7 @@ Dinghy emails transcripts only to visitors who gave an email, and only if your i
 - Internal notes never appear in a transcript.
 - **Settings > Appearance** turns off the email at close.
 
-While the conversation is still open, Dinghy can also email a visitor the replies they haven't read, unless they unsubscribed. If a self-hosted server has [replies by email](/docs/self-hosting#replies-by-email) on, the visitor can answer the email, and their answer goes back into the conversation. The [operator guide](/docs/operator-guide) covers the details.
+While the conversation is still open, Dinghy can also email a visitor the replies they haven't read, unless they unsubscribed. If a self-hosted server has [replies by email](/docs/replies-by-email) on, the visitor can answer the email, and their answer goes back into the conversation. The [operator guide](/docs/operator-guide) covers the details.
 
 ## Keep transcripts as long as you use them
 

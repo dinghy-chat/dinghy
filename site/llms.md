@@ -20,6 +20,7 @@ Connect Claude Code with OAuth: run `claude mcp add --transport http dinghy http
 - [Outbound messages](https://dinghy.chat/docs/outbound-messages): send a message to one visitor from your server, an AI agent or by hand, before any conversation.
 - [Campaigns](https://dinghy.chat/docs/campaigns): send outbound messages by a rule, to an audience, on a match, a schedule, a server event, a page or a call from your code, with A/B variants, a goal and results.
 - [Self-hosting](https://dinghy.chat/docs/self-hosting): run your own Dinghy server.
+- [Replies by email](https://dinghy.chat/docs/replies-by-email): receive visitors' email answers and support email on your own server.
 
 Add one tag before `</body>`, with the workspace's public key from Settings > Install:
 

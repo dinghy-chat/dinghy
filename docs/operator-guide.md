@@ -67,7 +67,7 @@ When you close a conversation, a visitor who gave an email gets the conversation
 
 Under your team's last reply, a small line says how far it got: **Sent** when Dinghy stored it, **Sent by email** when a reply email carried it to the visitor, **Email failed** when that email could not go, and **Read in chat** once the visitor has seen it in the widget. Point at an earlier reply to see its line. The line changes by itself when the visitor reads.
 
-When your server has [replies by email](self-hosting.md#replies-by-email) on, a visitor can answer a reply email or a transcript. Their answer goes into the conversation that email was about, reopens it if it was closed, and alerts you like any message. A small line under it says **Replied by email**. Dinghy keeps what they wrote above the quote of your email, and up to 5 attachments with the chat's limits. When an attachment could not go in, the message says so. If the answer came from an address other than the visitor's email, such as an address it was forwarded from, the line names it: **Replied by email from ada@example.org**. The reply address proves which conversation the answer belongs to, not who wrote it, so check before you share account details.
+When your server has [replies by email](replies-by-email.md) on, a visitor can answer a reply email or a transcript. Their answer goes into the conversation that email was about, reopens it if it was closed, and alerts you like any message. A small line under it says **Replied by email**. Dinghy keeps what they wrote above the quote of your email, and up to 5 attachments with the chat's limits. When an attachment could not go in, the message says so. If the answer came from an address other than the visitor's email, such as an address it was forwarded from, the line names it: **Replied by email from ada@example.org**. The reply address proves which conversation the answer belongs to, not who wrote it, so check before you share account details.
 
 ### See who is active
 
@@ -225,10 +225,10 @@ If someone writes to your [support email](#support-email), Dinghy sends your rep
 4. Allow notifications when your phone asks.
 5. Lock your phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
 
-Dinghy Cloud handles push notifications for both apps. If you host Dinghy yourself, [browser notifications](#get-alerts) work without a custom app build. For native alerts, match your [server settings](self-hosting.md#settings) to your build.
+On your own server, two things differ:
 
-- **iPhone**. Use Apple Push Notification service (APNs) credentials for your app's bundle ID.
-- **Android**. Use the same Firebase project for the app and the server.
+- **Sign-in.** The app signs you in with a code by email, so the server needs [a mail server](self-hosting.md#settings).
+- **Alerts.** The apps in the stores get push alerts only from Dinghy Cloud. Use [browser notifications](#get-alerts), [Telegram](self-hosting.md#telegram-alerts) or email. If you build the app yourself, set your own Apple and Firebase keys in the [server settings](self-hosting.md#settings).
 
 For support, open **Settings** and scroll to the bottom. Press and hold the line with the app version and build number to copy it. If you cannot sign in, you can also copy it below the email form.
 
@@ -408,7 +408,7 @@ Owners and admins can turn on any of these options in **Settings > Automations**
 
 ### Support email
 
-Forward your support email to Dinghy to answer it alongside chats. Your server must send email and [receive it](self-hosting.md#replies-by-email). If it can't, you'll see a message under **Support email**.
+Forward your support email to Dinghy to answer it alongside chats. Your server must send email and [receive it](replies-by-email.md). If it can't, you'll see a message under **Support email**.
 
 1. In **Settings > Workspace**, under **Support email**, select **Create an address**. Owners and admins see it.
 2. Copy the forwarding address.

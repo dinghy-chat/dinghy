@@ -28,6 +28,8 @@ type TwoFactorOffBy = "operator" | "admin" | "removal" | { teammate: string };
 // Every string has a key here or next to its sender, so a locale can be added later.
 const text = {
   hi: "Hi,",
+  testSubject: "A test email from Dinghy",
+  testBody: ["Your Dinghy server can send email. There is nothing else to do."],
   hiName: (name: string) => `Hi ${name},`,
   signOff: (team: string) => `Cheers,\nThe ${team} team`,
   linkLasts: `The link works once, for the next ${LINK_MINUTES} minutes.`,
@@ -354,6 +356,9 @@ export function inviteMail(url: string, workspaceName: string, role: "admin" | "
   const workspace = shownName(workspaceName);
   return note(text.inviteSubject(workspace), text.inviteBody(url, workspace, role));
 }
+
+/** What `chat test-email` sends. */
+export const testMail = () => note(text.testSubject, text.testBody);
 
 export const twoFactorOnMail = () => note(text.twoFactorOnSubject, text.twoFactorOnBody());
 
