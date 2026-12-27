@@ -12,7 +12,7 @@ import { countryName, flag, languageName, localTime } from "./place.ts";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { Avatar, CopyIcon, CopyId, DocLink, ErrorNote, failureText } from "./ui.tsx";
+import { Avatar, CopyIcon, CopyId, DocLink, ErrorNote, failureText, StatusNote } from "./ui.tsx";
 import {
   ago,
   avatarLetters,
@@ -536,6 +536,7 @@ function ContactFolds({
 export function VisitorPanel({
   conversation,
   contact,
+  failure,
   online,
   pages,
   members,
@@ -555,6 +556,7 @@ export function VisitorPanel({
 }: {
   conversation: Conversation;
   contact: ContactDetail | null;
+  failure: TextId | null;
   online: boolean | null;
   pages: PageView[];
   members: Member[];
@@ -570,8 +572,8 @@ export function VisitorPanel({
   onGiveBack(): void;
   onOpenContact(): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
-  /** The visitor's conversations from another tool, which open read-only. */
-  earlier: ImportedConversation[];
+  /** The visitor's conversations from another tool, or null until they load. */
+  earlier: ImportedConversation[] | null;
   onOpenEarlier(id: string): void;
   onNote(note: string | null): Promise<unknown>;
   onClose(): void;
@@ -674,11 +676,16 @@ export function VisitorPanel({
         online={online === true}
         pages={pages}
         conversationId={conversation.id}
-        earlier={earlier}
+        earlier={earlier ?? []}
         onOpenConversation={onOpenConversation}
         onOpenEarlier={onOpenEarlier}
         onNote={onNote}
       />
+      {failure !== null ? (
+        <ErrorNote text={failure} />
+      ) : (
+        (contact === null || earlier === null) && <StatusNote text="loading" />
+      )}
     </aside>
   );
 }
