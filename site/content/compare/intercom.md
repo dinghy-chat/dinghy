@@ -26,10 +26,12 @@ prices: 1 person = $19 to $39 | 3 people = $57 to $117 | 5 people = $95 to $195
 
 - You want an AI agent that answers customers from your help center.
 - You need product tours, banners or tooltips.
-- You answer email and phone in the same inbox.
+- You answer phone calls and chats in the same inbox.
 - You need workflows, routing rules or a big app marketplace.
 
 ## Worth knowing
+
+The company behind Intercom [renamed itself Fin](https://www.intercom.com/blog/today-intercom-becomes-fin) in May 2026. Salesforce announced on September 10, 2026 that it had [completed its purchase of Fin](https://www.salesforce.com/news/press-releases/2026/09/10/salesforce-completes-acquisition-of-fin/). The help desk is still called Intercom, and the prices below were checked after the purchase.
 
 If you're weighing Intercom against another help desk, [Intercom vs Zendesk](/compare/intercom-vs-zendesk) compares the two.
 
@@ -57,8 +59,8 @@ See [Intercom’s annual rates](https://www.intercom.com/pricing), [monthly rate
 ## What Intercom does that Dinghy doesn't
 
 - Fin, a hosted AI agent that learns from your help center and answers customers by itself.
-- A help center, product tours, banners and tooltips.
-- Email, phone and other channels in the same inbox.
+- A public help center, product tours, banners and tooltips. Dinghy's help articles show in the chat only.
+- Phone, SMS, WhatsApp and other channels in the same inbox. In Dinghy, you can forward your support email to the inbox and answer it beside your chats.
 - Workflows, routing rules, advanced reporting and a big app marketplace. Dinghy has [campaigns](/blog/proactive-live-chat), analytics, an API, webhooks and an MCP server, but no marketplace.
 
 ## What Dinghy does differently

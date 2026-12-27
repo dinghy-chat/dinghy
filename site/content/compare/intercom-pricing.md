@@ -16,6 +16,8 @@ Intercom charges per seat, and then per Fin outcome if you use its AI agent. Ess
 
 The prices below are from [Intercom's pricing page](https://www.intercom.com/pricing), checked on December 27, 2026. The monthly rates come from [Intercom's plans article](https://www.intercom.com/help/en/articles/9061614-fin-and-intercom-plans-explained).
 
+The company behind Intercom [renamed itself Fin](https://www.intercom.com/blog/today-intercom-becomes-fin) in May 2026, and [Salesforce completed its purchase of Fin](https://www.salesforce.com/news/press-releases/2026/09/10/salesforce-completes-acquisition-of-fin/) in September 2026. The help desk is still sold as Intercom, so this page uses that name.
+
 ## Every plan
 
 Each figure is the cost of one seat for one month. The offer applies to eligible new Essential customers.
@@ -91,6 +93,10 @@ $0.99 per support outcome on chat and email, on every plan. Voice outcomes are $
 ### Does Intercom have a free plan?
 
 No. It has a 14-day free trial, no card needed.
+
+### Who owns Intercom?
+
+Salesforce. It announced on September 10, 2026 that it had completed its purchase of Fin, the company formerly named Intercom. The help desk is still called Intercom.
 
 ### Can I use Intercom without Fin?
 
