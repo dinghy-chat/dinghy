@@ -12,6 +12,7 @@ on:
       # The docs pages are built from these, and the changelog page from the app's updates.
       - "docs/*.md"
       - "apps/operator/src/updates.ts"
+      - "apps/operator/src/demo*.ts"
       - "docs/media/**"
       - "compose.yaml"
       - "tests/site.test.ts"
@@ -22,6 +23,7 @@ on:
       - "site/**"
       - "docs/*.md"
       - "apps/operator/src/updates.ts"
+      - "apps/operator/src/demo*.ts"
       - "docs/media/**"
   workflow_dispatch:
 

@@ -1,18 +1,28 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 /** Bundles the operator app into a directory. */
-export async function buildOperator(outdir: string): Promise<void> {
+export const buildOperator = (outdir: string): Promise<void> =>
+  bundle(outdir, {
+    app: here("./src/main.tsx"),
+    gull: here("./src/widget-gull.ts"),
+    posthog: here("../../ee/operator/posthog.ts"),
+  });
+
+/** Bundles the public demo, which is the app with its server in the page. */
+export async function buildDemo(outdir: string): Promise<void> {
+  await bundle(outdir, { demo: here("./src/demo.ts"), gull: here("./src/widget-gull.ts") });
+  const page = await readFile(here("./public/index.html"), "utf8");
+  await writeFile(`${outdir}/index.html`, page.replace("/assets/app.js", "/assets/demo.js"));
+}
+
+async function bundle(outdir: string, entryPoints: Record<string, string>): Promise<void> {
   await mkdir(outdir, { recursive: true });
   await build({
-    entryPoints: {
-      app: here("./src/main.tsx"),
-      gull: here("./src/widget-gull.ts"),
-      posthog: here("../../ee/operator/posthog.ts"),
-    },
+    entryPoints,
     bundle: true,
     minify: true,
     format: "esm",

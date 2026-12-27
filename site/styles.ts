@@ -14,6 +14,7 @@ const styles = [
   "widget-blog.css",
   "tool-results.css",
   "templates-compare.css",
+  "demo.css",
   "header-chat.css",
 ];
 

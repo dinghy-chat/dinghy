@@ -12,6 +12,7 @@ import { escape, plain, render, type Rendered } from "./markdown.ts";
 import { head } from "./metadata.ts";
 import { homeStylesheet, stylesheet } from "./styles.ts";
 import { docNext, nextStep, type Step } from "./next-steps.ts";
+import { buildDemo } from "../apps/operator/build.ts";
 import { UPDATES, type UpdateKind } from "../apps/operator/src/updates.ts";
 
 const fileFor = (path: string) => join(PUBLIC, path.endsWith("/") ? `${path}index.html` : `${path}.html`);
@@ -439,7 +440,7 @@ function llmsFull(): string {
 /** Every page on the site, for search engines. The 404 page is left out. */
 function sitemap(): string {
   const entries = [
-    ...["/", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
+    ...["/", "/demo", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
     ...ALL_PAGES.map((page) => ({ path: page.path, updated: page.updated })),
   ]
     .map(({ path, updated }) => {
@@ -493,4 +494,14 @@ export function writeSite(): number {
   return files.size;
 }
 
-if (import.meta.main) console.log(`Wrote ${writeSite()} files to ${PUBLIC}.`);
+/** Writes the inbox that /demo shows in a frame. The app asks for its files under /assets/. */
+export async function writeDemo(): Promise<void> {
+  const outdir = join(PUBLIC, "assets");
+  rmSync(outdir, { recursive: true, force: true });
+  await buildDemo(outdir);
+}
+
+if (import.meta.main) {
+  await writeDemo();
+  console.log(`Wrote ${writeSite()} files and the demo to ${PUBLIC}.`);
+}

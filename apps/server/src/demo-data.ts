@@ -1,7 +1,10 @@
 // The shape of a demo workspace, and the helpers its data modules share. demo-harbor.ts holds Harbor
 // Coffee, which `bun run seed -- --harbor` and `chat demo` write, and scripts/seed-data.ts holds Acme.
 import type { LABEL_COLORS } from "./db/schema.ts";
-import { DAY_MS, MINUTE_MS } from "./time.ts";
+
+// Not from time.ts, which would bring its validation library into the browser demo.
+export const MINUTE_MS = 60_000;
+export const DAY_MS = 24 * 60 * MINUTE_MS;
 
 export interface TeamMember {
   name: string;
