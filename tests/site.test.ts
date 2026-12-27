@@ -189,7 +189,9 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
     "https://app.dinghy.chat",
     "https://app.dinghy.chat/signup",
   ]);
-  if (page !== "support.html") expect(readPage(page)).toContain('href="/support"');
+  // The demo page holds the inbox and no footer.
+  if (page !== "support.html" && page !== "demo.html")
+    expect(readPage(page)).toContain('href="/support"');
   if (page.startsWith("docs/"))
     expect(readPage(page)).toContain('href="https://github.com/dinghy-chat/dinghy"');
 });

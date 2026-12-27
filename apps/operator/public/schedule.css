@@ -188,7 +188,7 @@
 }
 .schedule-days button[aria-current="date"] {
   box-shadow: inset 0 0 0 1px var(--blue-deep);
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .schedule-days button[aria-pressed="true"],
 .schedule-columns label:has(:checked) {

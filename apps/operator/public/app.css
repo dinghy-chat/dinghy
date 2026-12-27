@@ -46,8 +46,6 @@
   --focus: var(--navy);
   --focus-halo: light-dark(#e8e6e0, #243344);
   --blue-deep: light-dark(#1457d6, #8ab8ff);
-  /* Links: an ocean blue between the navy and the brand blue, calmer than a browser's default. */
-  --link: light-dark(#2a5d94, #9cc3f5);
   --red: #e5352b;
   --red-deep: #bf241b;
   --cream: #fff8df;
@@ -353,7 +351,7 @@ textarea {
 }
 .link {
   padding-inline: 6px;
-  color: var(--link);
+  color: var(--navy);
   font-weight: 600;
 }
 .link:hover {
@@ -1511,7 +1509,7 @@ button.workspace[aria-expanded="true"],
   padding: 2px 8px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--blue) 12%, transparent);
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -1681,6 +1679,33 @@ button.workspace[aria-expanded="true"],
 .stage > .panel {
   flex: 1;
 }
+/* The public demo's line, inside the panel's round corners. */
+.demo-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 16px;
+  /* Navy in the dark theme too, where --navy turns light. */
+  background: var(--bubble);
+  color: #fff;
+  font-size: 13.5px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.demo-strip a {
+  margin-left: 8px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+/* A phone has room for the 2 sentences only. */
+@media (max-width: 450px) {
+  .demo-strip a {
+    display: none;
+  }
+}
 .split {
   display: grid;
   flex: 1;
@@ -1773,12 +1798,15 @@ button.workspace[aria-expanded="true"],
   gap: 6px;
   min-height: 34px;
   padding: 0 4px;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14.5px;
   font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
+  text-underline-offset: 3px;
 }
 .text-button:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }
 .chip {
   display: inline-flex;
@@ -1982,7 +2010,7 @@ button.workspace[aria-expanded="true"],
 }
 .item > svg:last-child:not(:first-child) {
   flex: none;
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 /* .danger alone is the red button, so the menu item clears its fill. */
 .item.danger {
@@ -2062,6 +2090,10 @@ img.ws-tile {
 .select-button > svg {
   flex: none;
   opacity: 0.7;
+}
+/* As wide as its card, as a field is, so the arrow goes to the end. */
+.select.wide .select-button > svg {
+  margin-left: auto;
 }
 .select-value {
   min-width: 0;
@@ -2180,8 +2212,9 @@ img.ws-tile {
   font-size: 12.5px;
   font-weight: 600;
 }
+/* In line with the title and the rows. */
 .search-note {
-  margin: -4px 16px 12px;
+  margin: -4px 24px 12px;
   font-size: 13.5px;
 }
 .search svg {
@@ -2371,7 +2404,7 @@ img.ws-tile {
   padding-left: 6px;
 }
 .row em {
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 13px;
   font-style: normal;
   font-weight: 600;
@@ -2821,7 +2854,7 @@ img.ws-tile {
 .replying {
   padding: 8px 28px;
   border-bottom: 1px solid var(--line);
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14px;
   font-weight: 600;
 }
@@ -3023,13 +3056,12 @@ img.ws-tile {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Links that are data, such as a visitor's pages: the link color, with a faint underline that
-   turns solid on hover. */
+/* Links that are data, such as a visitor's pages: a faint underline that turns solid on hover. */
 .place-tiles a,
 .journey a.page-name,
 .context a,
 .live-page a {
-  color: var(--link);
+  color: var(--navy);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
   text-underline-offset: 3px;
@@ -3524,7 +3556,7 @@ img.ws-tile {
   margin-bottom: 8px;
 }
 .receipt.read {
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .receipt.emailFailed {
   color: var(--bad);
@@ -3576,7 +3608,7 @@ img.ws-tile {
   font-weight: 600;
 }
 .preview.typing {
-  color: var(--blue-deep);
+  color: var(--navy);
   font-style: italic;
 }
 .retry {
@@ -4139,7 +4171,7 @@ button.quote:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--link);
+  color: var(--navy);
   font-size: 13.5px;
   font-weight: 600;
   text-decoration: none;
@@ -5250,7 +5282,7 @@ button.quote:hover {
 }
 .contact-page > .back-link {
   justify-self: start;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14px;
 }
 .contact-hero {
@@ -5331,7 +5363,7 @@ button.quote:hover {
   font-size: 13.5px;
 }
 .contact-seen-link {
-  color: var(--blue-deep);
+  color: var(--navy);
   text-decoration: none;
 }
 .contact-seen-link:hover {
@@ -5543,7 +5575,7 @@ button.quote:hover {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--tile-blue);
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 12px;
   font-weight: 600;
 }
@@ -5574,6 +5606,10 @@ button.quote:hover {
   width: 1%;
   text-align: right;
   white-space: nowrap;
+}
+/* The menu is a block, which would put the buttons after it on a second line. */
+.members .end-cell > div {
+  display: inline-block;
 }
 .phone-only {
   display: none;
@@ -5875,7 +5911,7 @@ button.quote:hover {
 }
 .excerpt summary {
   width: max-content;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-weight: 600;
   cursor: pointer;
 }
@@ -6004,6 +6040,24 @@ button.quote:hover {
 }
 .who-text .label-pills {
   margin-top: 4px;
+}
+/* One line in the list, so every row has the same height. A long name shortens before a chip does. */
+.row-meta .chip {
+  flex: none;
+}
+.row-meta .label-pills {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.row-meta :is(.chip, .label-pill) {
+  gap: 4px;
+  padding: 2px 7px;
+  font-size: 12px;
+}
+/* A short name such as VIP stays whole while a longer one beside it shortens. */
+.row-meta .label-pill {
+  min-width: 3em;
+  text-align: center;
 }
 .label-pill {
   max-width: 14em;
@@ -8120,7 +8174,7 @@ button.quote:hover {
   width: 28px;
   height: 28px;
   border-radius: 9px;
-  color: var(--link);
+  color: var(--navy);
   background: var(--tile-blue);
 }
 .shortcut-icon.reply {
@@ -8488,7 +8542,7 @@ button.quote:hover {
 .campaign-form > .back-link {
   align-self: flex-start;
   margin: 20px 34px 0;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14px;
 }
 .campaign-head {
@@ -8609,7 +8663,7 @@ button.quote:hover {
   margin-left: auto;
 }
 .step-aside .text-button {
-  color: var(--blue-deep);
+  color: var(--navy);
   font-weight: 600;
 }
 .step-body {
@@ -8805,7 +8859,7 @@ input[list]::-webkit-calendar-picker-indicator {
   gap: 4px 16px;
 }
 .condition-adds .text-button {
-  color: var(--blue-deep);
+  color: var(--navy);
   font-weight: 600;
 }
 .condition-items,
@@ -9529,7 +9583,7 @@ input[list]::-webkit-calendar-picker-indicator {
   width: fit-content;
   gap: 6px;
   cursor: pointer;
-  color: var(--link);
+  color: var(--navy);
   font-weight: 600;
   font-size: 14px;
 }
@@ -9575,7 +9629,7 @@ input[list]::-webkit-calendar-picker-indicator {
 .report-table summary,
 .outcomes .text-button {
   cursor: pointer;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14px;
   text-align: left;
   justify-self: start;
@@ -9620,31 +9674,35 @@ input[list]::-webkit-calendar-picker-indicator {
 /* Inbox views and the separate shortcut to the conversations behind the badge. */
 .list .page-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  row-gap: 0;
   padding-block: 18px 12px;
 }
-.list .page-title {
-  display: contents;
-}
-.list .page-head p {
-  grid-column: 1 / -1;
-  font-size: 14px;
-}
 .list .page-actions {
-  grid-area: 1 / 2;
-  width: auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 .list .view-picker {
   gap: 6px;
   min-height: 32px;
 }
+/* Who waits, on the title's own line, so the search below never moves. */
+.waiting-chip {
+  min-height: 28px;
+}
+.waiting-chip:hover {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+/* The view the list shows, under the search. */
 .active-filter {
   display: flex;
   align-items: center;
-  gap: 8px;
   justify-content: space-between;
+  gap: 8px;
+  color: var(--navy);
 }
 .active-filter b {
   overflow: hidden;
@@ -9653,6 +9711,8 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 .active-filter button {
   flex: none;
+  min-height: 0;
+  padding: 0;
   font-size: 13px;
 }
 .outside-view {
@@ -9847,7 +9907,7 @@ input[list]::-webkit-calendar-picker-indicator {
   gap: 10px;
   padding: 3px 0;
   text-align: left;
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .outcome-inspect:enabled:hover > :first-child {
   text-decoration: underline;

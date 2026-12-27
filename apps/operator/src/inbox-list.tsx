@@ -24,7 +24,7 @@ import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
 import { ImportedThread, importedTitle } from "./imported.tsx";
-import { ALL_OPEN, type Filter, isFiltered, type Status } from "./inbox-address.ts";
+import { ALL_OPEN, type Filter, isFiltered } from "./inbox-address.ts";
 import { emptyLook, filterName, InboxViews, ListFilters, NEEDS_REPLY } from "./inbox-filters.tsx";
 import { InboxRows } from "./inbox-rows.tsx";
 import { BulkBar, type Selection, useSelection, useTouchSelect } from "./inbox-select.tsx";
@@ -32,7 +32,7 @@ import { LabelPills } from "./labels.tsx";
 import { ListEmpty } from "./list-empty.tsx";
 import type { SendIssue } from "./outbox.ts";
 import { Keys, useShortcutsOn } from "./shortcuts.tsx";
-import { Bone, RowsSkeleton } from "./skeleton.tsx";
+import { RowsSkeleton } from "./skeleton.tsx";
 import { plural, t } from "./text.ts";
 import { Avatar, FlagBadge, PageHead } from "./ui.tsx";
 import { avatarLetters, isWaiting, messagePreview, title } from "./visitor.ts";
@@ -56,6 +56,31 @@ function Marked({ text, words }: { text: string; words: string }) {
   }
   parts.push(text.slice(from));
   return <>{parts}</>;
+}
+
+/**
+ * A time with an icon for its meaning, so the labels fit beside it. The whole words are its tip, and
+ * what a screen reader says.
+ */
+function TimeChip({
+  icon,
+  meaning,
+  time,
+  isWarning = false,
+}: {
+  icon: "clock" | "moon";
+  meaning: "waitingFor" | "snoozedUntil";
+  time: string;
+  isWarning?: boolean;
+}) {
+  const words = t(meaning, { time });
+  return (
+    <span className={isWarning ? "chip warn" : "chip"} title={words}>
+      <span className="visually-hidden">{words}</span>
+      <Icon name={icon} size={13} />
+      <span aria-hidden="true">{time}</span>
+    </span>
+  );
 }
 
 /**
@@ -202,22 +227,23 @@ const ConversationRow = memo(function ConversationRow({
             labelIds.length > 0) && (
             <span className="row-meta">
               {issue && <span className="chip warn">{t(issue)}</span>}
-              {waits && (
-                <span className="chip warn" title={t("waiting")}>
-                  {elapsed === null
-                    ? t("waiting")
-                    : elapsed < MINUTE_MS
-                      ? t("queueNew")
-                      : t("waitingFor", { time: duration(elapsed / 1000) })}
-                </span>
-              )}
-              {snooze !== null && (
-                <span className="chip">
-                  {snooze.until === null
-                    ? t("snoozed")
-                    : t("snoozedUntil", { time: dayTime(snooze.until) })}
-                </span>
-              )}
+              {waits &&
+                (elapsed === null ? (
+                  <span className="chip warn">{t("waiting")}</span>
+                ) : (
+                  <TimeChip
+                    isWarning
+                    icon="clock"
+                    meaning="waitingFor"
+                    time={elapsed < MINUTE_MS ? t("underMinute") : duration(elapsed / 1000)}
+                  />
+                ))}
+              {snooze !== null &&
+                (snooze.until === null ? (
+                  <span className="chip">{t("snoozed")}</span>
+                ) : (
+                  <TimeChip icon="moon" meaning="snoozedUntil" time={dayTime(snooze.until)} />
+                ))}
               {matchCount > 0 && (
                 <span className="chip">{plural(matchCount, "matchOne", "matchMany")}</span>
               )}
@@ -396,17 +422,9 @@ function SearchField({
   );
 }
 
-/** The line under the list's title while a search shows its results. */
+/** The line under the search while it shows its results. */
 function foundContext(count: number): string {
   return plural(count, "searchOne", "searchMany");
-}
-
-/** The line under the list's title: who waits, or what the closed list holds. */
-function listContext(status: Status, waiting: number): string {
-  if (status === "closed") return t("closedContext");
-  if (waiting === 0) return t("waitingNone");
-  if (waiting === 1) return t("waitingOne");
-  return t("waitingMany", { count: waiting });
 }
 
 /**
@@ -596,7 +614,6 @@ export function InboxList({
   } = useSearch(api, query, reads + bulkRuns);
   const [earlierId, setEarlierId] = useState<string | null>(null);
   const searchTooShort = query.trim().length > 0 && query.trim().length < SEARCH_MIN;
-  const { status } = filter;
   const rows = found ?? conversations;
   const matchCounts = found === null ? null : new Map(found.map((row) => [row.id, row.matchCount]));
   const selection = useSelection(rows, selected);
@@ -636,40 +653,25 @@ export function InboxList({
       <PageHead
         title={t("inbox")}
         actions={
-          <InboxViews
-            storageKey={storageKey}
-            filter={filter}
-            labels={labels}
-            isTeam={isTeam}
-            onChange={switchView}
-          />
-        }
-        context={
-          found !== null ? (
-            <>
-              {foundContext(found.length)} <span className="search-scope">{t("queueSearch")}</span>
-            </>
-          ) : isFiltered(filter) ? (
-            <span className="active-filter">
-              <b>
-                {filterName(filter, labels)}
-                {listed && ` · ${rows.length}${hasMore ? "+" : ""}`}
-              </b>
-              <button type="button" className="text-button" onClick={() => switchView(ALL_OPEN)}>
-                {t("queueReset")}
+          <>
+            {listed && waiting > 0 && (
+              <button
+                type="button"
+                className="chip warn waiting-chip"
+                title={t("waitingShow")}
+                onClick={() => switchView(NEEDS_REPLY)}
+              >
+                {t("waitingChip", { count: waiting })}
               </button>
-            </span>
-          ) : listed ? (
-            waiting > 0 ? (
-              <button type="button" className="text-button" onClick={() => switchView(NEEDS_REPLY)}>
-                {listContext(status, waiting)}
-              </button>
-            ) : (
-              listContext(status, waiting)
-            )
-          ) : listFailed ? null : (
-            <Bone width={170} height={14} />
-          )
+            )}
+            <InboxViews
+              storageKey={storageKey}
+              filter={filter}
+              labels={labels}
+              isTeam={isTeam}
+              onChange={switchView}
+            />
+          </>
         }
       />
       {selection.chosen.length > 0 ? (
@@ -701,6 +703,22 @@ export function InboxList({
       {(searchTooShort || searchFailed) && (
         <p className={searchFailed ? "bad search-note" : "hint search-note"} role="status">
           {t(searchFailed ? "searchFailed" : "searchTooShort")}
+        </p>
+      )}
+      {found === null && isFiltered(filter) && (
+        <p className="search-note active-filter">
+          <b>
+            {filterName(filter, labels)}
+            {listed && ` · ${rows.length}${hasMore ? "+" : ""}`}
+          </b>
+          <button type="button" className="text-button" onClick={() => switchView(ALL_OPEN)}>
+            {t("queueReset")}
+          </button>
+        </p>
+      )}
+      {found !== null && !searchFailed && (
+        <p className="hint search-note">
+          {foundContext(found.length)} <span className="search-scope">{t("queueSearch")}</span>
         </p>
       )}
       {found === null && listFailed && (

@@ -61,7 +61,7 @@
   color: var(--mute);
 }
 .report-list a:is(:hover, :focus-visible) > svg {
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .report-person {
   display: grid;

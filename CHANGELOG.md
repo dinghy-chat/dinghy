@@ -4,6 +4,18 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- In the web inbox, the number of people waiting is beside the title, and the view you picked is under the search. The search no longer moves when either changes.
+- Links and text buttons in the web app are navy, as on the site. They were blue.
+- In the web inbox, a row shows how long a visitor waits, or until when a chat is snoozed, as an icon and a short time. The time, 2 labels and the teammate's picture now fit on 1 line. The full words show when you point at it.
+- The live demo at dinghy.chat/demo has more in it: screenshots and files in the chats, 6 campaigns with results, 4 teammates with pictures, longer histories, contact details, AI drafts, and every page of Settings filled.
+
+### Fixed
+
+- In the web inbox's filters, the arrow of each menu is at its right end. It was next to the text.
+- On the Team page, the buttons of a teammate stay on 1 line.
+
 ## [0.94.0] - 2026-12-26
 
 ### Changed

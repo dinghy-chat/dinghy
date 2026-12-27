@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "waiting-count-beside-title",
+    date: "2026-12-27",
+    kind: "improvement",
+    title: "See who waits beside the Inbox title",
+    text: "The number of people waiting moved up beside the title. Click it to see who needs your reply. The search stays in one place when you change the view.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "faster-intercom-import",
     date: "2026-12-26",
     kind: "improvement",

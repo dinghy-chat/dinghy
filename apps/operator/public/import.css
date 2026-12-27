@@ -253,7 +253,7 @@
 }
 .import-drop b {
   font-weight: 600;
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .import-drop:is(:hover, :focus-within, [data-dragging="true"]) {
   border-color: var(--blue-deep);

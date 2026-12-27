@@ -73,7 +73,7 @@
 }
 .notification-icon.telegram {
   background: var(--tile-blue);
-  color: var(--blue-deep);
+  color: var(--navy);
 }
 .notification-icon.email {
   color: light-dark(#8a5a17, #f8cd7a);

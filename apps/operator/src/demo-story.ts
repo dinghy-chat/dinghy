@@ -1,11 +1,6 @@
 // The public demo's data: Harbor Coffee, the story that `chat demo` writes to a server, turned into
 // what the API would answer. It lives in memory, so a reload starts it again.
-import {
-  type ConversationSeed,
-  DAY_MS,
-  MINUTE_MS,
-  type VisitorSeed,
-} from "../../server/src/demo-data.ts";
+import { DAY_MS, MINUTE_MS, type VisitorSeed } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
 import type {
   Contact,
@@ -14,15 +9,27 @@ import type {
   Label,
   Member,
   Message,
+  MessageVia,
   PageView,
   SavedReply,
   Visitor,
 } from "./api.ts";
+import {
+  CHATS,
+  type Chat,
+  type ChatLine,
+  DETAILS,
+  FILES,
+  journeyOf,
+  pageTitle,
+  QUIET_CONTACTS,
+} from "./demo-chats.ts";
 
-/** As in the seed: a line with no gap of its own, a close after the last line, and a snooze. */
-const LINE_GAP_MINUTES = 2;
-const CLOSE_GAP_MINUTES = 15;
+/** As in the seed. */
 const SNOOZE_DAYS = 3;
+const HOUR_MS = 60 * MINUTE_MS;
+/** The most pages the server answers for a visitor. */
+const PAGES_MAX = 20;
 
 export const iso = (at: number) => new Date(at).toISOString();
 const START = Date.now();
@@ -57,18 +64,21 @@ export const members = new Map<string, Member>(
       email,
       role,
       away,
-      pictureUrl: null,
-      twoFactor: "off" as const,
+      pictureUrl: `${FILES}${key}.webp`,
+      twoFactor: away ? ("off" as const) : ("on" as const),
       canResetTwoFactor: false,
     },
   ]),
 );
-function member(key: string): Member {
+export function member(key: string): Member {
   const found = members.get(key);
   if (found === undefined) throw new Error(`No teammate ${key} in the demo`);
   return found;
 }
 export const me = member(OWNER);
+/** The API key that answers by itself, and the app that writes drafts. */
+export const BOT = { id: newId(), name: "Harbor assistant" };
+export const DRAFTER = { id: newId(), name: "Claude" };
 
 export const labels: Label[] = Object.entries(harbor.LABELS).map(([name, color]) => ({
   id: newId(),
@@ -86,6 +96,8 @@ export interface Person {
   createdAt: number;
   pages: PageView[];
   note: string | null;
+  /** What the page sends about them, unsigned. */
+  context: Conversation["pageContext"];
 }
 export interface Thread {
   row: Conversation;
@@ -98,15 +110,22 @@ export const threads: Thread[] = [];
 
 function addPerson(seed: VisitorSeed, seenAt: number): Person {
   const { contact } = seed;
-  const pages = seed.pages
-    .map((path, index) => ({
-      path: `${harbor.SITE}${path}`,
-      title: null,
-      viewedAt: iso(seenAt - (seed.pages.length - index) * 3 * MINUTE_MS),
-    }))
-    .reverse();
   const known = contact && people.find((one) => one.visitor.userId === contact.userId);
   if (known) return known;
+  const details = contact && DETAILS[contact.userId];
+  const createdAt = details ? seenAt - details.since * DAY_MS : seenAt - HOUR_MS;
+  const visits = [
+    ...[...seed.pages].reverse().map((path, index) => [path, ((index + 1) * 3) / 60] as const),
+    ...journeyOf(seed),
+  ];
+  const pages = visits
+    .map(([path, hours]) => ({
+      path: `${harbor.SITE}${path}`,
+      title: pageTitle(path),
+      viewedAt: iso(seenAt - hours * HOUR_MS),
+    }))
+    .filter((one) => Date.parse(one.viewedAt) >= createdAt)
+    .slice(0, PAGES_MAX);
   const person: Person = {
     visitor: {
       id: newId(),
@@ -117,6 +136,13 @@ function addPerson(seed: VisitorSeed, seenAt: number): Person {
         ? {
             ...(contact.company && { company: contact.company }),
             ...(contact.plan && { plan: contact.plan }),
+            ...(details && {
+              orders: details.orders,
+              spent: details.spent,
+              favorite: details.favorite,
+              since: iso(createdAt).slice(0, 10),
+              shopPage: `${harbor.SITE}/admin/customers/${contact.userId}`,
+            }),
           }
         : null,
       blocked: false,
@@ -129,9 +155,10 @@ function addPerson(seed: VisitorSeed, seenAt: number): Person {
       pictureUrl: null,
       isTest: false,
     },
-    createdAt: contact ? seenAt - 90 * DAY_MS : seenAt - 10 * MINUTE_MS,
+    createdAt,
     pages,
-    note: null,
+    note: details?.note ?? null,
+    context: details?.context ?? null,
   };
   people.push(person);
   return person;
@@ -141,8 +168,9 @@ function addPerson(seed: VisitorSeed, seenAt: number): Person {
 export function addMessage(
   thread: Thread,
   author: Member | null,
-  fields: Pick<Message, "kind" | "body"> & Partial<Message>,
+  fields: Pick<Message, "kind" | "body"> & Partial<Omit<Message, keyof MessageVia>>,
   at: number,
+  via: MessageVia = { via: null },
 ): Message {
   const message: Message = {
     id: newId(),
@@ -164,73 +192,106 @@ export function addMessage(
     button: null,
     createdAt: iso(at),
     ...fields,
-    via: null,
+    ...via,
   };
   thread.messages.push(message);
   const { row } = thread;
   row.updatedAt = message.createdAt;
-  if (message.kind !== "text") return message;
+  const { kind, attachment } = message;
+  if (kind !== "text" && kind !== "image" && kind !== "file") return message;
   row.lastMessage = {
-    body: message.body,
-    kind: "text",
+    body: attachment?.type === "file" && !attachment.removed ? attachment.name : message.body,
+    kind,
     fromVisitor: message.fromVisitor,
     createdAt: message.createdAt,
   };
-  if (author !== null) delete row.waitingSince;
+  if (!message.fromVisitor) delete row.waitingSince;
   else row.waitingSince ??= message.createdAt;
   return message;
 }
 
-function addThread(seed: ConversationSeed): void {
-  let at = seed.startedAt.getTime();
-  const lastLineAt = seed.lines.reduce(
-    (sum, [, , gap], index) => sum + (index === 0 ? 0 : (gap ?? LINE_GAP_MINUTES)) * MINUTE_MS,
+/** Writes one line of a chat, by the visitor, a teammate or the bot. */
+function addLine(thread: Thread, line: ChatLine, at: number): void {
+  const { by, kind, body, attachment = null, rating, mentions = [], handoffTo, button } = line;
+  const isBot = by === "bot";
+  const writer = by === "visitor" || isBot ? null : member(by);
+  addMessage(
+    thread,
+    writer,
+    {
+      kind,
+      body,
+      attachment,
+      rating: rating ?? null,
+      mentions: mentions.map((one) => member(one).id),
+      ...(isBot && { fromVisitor: false, authorApiKeyId: BOT.id, authorName: BOT.name }),
+      ...(handoffTo && { handoff: { operatorId: member(handoffTo).id } }),
+      ...(button && { button: { value: "yes", label: button } }),
+      ...(line.isCampaign && { outboundId: newId() }),
+    },
     at,
+    isBot ? { via: "api" } : line.isByEmail ? { via: "email", fromAddress: null } : { via: null },
   );
-  const person = addPerson(seed.visitor, lastLineAt);
+}
+
+function addThread(chat: Chat): void {
+  const timed = chat.parts.flatMap((part) => {
+    let at = part.at.getTime();
+    return part.lines.map((line, index) => {
+      if (index > 0) at += line.gap * MINUTE_MS;
+      return { line, at };
+    });
+  });
+  const written = timed.map((one) => one.line);
+  const startedAt = timed[0]?.at ?? START;
+  const visitorAt = timed.filter(({ line }) => line.by === "visitor").at(-1)?.at ?? startedAt;
+  const person = addPerson(chat.visitor, visitorAt);
+  // The first teammate who answers takes the conversation, as in the app.
+  const answerer = written.find(
+    (one) => one.kind !== "note" && one.by !== "visitor" && one.by !== "bot",
+  );
+  const assignee = chat.assignee ?? answerer?.by;
+  const hasBot = written.some((one) => one.by === "bot");
+  const bot = hasBot ? { apiKeyId: BOT.id, name: BOT.name } : null;
   const thread: Thread = {
     person,
-    createdAt: at,
+    createdAt: startedAt,
     messages: [],
     row: {
       id: newId(),
-      status: seed.status === "closed" ? "closed" : "open",
-      updatedAt: iso(at),
-      assigneeOperatorId: null,
-      startedPage: `${harbor.SITE}${seed.visitor.pages.at(-1) ?? "/"}`,
-      startedBy: "visitor",
+      status: chat.status === "closed" ? "closed" : "open",
+      updatedAt: iso(startedAt),
+      assigneeOperatorId:
+        assignee === undefined || assignee === "visitor" || assignee === "bot"
+          ? null
+          : member(assignee).id,
+      startedPage: `${harbor.SITE}${chat.visitor.pages.at(-1) ?? "/"}`,
+      startedBy: written[0]?.isCampaign ? "team" : "visitor",
       visitor: person.visitor,
-      pageContext: null,
+      pageContext: person.context,
       lastMessage: null,
       welcome: false,
-      handler: null,
-      bot: null,
+      handler: bot && assignee === undefined ? { kind: "bot", ...bot } : null,
+      bot,
       unread: false,
-      snooze: seed.status === "snoozed" ? { until: iso(START + SNOOZE_DAYS * DAY_MS) } : null,
-      labelIds: labels.filter((one) => seed.labels?.includes(one.name)).map((one) => one.id),
+      snooze: chat.status === "snoozed" ? { until: iso(START + SNOOZE_DAYS * DAY_MS) } : null,
+      labelIds: labels.filter((one) => chat.labels.includes(one.name)).map((one) => one.id),
     },
   };
-  let closer = me;
-  for (const [index, [author, body, gap]] of seed.lines.entries()) {
-    if (index > 0) at += (gap ?? LINE_GAP_MINUTES) * MINUTE_MS;
-    const isNote = author.startsWith("note:");
-    const writer = author === "visitor" ? null : member(author.replace("note:", ""));
-    if (writer !== null) closer = writer;
-    // The first teammate who answers takes the conversation, as in the app.
-    if (writer !== null && !isNote) thread.row.assigneeOperatorId ??= writer.id;
-    addMessage(thread, writer, { kind: isNote ? "note" : "text", body }, at);
+  for (const [index, { line, at }] of timed.entries()) {
+    if (written[index - 1]?.kind === "closed") {
+      addMessage(thread, null, { kind: "reopened", body: null }, at);
+    }
+    addLine(thread, line, at);
   }
-  if (seed.status === "closed") {
-    addMessage(thread, closer, { kind: "closed", body: null }, at + CLOSE_GAP_MINUTES * MINUTE_MS);
-    delete thread.row.waitingSince;
-  }
-  thread.row.unread = seed.status === "open" && thread.row.waitingSince !== undefined;
+  if (chat.status === "closed") delete thread.row.waitingSince;
+  thread.row.unread = chat.status === "open" && thread.row.waitingSince !== undefined;
   threads.push(thread);
 }
 
-for (const seed of [...harbor.CONVERSATIONS, ...harbor.ROUTINE_CONVERSATIONS]) addThread(seed);
-for (const [index, seed] of harbor.QUIET_CONTACTS.entries()) {
-  addPerson(seed, START - (index * 5 * 24 + 1) * 60 * MINUTE_MS);
+for (const chat of CHATS) addThread(chat);
+for (const [index, seed] of QUIET_CONTACTS.entries()) {
+  addPerson(seed, START - (index * 2 * 24 + 1) * HOUR_MS);
 }
 
 const threadsOf = (person: Person) => threads.filter((one) => one.person === person);
@@ -260,17 +321,19 @@ export function contactOf(person: Person): Contact {
 
 /** Seconds from the visitor's first message to the first reply, or null with none. */
 export function firstReplySeconds(thread: Thread): number | null {
-  const reply = thread.messages.find((one) => one.kind === "text" && !one.fromVisitor);
-  if (reply === undefined) return null;
-  return Math.round((Date.parse(reply.createdAt) - thread.createdAt) / 1000);
+  const first = thread.messages.findIndex((one) => one.fromVisitor);
+  const reply = thread.messages.slice(first).find((one) => one.kind === "text" && !one.fromVisitor);
+  const asked = thread.messages[first];
+  if (reply === undefined || asked === undefined) return null;
+  return Math.round((Date.parse(reply.createdAt) - Date.parse(asked.createdAt)) / 1000);
 }
 
 export function contactDetail(person: Person): ContactDetail {
   return {
     ...contactOf(person),
-    online: false,
+    online: threadsOf(person).some(({ row }) => row.waitingSince !== undefined),
     attributes: person.visitor.attributes,
-    pageContext: null,
+    pageContext: person.context,
     note: person.note,
     conversations: threadsOf(person).map((thread) => ({
       id: thread.row.id,
@@ -279,7 +342,8 @@ export function contactDetail(person: Person): ContactDetail {
       updatedAt: thread.row.updatedAt,
       lastBody: thread.row.lastMessage?.body ?? null,
       lastKind: thread.row.lastMessage?.kind ?? null,
-      messageCount: thread.messages.filter((one) => one.kind === "text").length,
+      messageCount: thread.messages.filter(({ kind }) => ["text", "image", "file"].includes(kind))
+        .length,
       assigneeName:
         [...members.values()].find((one) => one.id === thread.row.assigneeOperatorId)?.name ?? null,
       closedBy: thread.messages.filter((one) => one.kind === "closed").at(-1)?.authorName ?? null,
