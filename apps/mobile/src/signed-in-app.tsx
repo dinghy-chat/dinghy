@@ -70,6 +70,7 @@ export function SignedInApp({
   onTheme,
   hasAppLock,
   onAppLock,
+  isRevealed,
 }: {
   session: Session;
   /** A link that the app claims, such as a Telegram alert's button, to open once. */
@@ -82,6 +83,8 @@ export function SignedInApp({
   hasAppLock: boolean;
   /** Turns the app lock on or off. It rejects when the phone has no passcode to ask for. */
   onAppLock(isOn: boolean): Promise<void>;
+  /** False while the launch scene covers the app. */
+  isRevealed: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -707,8 +710,8 @@ export function SignedInApp({
       </View>
     );
   }
-  // On iOS, a screen without its own style takes the phone's theme, not the app's.
-  const statusBarStyle = palette === night ? "light" : "dark";
+  // On iOS, a screen without its own style takes the phone's theme, as the launch scene does.
+  const statusBarStyle = !isRevealed ? undefined : palette === night ? "light" : "dark";
   return (
     <ScreenStack style={[styles.app, { backgroundColor: palette.paper }]}>
       <ScreenStackItem

@@ -67,10 +67,13 @@ function Water({ color, height, width }: { color: string; height: number; width:
 export function LaunchScene({
   isNight,
   isReady,
+  onLeave,
   onDone,
 }: {
   isNight: boolean;
   isReady: boolean;
+  /** The scene starts to uncover the app. */
+  onLeave(): void;
   onDone(): void;
 }) {
   const { width, height } = useWindowDimensions();
@@ -133,10 +136,11 @@ export function LaunchScene({
   }, [motion, rise, bob, drift]);
 
   const isLeaving = isReady && hasRisen;
-  const done = useRef(onDone);
-  done.current = onDone;
+  const latest = useRef({ onLeave, onDone });
+  latest.current = { onLeave, onDone };
   useEffect(() => {
     if (!isLeaving) return;
+    latest.current.onLeave();
     const duration = motion === "reduced" ? FADE_MS : LEAVE_MS;
     const leaving = Animated.parallel([
       Animated.timing(fade, {
@@ -157,7 +161,7 @@ export function LaunchScene({
           ]),
     ]);
     leaving.start(({ finished }) => {
-      if (finished) done.current();
+      if (finished) latest.current.onDone();
     });
     return () => leaving.stop();
   }, [isLeaving, motion, fade, sail]);

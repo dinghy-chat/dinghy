@@ -31,17 +31,17 @@ function AppContent() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // A link that the app claims waits here while the operator signs in.
   const [link, setLink] = useState<string | null>(null);
+  const [isRevealed, setRevealed] = useState(false);
   const [hasLaunched, setLaunched] = useState(false);
   const isNight = displayTheme(session != null, theme ?? "system", systemTheme) === "dark";
   const palette = isNight ? night : day;
   // Native alerts, action sheets and keyboards follow the app's theme, not the phone's.
   const nativeTheme =
     session == null ? "light" : theme === "light" || theme === "dark" ? theme : "unspecified";
-  const isSessionRead = session !== undefined;
   useEffect(() => {
-    // Until then the splash screen shows, in the phone's theme.
-    if (isSessionRead) Appearance.setColorScheme(nativeTheme);
-  }, [isSessionRead, nativeTheme]);
+    // Until then the launch scene covers the app, in the phone's theme.
+    if (isRevealed) Appearance.setColorScheme(nativeTheme);
+  }, [isRevealed, nativeTheme]);
   useEffect(() => {
     let active = true;
     void readThemePreference().then(
@@ -83,7 +83,11 @@ function AppContent() {
     <>
       {isReady && (
         <ErrorBoundary palette={palette}>
-          <StatusBar barStyle={isNight ? "light-content" : "dark-content"} />
+          <StatusBar
+            barStyle={
+              (isRevealed ? isNight : systemTheme === "dark") ? "light-content" : "dark-content"
+            }
+          />
           {session === null ? (
             <SignInScreen
               topInset={insets.top}
@@ -96,6 +100,7 @@ function AppContent() {
               <SignedInApp
                 key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
                 hasAppLock={hasAppLock}
+                isRevealed={isRevealed}
                 onAppLock={async (isOn) => {
                   if (await changeAppLock(isOn)) setAppLock(isOn);
                 }}
@@ -118,6 +123,7 @@ function AppContent() {
         <LaunchScene
           isNight={systemTheme === "dark"}
           isReady={isReady}
+          onLeave={() => setRevealed(true)}
           onDone={() => setLaunched(true)}
         />
       )}

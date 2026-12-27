@@ -32,9 +32,10 @@ vi.mock("react-native", () => {
   };
 });
 
+const onLeave = vi.fn();
 const onDone = vi.fn();
 const show = (isReady: boolean) =>
-  render(() => LaunchScene({ isNight: false, isReady, onDone })) as unknown as {
+  render(() => LaunchScene({ isNight: false, isReady, onLeave, onDone })) as unknown as {
     props: { onLayout(): void; style: unknown[] };
   };
 
@@ -53,8 +54,10 @@ test("the scene replaces the native splash screen, and leaves only when the app 
   show(false);
   show(false);
   expect(Animated.loop).toHaveBeenCalled();
+  expect(onLeave).not.toHaveBeenCalled();
   expect(onDone).not.toHaveBeenCalled();
   show(true);
+  expect(onLeave).toHaveBeenCalledOnce();
   expect(onDone).toHaveBeenCalledOnce();
 });
 

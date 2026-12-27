@@ -79,10 +79,13 @@ type Stack = { props: { children: { props: { screenId: string; statusBarStyle?: 
 const session = { origin: "", operator: { id: "operator-1" }, workspace: { id: "workspace-1" } };
 
 test.each([
-  ["dark", day],
-  ["light", night],
-])("the clock and battery are %s on the inbox and on a conversation", (style, palette) => {
-  const stack = render(() => SignedInApp({ session, palette } as never)) as unknown as Stack;
+  { style: "dark", palette: day, isRevealed: true, when: "in the light theme" },
+  { style: "light", palette: night, isRevealed: true, when: "in the dark theme" },
+  { style: undefined, palette: day, isRevealed: false, when: "under the launch scene" },
+])("the clock and battery are $style on the inbox and on a conversation $when", (shown) => {
+  const { style, palette, isRevealed } = shown;
+  const props = { session, palette, isRevealed };
+  const stack = render(() => SignedInApp(props as never)) as unknown as Stack;
   expect(stack.props.children.map(({ props }) => [props.screenId, props.statusBarStyle])).toEqual([
     ["tabs", style],
     ["thread-1", style],
