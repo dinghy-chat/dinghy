@@ -39,6 +39,7 @@ const steps: Record<string, Step> = {
   "/blog/bring-your-own-ai-agent": drafts,
   "/blog/chatbot-vs-live-chat": drafts,
   "/blog/proactive-live-chat": campaigns,
+  "/blog/after-hours-live-chat": ["Set your working hours", "Show visitors when you will be back in their time zone.", "Set business hours", "/docs/operator-guide#business-hours"],
   "/blog/live-chat-analytics-without-cookies": reports,
   "/blog/live-chat-blocked-in-russia": testChat,
   "/blog/live-chat-cost-small-team": ["Compare prices for your team", "Choose a team size to see the monthly price and the limits of each plan.", "Compare monthly prices", "/compare/#monthly-prices"],

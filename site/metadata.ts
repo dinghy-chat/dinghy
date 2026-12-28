@@ -148,6 +148,7 @@ export function head(page: Page, doc: Rendered, description: string): string {
   if (type === "WebApplication") scripts.push("tools");
   if (page.path === "/compare/") scripts.push("compare");
   return `${metadata(fullTitle, description, url, image, alt, article)}
+  <link rel="alternate" type="application/rss+xml" href="/blog/feed.xml" title="The Dinghy blog">
   <link rel="modulepreload" href="/js/scene.js">${docs ? "" : '\n  <link rel="modulepreload" href="/js/docs.js">'}
   ${scripts.map((script) => `<script type="module" src="/js/${script}.js"></script>`).join("\n  ")}${data}
   ${ANALYTICS}

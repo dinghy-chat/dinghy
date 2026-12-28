@@ -30,6 +30,10 @@ Dinghy is a small live support chat that a team runs on one small server: one Do
 - One query per list, an index for every filter a route uses, and no I/O in a loop when a batch works. Show a measurement for any other speed-up.
 - Comments say why. Match the code around you.
 
+## Blog illustrations
+
+Create a new thumbnail, share scene and in-article illustrations for every post. Never copy artwork from another page. Put each illustration beside the step it explains and include descriptive alt text. Check the rendered share image after running `bun run og:build`.
+
 ## Finishing
 
 A bug fix or a change in behavior comes with a test that fails without it. A change that people see gets a line in `CHANGELOG.md` under Unreleased, and also an entry in `apps/operator/src/updates.ts` when operators notice it in the app or the widget.

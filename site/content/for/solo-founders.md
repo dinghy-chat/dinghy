@@ -3,7 +3,7 @@ title: Live chat for solo founders | Dinghy
 nav: Solo founders
 description: A visitor writes at 2 a.m. You reply in the morning. Set business hours, collect an email address and answer from your phone.
 date: 2026-11-09
-updated: 2026-12-21
+updated: 2026-12-28
 order: 3
 card: Handle support alone, including questions that arrive after hours.
 ---
@@ -34,6 +34,8 @@ In **Settings > Business hours**, set your time zone and the hours you answer. T
 Dinghy Cloud handles email in both directions. If you self-host, set up a mail server for outgoing messages and an inbound address for [replies by email](/docs/replies-by-email).
 
 Save the steps for common requests, such as getting an invoice, as saved replies. Type **/** to insert one. These [canned responses](/templates/canned-responses) are a place to start.
+
+[Test an after-hours reply](/blog/after-hours-live-chat#run-the-closed-tab-test) before you rely on email.
 
 Before a holiday, change your hours and the away message so visitors know when you're back. You can copy one of these [holiday messages](/templates/holiday-messages).
 

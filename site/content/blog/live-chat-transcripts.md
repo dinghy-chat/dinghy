@@ -1,9 +1,9 @@
 ---
-title: What a chat transcript is, and how to send, keep and delete one
+title: What is a chat transcript? Example and export options
 nav: Chat transcripts
-description: What a chat transcript is, when to email it to the visitor, how long to keep transcripts, how to export or delete them, and the GDPR basics for a small team.
+description: See a sample live chat transcript, how it differs from an unread reply email and when to send a copy, export a full conversation or delete it.
 date: 2026-11-27
-updated: 2026-12-12
+updated: 2026-12-28
 topic: Run support
 order: 50
 card: Send them, keep them as long as you need, delete the rest
@@ -17,6 +17,20 @@ A chat transcript is the written record of a live chat conversation. It holds ev
 [Send a copy](#how-dinghy-sends-transcripts) · [Check retention](#what-dinghy-keeps-and-for-how-long) · [Export](#export-transcripts) · [Delete](#delete-transcripts)
 
 Only a workspace owner can download the whole workspace. Owners and admins can delete conversations.
+
+## What a chat transcript looks like
+
+Here is a short example of the part a customer sees.
+
+| Time | Speaker | Message |
+|---|---|---|
+| 09:12 | Alex | I paid twice for the same order. Can you check? |
+| 09:15 | Sam | I see two payments for order 413. I've refunded the second one. |
+| 09:16 | Alex | Can you send me a copy of this chat? |
+
+An internal note asking a teammate to check the payment stays in the inbox. It doesn't appear in the customer's copy.
+
+If Alex closes the tab at 09:13, an [unread reply email](/blog/after-hours-live-chat#run-the-closed-tab-test) can deliver Sam's answer. A transcript gives Alex both sides of the exchange. For a long conversation, use an [export](#export-transcripts) to get the full history.
 
 ## What Dinghy keeps, and for how long
 
