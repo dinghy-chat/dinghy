@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Readers can [subscribe to the Dinghy blog by RSS](https://dinghy.chat/blog/feed.xml) to get new posts in a feed reader.
+
 ### Changed
 
 - The mobile apps open with a short animation: water rises under the boat, and it sails off when the app is ready. With Reduce Motion on, the scene only fades.

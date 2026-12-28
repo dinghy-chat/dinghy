@@ -293,6 +293,32 @@ const pairPicks = (html: string) =>
     '<div class="picks"><section>$1</section><section>$2</section></div>',
   );
 
+function blogFeed(): string {
+  const items = groupPages("Blog").map((post) => {
+    const url = escape(SITE + post.path);
+    if (!post.date || !Number.isFinite(Date.parse(post.date))) throw new Error(`${post.file} needs a publication date`);
+    return `    <item>
+      <title>${escape(headingOf(post))}</title>
+      <link>${url}</link>
+      <guid>${url}</guid>
+      <pubDate>${new Date(post.date).toUTCString()}</pubDate>
+      <description>${escape(post.description ?? "")}</description>
+    </item>`;
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>The Dinghy blog</title>
+    <link>${SITE}/blog/</link>
+    <atom:link href="${SITE}/blog/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Practical advice for small support teams and notes on building open-source live chat.</description>
+    <language>en</language>
+${items.join("\n")}
+  </channel>
+</rss>
+`;
+}
+
 function blogIndex(): string {
   const posts = groupPages("Blog");
   const topics = [...new Set(posts.map((page) => page.topic))];
@@ -504,6 +530,7 @@ export function buildSite(): Map<string, string | Buffer> {
     files.set(fileFor(page.path), html);
     for (const image of images) files.set(join(PUBLIC, image), readFileSync(image));
   }
+  files.set(join(PUBLIC, "blog/feed.xml"), blogFeed());
   files.set(join(PUBLIC, "sitemap.xml"), sitemap());
   files.set(join(PUBLIC, "llms.txt"), llms());
   files.set(join(PUBLIC, "llms-full.txt"), llmsFull());

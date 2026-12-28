@@ -3,7 +3,7 @@ title: Holiday messages for customers: hours, away and out of office
 nav: Holiday messages
 description: Holiday messages for customers that aren't cringe. Holiday hours notices, chat away messages, support out of office emails and short season greetings.
 date: 2026-11-27
-updated: 2026-12-12
+updated: 2026-12-28
 order: 4
 card: Holiday hours, away messages and greetings that aren't cringe
 stat: 22 templates
@@ -61,6 +61,8 @@ The {company} team
 ```
 
 ## Chat away messages
+
+[Check your after-hours setup](/blog/after-hours-live-chat) so visitors can close the tab and still get your answer.
 
 ```template
 We're off for {holiday} and back on {back on} at {opening time} {time zone}. Leave a message and your email, and we'll reply then.

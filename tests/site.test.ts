@@ -397,6 +397,32 @@ test("each generated page has breadcrumbs, and a page with an FAQ marks up every
   expect(answers[1]?.acceptedAnswer.text).toContain("no overage charges");
 });
 
+test("readers can subscribe to all posts in publication order, even after an edit", () => {
+  const alternate = 'rel="alternate" type="application/rss+xml" href="/blog/feed.xml"';
+  const blog = readPage("blog/index.html");
+  expect(blog).toContain('href="/blog/feed.xml">Subscribe via RSS</a>');
+  expect(readPage("index.html")).toContain(alternate);
+  expect(blog).toContain(alternate);
+  const items = readPage("blog/feed.xml").match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  const posts = CONTENT_PAGES.filter((page) => page.topic);
+  expect(items).toHaveLength(posts.length);
+  const dates = items.map((item) => item.match(/<pubDate>(.+)<\/pubDate>/)?.[1]);
+  expect(dates).toEqual(
+    posts
+      .map((post) => post.date ?? "")
+      .sort()
+      .reverse()
+      .map((date) => new Date(date).toUTCString()),
+  );
+  for (const post of posts) {
+    const url = `https://dinghy.chat${post.path}`;
+    const item = items.find((entry) => entry.includes(`<link>${url}</link>`));
+    expect(item).toContain(`<guid>${url}</guid>`);
+    expect(item).toContain(`<pubDate>${new Date(post.date ?? "").toUTCString()}</pubDate>`);
+    expect(readPage(`${post.path.slice(1)}.html`)).toContain(alternate);
+  }
+});
+
 test("every post appears in its topic and links back to the blog", () => {
   const blog = readPage("blog/index.html");
   expect(blog).toContain('"@type":"CollectionPage"');

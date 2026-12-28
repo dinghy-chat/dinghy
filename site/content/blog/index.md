@@ -3,7 +3,7 @@ title: Dinghy blog: building a small live chat in the open
 nav: All posts
 description: Advice for small support teams and field notes from building open-source live chat.
 date: 2026-11-08
-updated: 2026-12-12
+updated: 2026-12-28
 order: 0
 ---
 
@@ -19,5 +19,7 @@ order: 0
 <a class="second-pick" href="/blog/proactive-live-chat">
   <small>Run support</small><span>Offer help on a pricing page →</span>
 </a>
+
+[Subscribe via RSS](/blog/feed.xml)
 
 <!-- blog -->
