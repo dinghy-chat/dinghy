@@ -6,7 +6,7 @@ date: 2026-12-28
 topic: Run support
 order: 51
 card: Four away messages and a test for the next morning
-image: holiday-messages
+image: after-hours-live-chat
 share: Live chat after hours
 related: /blog/live-chat-transcripts, /templates/holiday-messages, /for/solo-founders
 ---
@@ -54,6 +54,8 @@ In Dinghy, an owner or admin can set this up for the whole team.
 3. In **Settings > Notifications > Visitor emails**, check the delay for unread replies. The default is five minutes. **Never** switches these reminders off.
 4. If you want a reminder for the team, turn on **Alert when a visitor waits too long** in **Settings > Automations**. With a ten-minute limit and a 9 am opening, an unanswered Saturday chat triggers an alert at 9:10 am on Monday if you close all weekend.
 
+![A chat arrives on Saturday while the shop is closed. The shop opens Monday at 9 am. The ten-minute alert goes to the team at 9:10 am.](/img/illustrations/after-hours-live-chat-alert.webp)
+
 The hours repeat each week. For a one-off closure, set a reminder to restore the usual hours and replace the [holiday message](/templates/holiday-messages#chat-away-messages) when you return.
 
 ## Run the closed-tab test
@@ -64,6 +66,8 @@ Use a test workspace or wait until your team closes. Allow five minutes for an h
 2. As a new visitor, enter an email address you control. Send “Can I change order 123?” and close the window.
 3. In the inbox, reply once. Leave the conversation open and stay out of the visitor's chat until the delay has passed.
 4. Check that the email contains your answer. If you accept [replies by email](/docs/replies-by-email), reply from your mail app and look for the message in the same conversation.
+
+![The visitor closes the chat tab and receives the unread reply by email on their phone.](/img/illustrations/after-hours-live-chat-email.webp)
 
 Why leave the conversation open? Closing it can send a separate [chat transcript](/blog/live-chat-transcripts). Getting a transcript doesn't prove that unread replies reach customers.
 
