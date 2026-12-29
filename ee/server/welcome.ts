@@ -50,8 +50,8 @@ const text = {
   founderVisitor: "Julien from Dinghy",
   customerVisitor: (owner: string, workspace: string) => `${owner}, ${workspace}`,
   welcome:
-    "Hi, I'm Julien, the founder of Dinghy. This is where you'll read and answer messages from " +
-    "your website visitors. Reply here and it comes to my own Dinghy inbox. I read every reply, " +
+    "Hi, I'm Julien, the founder of Dinghy. Messages from your website visitors will arrive in " +
+    "your inbox, like this one. Reply and it comes to my own Dinghy inbox. I read every reply, " +
     "so tell me what you need or what feels confusing.",
 };
 

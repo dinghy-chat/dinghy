@@ -48,8 +48,8 @@ import { cloudRequests } from "./test/requests.ts";
 import type { WelcomeSettings } from "./welcome.ts";
 
 const WELCOME =
-  "Hi, I'm Julien, the founder of Dinghy. This is where you'll read and answer messages from " +
-  "your website visitors. Reply here and it comes to my own Dinghy inbox. I read every reply, so " +
+  "Hi, I'm Julien, the founder of Dinghy. Messages from your website visitors will arrive in " +
+  "your inbox, like this one. Reply and it comes to my own Dinghy inbox. I read every reply, so " +
   "tell me what you need or what feels confusing.";
 /** Room for a small image and not much more, so the image limit can refuse a copy. */
 const MAX_STORED_BYTES = 10_000;
