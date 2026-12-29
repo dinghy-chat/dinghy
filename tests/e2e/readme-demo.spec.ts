@@ -1,188 +1,383 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, expect, type Page, test } from "@playwright/test";
+import { chromium, devices, expect, type Locator, type Page, test } from "@playwright/test";
+import { buildDemo } from "../../apps/operator/build.ts";
+import { upsertContact } from "../../apps/server/src/contact-fields.ts";
+import { withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import {
+  addMembers,
+  ensureOperators,
+  fillWorkspace,
+  teammateId,
+} from "../../apps/server/src/demo.ts";
+import * as harbor from "../../apps/server/src/demo-harbor.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 import { openLink } from "./links.ts";
-import { openSettings } from "./settings.ts";
+import { input, launcher } from "./widget.ts";
 
-// Records the frames behind docs/media/demo.gif, and the pictures in the docs. It is not a test, so
-// it runs only by hand, then scripts/demo-gif.sh turns the frames into the GIF:
+// Records the frames behind docs/media/demo.gif: one chat at Harbor Coffee, from the shop's page to
+// the inbox and back, then the Campaigns page of the public demo. It is not a test, so it runs only
+// by hand, then scripts/demo-gif.sh turns the frames into the GIF:
 //   RECORD_DEMO=<directory> bun x playwright test readme-demo --project=chromium
 //   scripts/demo-gif.sh <directory>
 const directory = process.env.RECORD_DEMO;
 
-// The visitor's page, served by the browser itself under a real-looking address, so the inbox shows
-// where the chat started instead of a test port.
-const SITE = "https://acme.example";
-const hostPage = `<!doctype html><title>Acme pricing</title>
-<body style="margin:0;font:16px system-ui;background:#f6f7f9;color:#1d2433">
-<header style="display:flex;gap:24px;align-items:center;padding:20px 32px;background:#fff;border-bottom:1px solid #e5e8ee">
-<strong style="font-size:20px">Acme</strong><span>Product</span><span>Pricing</span><span>Docs</span></header>
-<main style="padding:40px 32px"><h1 style="margin:0 0 8px;font-size:30px">Simple pricing</h1>
-<p style="margin:0 0 28px;color:#5b6475">Export your reports in one click.</p>
-<div style="display:flex;gap:16px">
-<div style="flex:1;background:#fff;border:1px solid #e5e8ee;border-radius:12px;padding:20px"><b>Starter</b><p style="font-size:28px;margin:8px 0">$12</p></div>
-<div style="flex:1;background:#fff;border:1px solid #e5e8ee;border-radius:12px;padding:20px"><b>Team</b><p style="font-size:28px;margin:8px 0">$29</p></div>
-</div></main>
+/** The smallest window that shows the contact's details beside the chat. */
+const INBOX = { width: 1200, height: 750 };
+/** A smaller window of the same shape, so the chat in it looks larger. */
+const SHOP = { width: 960, height: 600 };
+const FRAME_WIDTH = 1800;
+const SHOP_PAGE = `${harbor.SITE}/shop/harbor-house-espresso`;
+/** Any address works: the browser answers it itself, from the demo's files. */
+const DEMO_SITE = "https://demo.example";
+/** The time between sending and arriving, so the inbox is on screen when the message comes in. */
+const ARRIVES_AFTER_MS = 1100;
+
+const ELENA = {
+  userId: "c_1702",
+  name: "Elena Rossi",
+  email: "elena.rossi@limonaia.example",
+  attributes: { plan: "Subscriber", orders: 8, favorite: "Harbor House Espresso" },
+};
+const QUESTION = "Ciao! Which grind should I pick for a moka pot?";
+const DRAFT =
+  "Ciao Elena! Choose **Moka** under Grind. It's fine, but a little coarser than espresso. Fill the basket without pressing the coffee down.";
+const THANKS = "Perfect, just ordered a bag. Thank you!";
+
+const file = (path: string) => readFile(new URL(`../../apps/operator/${path}`, import.meta.url));
+
+const shopPage = `<!doctype html><html lang="en"><title>Harbor House Espresso · Harbor Coffee</title>
+<style>
+@font-face{font-family:Gabarito;src:url(/files/gabarito.woff2);font-weight:400 900}
+@font-face{font-family:Hanken;src:url(/files/hanken.woff2);font-weight:100 900}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Hanken;background:#fbf6ec;color:#17302f}
+header{display:flex;gap:28px;align-items:center;height:62px;padding:0 36px;border-bottom:1px solid #e9dfcb}
+header b{display:flex;gap:12px;align-items:center;margin-right:auto;font:700 20px Gabarito;color:#024b4d}
+header img{width:34px;height:34px;border-radius:9px}
+main{display:grid;grid-template-columns:400px 1fr;gap:36px;padding:32px 36px}
+main>img{width:400px;height:430px;object-fit:cover;border-radius:20px}
+h1{margin:6px 0 10px;font:700 34px/1.1 Gabarito;color:#024b4d}
+p{margin:0 0 18px;max-width:360px}
+.price{font:700 24px Gabarito}
+.grinds{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 28px;max-width:340px}
+.grinds span{padding:6px 14px;border:1.5px solid #d9ccb2;border-radius:99px;background:#fff}
+.add{display:inline-block;padding:12px 28px;border-radius:99px;background:#024b4d;color:#fff;font-weight:650}
+</style>
+<header><b><img src="/files/logo.webp" alt="">Harbor Coffee</b><span>Shop</span><span>Subscriptions</span><span>Brew guides</span><span>Cart</span></header>
+<main><img src="/files/flat-white.webp" alt="">
+<div><small>Whole bean or ground, 250 g</small><h1>Harbor House Espresso</h1>
+<p>Chocolate and caramel notes that come through in milk. Roasted every Monday and Thursday.</p>
+<div class="price">$18.50</div><br><strong>Grind</strong>
+<div class="grinds"><span>Whole bean</span><span>Espresso</span><span>Moka</span><span>V60</span><span>French press</span></div>
+<span class="add">Add to cart</span></div></main>
 <script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>`;
 
-const VISITOR = { width: 600, height: 760 };
-// Wider than the app's 1000 px breakpoint, so the GIF shows the sidebar layout.
-const OPERATOR = { width: 1240, height: 760 };
-const FRAME_MS = 100;
+const SHOP_FILES: Record<string, string> = {
+  "gabarito.woff2": "public/fonts/gabarito-latin-wght-normal.woff2",
+  "hanken.woff2": "public/fonts/hanken-grotesk-latin-wght-normal.woff2",
+  "logo.webp": "demo-files/logo.webp",
+  "flat-white.webp": "demo-files/flat-white.webp",
+};
+
+/** Screenshots have no pointer, so the page draws one where the real mouse events land. */
+function drawPointer() {
+  if (window !== top) return;
+  addEventListener("DOMContentLoaded", () => {
+    const arrow = document.createElement("div");
+    arrow.popover = "manual";
+    arrow.style.cssText =
+      "position:fixed;inset:0 auto auto 0;margin:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none;width:26px;height:26px;transform:translate(-99px,-99px)";
+    arrow.innerHTML =
+      '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M3 2v19l5-4.6 3.2 7 3.6-1.6-3.2-7H18.500z" fill="#111" stroke="#fff" stroke-width="1.600" stroke-linejoin="round"/></svg>';
+    document.documentElement.append(arrow);
+    arrow.showPopover();
+    addEventListener(
+      "mousemove",
+      (event) => {
+        arrow.style.visibility = "visible";
+        arrow.style.transform = `translate(${event.clientX - 3}px,${event.clientY - 2}px)`;
+      },
+      true,
+    );
+    // As on a Mac, typing hides it until the mouse moves, so it covers no text.
+    addEventListener(
+      "keydown",
+      () => {
+        arrow.style.visibility = "hidden";
+      },
+      true,
+    );
+  });
+}
+
+/** Moves the real mouse in small steps along a shallow curve, slower at both ends. */
+function pointer(page: Page, x: number, y: number) {
+  const place = { x, y };
+  const moveTo = async (target: Locator) => {
+    const box = await target.boundingBox();
+    if (box === null) throw new Error("The pointer's target is not on the page");
+    const from = { ...place };
+    const to = { x: box.x + Math.min(box.width / 2, 150), y: box.y + box.height / 2 };
+    const distance = Math.hypot(to.x - from.x, to.y - from.y);
+    const lasts = 260 + distance * 0.55;
+    const startedAt = Date.now();
+    for (let part = 0; part < 1; ) {
+      part = Math.min(1, (Date.now() - startedAt) / lasts);
+      const eased = part * part * (3 - 2 * part);
+      place.x = from.x + (to.x - from.x) * eased;
+      place.y = from.y + (to.y - from.y) * eased + Math.sin(Math.PI * eased) * distance * 0.06;
+      await page.mouse.move(place.x, place.y);
+      await page.waitForTimeout(12);
+    }
+  };
+  return {
+    place,
+    moveTo,
+    async click(target: Locator) {
+      await moveTo(target);
+      await page.waitForTimeout(180);
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      await page.mouse.up();
+    },
+  };
+}
+
+/** Types with a person's uneven rhythm, the same in each recording. */
+async function type(page: Page, text: string) {
+  for (const [index, letter] of [...text].entries()) {
+    await page.keyboard.type(letter);
+    await page.waitForTimeout((letter === " " ? 45 : 22) + ((index * 37) % 45));
+  }
+}
 
 /**
- * Screenshots each page about every FRAME_MS until stopped, as numbered PNGs, and writes one ffmpeg
- * concat list per page with each frame's real duration, because a 2x screenshot can take longer.
+ * Screenshots the page on screen as fast as it can until stopped, and writes an ffmpeg concat list
+ * with the real duration of each frame.
  */
-function recordFrames(pages: { page: Page; name: string }[], into: string) {
+async function startCamera(first: Page, into: string) {
+  const pointAt = async (page: Page) => ({
+    screen: await page.context().newCDPSession(page),
+    size: page.viewportSize() ?? INBOX,
+  });
+  let shot = await pointAt(first);
   let running = true;
   const times: number[] = [];
   const done = (async () => {
     for (let frame = 0; running; frame += 1) {
-      times.push(Date.now());
-      const number = String(frame).padStart(5, "0");
-      await Promise.all(
-        pages.map(({ page, name }) =>
-          page.screenshot({ path: join(into, `${name}-${number}.png`) }),
-        ),
-      );
-      const spent = Date.now() - (times.at(-1) ?? 0);
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, FRAME_MS - spent)));
+      const at = Date.now();
+      const { screen, size } = shot;
+      const { data } = await screen.send("Page.captureScreenshot", {
+        format: "png",
+        optimizeForSpeed: true,
+        // Without a clip, Chrome ignores the page's pixel density.
+        clip: { x: 0, y: 0, ...size, scale: FRAME_WIDTH / size.width },
+      });
+      times.push(at);
+      await writeFile(join(into, `${frame}.png`), Buffer.from(data, "base64"));
     }
     times.push(Date.now());
   })();
-  return async () => {
-    running = false;
-    await done;
-    for (const { name } of pages) {
-      const lines = times.slice(0, -1).map((at, frame) => {
-        const file = `${name}-${String(frame).padStart(5, "0")}.png`;
-        return `file '${file}'\nduration ${((times[frame + 1] ?? at) - at) / 1000}`;
-      });
-      await writeFile(join(into, `${name}.txt`), `${lines.join("\n")}\n`);
-    }
+  return {
+    async cutTo(page: Page) {
+      shot = await pointAt(page);
+    },
+    async stop() {
+      running = false;
+      await done;
+      const lines = times
+        .slice(0, -1)
+        .map(
+          (at, frame) => `file '${frame}.png'\nduration ${((times[frame + 1] ?? at) - at) / 1000}`,
+        );
+      await writeFile(join(into, "frames.txt"), `${lines.join("\n")}\n`);
+    },
   };
 }
 
-function replaceDemoAddress(page: Page, origin: string) {
-  return page.locator("pre, code").evaluateAll((blocks, api) => {
-    for (const block of blocks) {
-      const nodes = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
-        if (node.nodeValue?.includes(api)) {
-          node.nodeValue = node.nodeValue.replaceAll(api, "https://chat.acme.example");
-        }
-      }
-    }
-  }, origin);
+/** Harbor Coffee, as `chat demo` writes it, with the look of the public demo. */
+async function openShop({ owner, workspace }: Awaited<ReturnType<typeof startE2EServer>>) {
+  const team = await ensureOperators(owner, harbor.TEAM);
+  const members = Object.entries(harbor.TEAM).map(([key, { role }]) => ({
+    operatorId: teammateId(team, key),
+    role,
+  }));
+  await withWorkspace(owner, workspace.id, (tx) => addMembers(tx, workspace.id, members));
+  await fillWorkspace(owner, { workspaceId: workspace.id, data: harbor, team });
+  const { userId, ...fields } = ELENA;
+  const { visitorId } = await withWorkspace(owner, workspace.id, (tx) =>
+    upsertContact(tx, workspace.id, userId, fields, Date.now()),
+  );
+  const database = owner.$client;
+  await database.query("update visitor set country = 'IT' where id = $1", [visitorId]);
+  await database.query("update workspace set name = $1, allowed_origins = $2 where id = $3", [
+    harbor.WORKSPACE_NAME,
+    [harbor.SITE],
+    workspace.id,
+  ]);
+  await database.query(
+    `update widget_settings set title = $1, greeting = $2, primary_color = '#024b4d',
+       accent_color = '#c2571a', header_faces = 'chosen', header_members = $3
+     where workspace_id = $4`,
+    [
+      harbor.WORKSPACE_NAME,
+      "Hi! Ask us about coffee, your order or wholesale. We usually reply in a few minutes.",
+      [teammateId(team, "nora")],
+      workspace.id,
+    ],
+  );
 }
-
-test("the documentation address keeps the code and its colors", async ({ page }) => {
-  await page.setContent(
-    '<pre><code><span class="code-string">http://localhost:3000/widget/loader.js</span></code></pre>' +
-      '<pre><span class="code-attr">untouched</span></pre>',
-  );
-  await replaceDemoAddress(page, "http://localhost:3000");
-  await expect(page.locator("pre code .code-string")).toHaveText(
-    "https://chat.acme.example/widget/loader.js",
-  );
-  await expect(page.locator("pre .code-attr")).toHaveText("untouched");
-});
 
 test("record", async () => {
   if (directory === undefined) return test.skip(true, "Set RECORD_DEMO to record");
   test.setTimeout(180_000);
   const frames = join(directory, "frames");
+  const demo = join(directory, "demo");
   await mkdir(frames, { recursive: true });
-  const server = await startE2EServer({ "/": { html: hostPage } });
-  await server.createOperator("anna@acme.example");
-  // The names a real team would have, instead of the test fixtures'.
-  const database = server.owner.$client;
-  await database.query("update operator set name = 'Anna' where email = $1", ["anna@acme.example"]);
-  await database.query("update workspace set name = 'Acme', allowed_origins = $1 where id = $2", [
-    [SITE, server.hostOrigin],
-    server.workspace.id,
-  ]);
-  // A team that has used Dinghy for a while has hidden the Get started steps.
-  await database.query("update workspace_member set get_started_dismissed_at = now()");
-  const page = await (await fetch(`${server.hostOrigin}/`)).text();
-  // The page's address is public and the test server is on 127.0.0.1, which Chrome's private
-  // network protection blocks. Only this recording turns it off; a real site never meets it.
+  await mkdir(demo, { recursive: true });
+  await buildDemo(demo);
+  const server = await startE2EServer({ "/": { html: shopPage } });
+  await openShop(server);
+  await server.openTabs(
+    [...harbor.LIVE.anonymous, ...harbor.LIVE.anonymous].map((tab) => ({
+      ...tab,
+      page: `${harbor.SITE}${tab.page}`,
+    })),
+  );
+  const shopHtml = await (await fetch(`${server.hostOrigin}/`)).text();
+
+  // The shop's address is public and the test server is on 127.0.0.1, which Chrome's private network
+  // protection blocks. Only this recording turns it off; a real site never meets it.
   const browser = await chromium.launch({
     args: [
       "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,LocalNetworkAccessChecks",
     ],
   });
+  const newPage = async (viewport: typeof INBOX, timezoneId: string) => {
+    const context = await browser.newContext({
+      userAgent: devices["Desktop Chrome"].userAgent.replace(
+        /\(.*?\)/,
+        "(Macintosh; Intel Mac OS X 10_15_7)",
+      ),
+      viewport,
+      deviceScaleFactor: FRAME_WIDTH / viewport.width,
+      locale: "en-US",
+      timezoneId,
+    });
+    await context.addInitScript(drawPointer);
+    context.setDefaultTimeout(10_000);
+    return context.newPage();
+  };
 
-  const operatorContext = await browser.newContext({ viewport: OPERATOR, deviceScaleFactor: 2 });
-  const operator = await operatorContext.newPage();
-  await openLink(operator, await server.signInLink("anna@acme.example"));
-  await expect(operator.getByRole("heading", { name: "Acme" })).toBeVisible();
+  const operator = await newPage(INBOX, "America/Los_Angeles");
+  await operator.addInitScript(() => localStorage.setItem("dinghy.compact", "yes"));
+  await openLink(operator, await server.signInLink(harbor.TEAM.nora.email));
+  await expect(operator.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  const api = `${server.apiOrigin}/v1/operator`;
+  const space = `${api}/workspaces/${server.workspace.id}`;
+  const headers = { origin: server.apiOrigin };
+  const logo = await file("demo-files/logo.webp");
+  const uploads = [
+    await operator.request.put(`${space}/widget/logo`, { data: logo, headers }),
+    await operator.request.put(`${api}/me/picture`, {
+      data: await file("demo-files/nora.webp"),
+      headers,
+    }),
+  ];
+  for (const upload of uploads) expect(upload.ok()).toBe(true);
+  const key = await operator.request.post(`${space}/api-keys`, {
+    data: { name: "Claude", level: "conversations" },
+    headers,
+  });
+  const { token } = (await key.json()) as { token: string };
+  await operator.reload();
+  await expect(operator.getByText("Megan Doyle")).toBeVisible();
 
-  const visitorContext = await browser.newContext({ viewport: VISITOR, deviceScaleFactor: 2 });
-  await visitorContext.route(`${SITE}/**`, (route) =>
-    route.fulfill({ contentType: "text/html", body: page }),
+  const visitor = await newPage(SHOP, "Europe/Rome");
+  await visitor.route(`${harbor.SITE}/**`, async (route) => {
+    const name = route.request().url().split("/files/")[1];
+    const path = name === undefined ? undefined : SHOP_FILES[name];
+    await route.fulfill(
+      path === undefined
+        ? { contentType: "text/html; charset=utf-8", body: shopHtml }
+        : { body: await file(path) },
+    );
+  });
+  await visitor.goto(SHOP_PAGE);
+  await launcher(visitor).waitFor();
+  const identity = await server.hostToken(ELENA.userId);
+  await visitor.evaluate(
+    (signed) => (window as Window & { Dinghy: DinghyApi }).Dinghy.identify(signed),
+    identity,
   );
-  const visitor = await visitorContext.newPage();
-  await visitor.goto(`${SITE}/pricing`);
-  await visitor.getByRole("button", { name: "Open chat" }).waitFor();
+  await visitor.waitForTimeout(1500);
 
-  const stop = recordFrames(
-    [
-      { page: visitor, name: "visitor" },
-      { page: operator, name: "operator" },
-    ],
-    frames,
-  );
-  await visitor.waitForTimeout(1000);
-  await visitor.getByRole("button", { name: "Open chat" }).click();
-  await visitor.waitForTimeout(1200);
-  const message = visitor.getByRole("textbox", { name: "Your message" });
-  await message.pressSequentially("Hi! My export keeps failing.", { delay: 60 });
-  await message.press("Enter");
+  const campaigns = await newPage(INBOX, "America/Los_Angeles");
+  await campaigns.route(`${DEMO_SITE}/**`, async (route) => {
+    const { pathname } = new URL(route.request().url());
+    const name = pathname.startsWith("/assets/") ? pathname.slice("/assets/".length) : "";
+    await route.fulfill({ path: join(demo, name || "index.html") });
+  });
+  await campaigns.goto(`${DEMO_SITE}/`);
+  await campaigns.addStyleTag({ content: ".demo-strip { display: none !important }" });
+  await campaigns.getByRole("button", { name: /Campaigns/ }).click();
+  await expect(campaigns.getByText("The Holiday Blend is back")).toBeVisible();
 
-  await operator.getByText("My export keeps failing.").first().waitFor();
-  await operator.waitForTimeout(1200);
-  await operator.getByText("My export keeps failing.").first().click();
+  const elena = pointer(visitor, 560, 330);
+  const nora = pointer(operator, 560, 420);
+  await visitor.bringToFront();
+  await visitor.mouse.move(560, 330);
+  await operator.mouse.move(560, 420);
+
+  const camera = await startCamera(visitor, frames);
+  await visitor.waitForTimeout(700);
+  await elena.click(launcher(visitor));
+  await visitor.waitForTimeout(900);
+  await elena.click(input(visitor));
+  await type(visitor, QUESTION);
+  await visitor.waitForTimeout(350);
+  await visitor.route("**/messages", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, ARRIVES_AFTER_MS));
+    await route.continue();
+  });
+  await visitor.keyboard.press("Enter");
+  await visitor.waitForTimeout(500);
+
+  await camera.cutTo(operator);
+  const row = operator.locator("[data-conversation]", { hasText: ELENA.name });
+  await row.waitFor();
+  const conversation = await row.getAttribute("data-conversation");
+  await operator.waitForTimeout(700);
+  await nora.click(row);
+  await operator.waitForTimeout(700);
+  const drafted = await operator.request.post(`${space}/conversations/${conversation}/messages`, {
+    data: { clientId: "draft", body: DRAFT },
+    headers: { authorization: `Bearer ${token}` },
+  });
+  expect(drafted.ok()).toBe(true);
+  const card = operator.locator(".sugg");
+  await card.waitFor();
+  await operator.waitForTimeout(2200);
+  await nora.click(card.getByRole("button", { name: "Send" }));
+  await expect(visitor.getByText("Fill the basket")).toBeVisible();
+  await operator.waitForTimeout(900);
+  await type(visitor, THANKS);
+  await visitor.keyboard.press("Enter");
+  await expect(operator.locator(".bubble-row", { hasText: THANKS })).toBeVisible();
   await operator.waitForTimeout(1000);
-  const reply = operator.getByRole("textbox", { name: "Your reply" });
-  await reply.pressSequentially("Looking now. Which browser do you use?", { delay: 60 });
-  await reply.press("Enter");
-  await expect(visitor.getByText("Which browser do you use?")).toBeVisible();
-  await visitor.waitForTimeout(1200);
-  await message.pressSequentially("Firefox, on a Mac.", { delay: 60 });
-  await message.press("Enter");
-  await expect(operator.getByText("Firefox, on a Mac.").first()).toBeVisible();
-  await operator.waitForTimeout(2500);
-  await stop();
+  await nora.click(operator.getByRole("button", { name: "Close", exact: true }));
+  await operator.waitForTimeout(900);
+  const section = operator.getByRole("button", { name: /Campaigns/ });
+  await nora.moveTo(section);
+  await campaigns.mouse.move(nora.place.x, nora.place.y);
+  await operator.waitForTimeout(200);
 
-  // The pictures in the docs, after the recording, so the GIF never shows them.
-  await visitor.screenshot({ path: join(directory, "widget.png") });
-  // A label, as a team would sort this chat.
-  await operator.getByRole("button", { name: "Labels", exact: true }).click();
-  const labels = operator.getByRole("dialog", { name: "Labels" });
-  await labels.getByRole("textbox", { name: "Find or add a label" }).fill("Bug");
-  await labels.getByRole("textbox", { name: "Find or add a label" }).press("Enter");
-  await expect(labels.getByRole("checkbox", { name: "Bug" })).toBeChecked();
-  await operator.keyboard.press("Escape");
-  await expect(labels).toBeHidden();
-  await operator.setViewportSize({ width: 1100, height: 720 });
-  // No hover state in the pictures.
-  await operator.mouse.move(0, 0);
-  await operator.screenshot({ path: join(directory, "inbox.png") });
-  await openSettings(operator, "Install");
-  await operator.getByRole("heading", { name: "Install by hand" }).waitFor();
-  // The snippet names the test server's address. A reader should see a real-looking one.
-  await replaceDemoAddress(operator, server.apiOrigin);
-  await expect(
-    operator.locator("pre code .code-string").filter({ hasText: "/widget/loader.js" }),
-  ).toContainText("https://chat.acme.example/widget/loader.js");
-  await operator.mouse.move(0, 0);
-  await operator.screenshot({ path: join(directory, "settings.png"), fullPage: true });
+  await camera.cutTo(campaigns);
+  await campaigns.waitForTimeout(3000);
+  await camera.stop();
 
-  await visitorContext.close();
-  await operatorContext.close();
   await browser.close();
   await server.stop();
 });

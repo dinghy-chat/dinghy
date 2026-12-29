@@ -6,7 +6,9 @@ A small open-source live support chat that you can run on one small server.
 
 [Dinghy website](https://dinghy.chat/)
 
-![A visitor and an operator chat in Dinghy](docs/media/demo.gif)
+[![A coffee shop's customer asks a question in the chat, and the team sends the reply that Claude suggested](docs/media/demo.gif)](https://dinghy.chat/demo)
+
+[Try the live demo](https://dinghy.chat/demo)
 
 On a new Linux server:
 
