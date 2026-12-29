@@ -5779,6 +5779,10 @@
           "email": {
             "type": "boolean"
           },
+          "productUpdates": {
+            "type": "boolean",
+            "description": "Extra tips by email for this workspace. Available to Cloud owners who have not unsubscribed from tips."
+          },
           "scope": {
             "type": "string",
             "enum": ["all", "mine", "mentions"],
@@ -32635,6 +32639,17 @@
                       }
                     },
                     "required": ["email"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "productUpdates": {
+                        "type": "boolean",
+                        "description": "Extra tips by email for this workspace. Available to Cloud owners who have not unsubscribed from tips."
+                      }
+                    },
+                    "required": ["productUpdates"],
                     "additionalProperties": false
                   },
                   {

@@ -15,7 +15,7 @@ import { DeleteAccount } from "../../apps/operator/src/profile.tsx";
 import { AuthPage } from "../../apps/operator/src/scene.tsx";
 import { currentOperator, signOut } from "../../apps/operator/src/session.ts";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
-import { ErrorNote, Field, failureText, Switch } from "../../apps/operator/src/ui.tsx";
+import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
 import { FOLLOW_UPS, NOTE_LIMIT, SOURCE_NAMES, SOURCES, type Source } from "../discovery.ts";
 import { SIGNUP_SOURCES } from "../plans.ts";
@@ -108,7 +108,6 @@ export function Onboarding({
   deletedName?: string | null;
 }) {
   const [name, setName] = useState(me.name);
-  const [productUpdates, setProductUpdates] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [source, setSource] = useState<Source | "">("");
   const [detail, setDetail] = useState("");
@@ -136,7 +135,7 @@ export function Onboarding({
       ({ workspaceId } = await createWorkspace(
         name.trim(),
         workspaceName.trim(),
-        early ? undefined : { reminderPlan: plan, productUpdates },
+        early ? undefined : plan,
         signupSource(),
         !me.hasCreatedWorkspace && source
           ? { source, ...(detail.trim() && { detail: detail.trim() }) }
@@ -238,28 +237,21 @@ export function Onboarding({
         </div>
         {error !== "signupSourceRequired" && <ErrorNote text={error} />}
         <div className="onboarding-actions">
-          {!early && (
-            <Switch
-              label={t("signupUpdates")}
-              checked={productUpdates}
-              onChange={setProductUpdates}
-            />
-          )}
           <button type="submit" className="btn primary large" disabled={busy}>
             {t(early ? "onboardingCreate" : "onboardingPay")}
           </button>
-        </div>
-        {/* An operator who already has a workspace came here from the workspace menu, and goes back
+          {/* An operator who already has a workspace came here from the workspace menu, and goes back
             to it. A new account has nowhere to go back to, so it can only sign out. */}
-        {me.workspaces.length > 0 ? (
-          <button type="button" className="btn link" onClick={() => navigate("/")}>
-            {t("cancel")}
-          </button>
-        ) : (
-          <button type="button" className="btn link" onClick={() => void signOut(onSignedOut)}>
-            {t("signOut")}
-          </button>
-        )}
+          {me.workspaces.length > 0 ? (
+            <button type="button" className="btn link" onClick={() => navigate("/")}>
+              {t("cancel")}
+            </button>
+          ) : (
+            <button type="button" className="btn link" onClick={() => void signOut(onSignedOut)}>
+              {t("signOut")}
+            </button>
+          )}
+        </div>
       </form>
       {/* An account that has been in a workspace has a name, and with no workspace it has no
           Profile page, so its delete is here. A new account, still without a name, sees none. */}

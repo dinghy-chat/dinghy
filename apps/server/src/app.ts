@@ -638,7 +638,12 @@ export function createApp({
     registerWidgetSettingsRoutes(app, db, urls, live);
     registerBusinessHoursRoutes(app, db, live);
     if (alerts !== undefined) {
-      registerAlertRoutes(app, { db, senders: alerts, emailAvailable: alerts.emailAvailable });
+      registerAlertRoutes(app, {
+        db,
+        senders: alerts,
+        emailAvailable: alerts.emailAvailable,
+        billing: cloud?.billing ?? false,
+      });
       registerTelegramRoutes(app, { db, logger, rateLimit, telegram: alerts.telegram });
       registerEmailStop(app, db, alerts.secret, rateLimit);
     }

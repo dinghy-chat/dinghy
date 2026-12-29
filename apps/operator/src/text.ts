@@ -1815,7 +1815,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   inviteKeep: "Keep invite",
   deleteLinkInvalid:
     "This confirmation link has expired or was already used. Sign in and request account deletion again from Profile.",
-  signupUpdates: "Email me extra Dinghy tips",
+  extraTips: "Extra Dinghy tips",
+  extraTipsHelp: "Email me tips about features I use in this workspace.",
   onboardingPay: "Continue to payment",
   onboardingCreate: "Create workspace",
   payReturnTitle: "Confirming your payment",

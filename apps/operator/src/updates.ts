@@ -60,7 +60,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-29",
     kind: "improvement",
     title: "Set up your Cloud workspace",
-    text: "The shorter signup form asks new owners how they found Dinghy. If you leave checkout unfinished, we send one reminder the next day. Extra tips by email are optional. After setup, tips follow what your team has tried. Unsubscribe from any tip to stop them.",
+    text: "The shorter signup form asks new owners how they found Dinghy. If you leave checkout unfinished, we send one reminder the next day. Owners can turn on extra email tips in Settings > Notifications. After setup, tips follow what your team has tried. Unsubscribe from any tip to stop them.",
   },
   {
     id: "pause-bots-in-settings",

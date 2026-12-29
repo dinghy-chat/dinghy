@@ -111,9 +111,7 @@ test.describe("with billing on", () => {
     await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
     await page.getByRole("radio", { name: /Cloud Business/ }).check();
     await expect(page.getByRole("checkbox", { name: /Email me tomorrow/ })).toHaveCount(0);
-    await expect(
-      page.getByRole("checkbox", { name: "Email me extra Dinghy tips", exact: true }),
-    ).not.toBeChecked();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
     const question = /How did you find Dinghy/;
     const source = page.getByRole("button", { name: question });
     await expect(source).toHaveText("Select an answer");
@@ -163,11 +161,12 @@ test.describe("with billing on", () => {
     await choose(page, /Which AI assistant/, "Claude");
     await submit.click();
     await page.setViewportSize({ width: 1280, height: 720 });
-    expect((await creation).postDataJSON()).toMatchObject({
+    const signup = (await creation).postDataJSON();
+    expect(signup).not.toHaveProperty("productUpdates");
+    expect(signup).toMatchObject({
       signupSource: "pricing",
       discovery: { source: "ai", detail: "Claude" },
       reminderPlan: "business",
-      productUpdates: false,
     });
     const { sessionId, workspaceId } = await onCheckout(page, server);
     expect(server.stripe?.sessions.get(sessionId)?.params.get("line_items[0][price]")).toBe(
@@ -184,6 +183,16 @@ test.describe("with billing on", () => {
     await expect(page.getByText("0 MB of 100 GB")).toBeVisible();
     await plan.getByText("Compare Cloud plans").click();
     await expect(plan.getByText("15 teammates · 25 GB of files")).toBeVisible();
+    await page.getByRole("link", { name: "Notifications", exact: true }).click();
+    const tips = page.getByRole("checkbox", { name: "Extra Dinghy tips" });
+    await expect(tips).toBeVisible();
+    await expect(tips).not.toBeChecked();
+    await tips.click();
+    await expect(tips).toBeChecked();
+    await page.reload();
+    await expect(tips).toBeChecked();
+    await tips.click();
+    await expect(tips).not.toBeChecked();
   });
 
   test("a full team shows the owner the next price before asking for another invite", async ({

@@ -358,6 +358,7 @@ beforeAll(async () => {
     limitScale: 100,
     checks: { postgres: ok, valkey: ok },
     cloud: { billing: keys() },
+    alerts: { emailAvailable: true, secret: AUTH_SECRET },
   });
 }, 30_000);
 
@@ -1251,7 +1252,7 @@ describe("the lifecycle emails", () => {
     expect(mails.findLast((mail) => mail.to === paid.email)?.headers?.["reply-to"]).toBe(address);
   });
 
-  test("the digest needs permission and a saved reply, and later tips never repeat", async () => {
+  test("the extra tip needs permission and a saved reply, and later tips never repeat", async () => {
     const paid = await paidWorkspace({ onboarding: true });
     const skip = await paidWorkspace({ onboarding: true });
     await owner.insert(savedReply).values(
@@ -1261,10 +1262,14 @@ describe("the lifecycle emails", () => {
         body: "Welcome.",
       })),
     );
-    await owner
-      .update(workspaceMember)
-      .set({ productUpdates: true })
-      .where(eq(workspaceMember.workspaceId, paid.workspaceId));
+    const path = `/v1/operator/workspaces/${paid.workspaceId}/alerts`;
+    const settings = await request(app, "GET", path, { cookie: paid.cookie });
+    expect(await settings.json()).toMatchObject({ productUpdates: false });
+    const changed = await request(app, "PATCH", path, {
+      cookie: paid.cookie,
+      body: { productUpdates: true },
+    });
+    expect(await changed.json()).toMatchObject({ productUpdates: true });
     await lifecycle();
     later(35);
     await lifecycle({ batch: 100 });
@@ -1571,6 +1576,15 @@ describe("the lifecycle emails", () => {
     });
     expect(stopped.status).toBe(200);
     expect(await stoppedAt()).toBeInstanceOf(Date);
+    const alerts = `/v1/operator/workspaces/${paid.workspaceId}/alerts`;
+    const settings = await request(app, "GET", alerts, { cookie: paid.cookie });
+    expect(settings.status).toBe(200);
+    expect(await settings.json()).not.toHaveProperty("productUpdates");
+    const stale = await request(app, "PATCH", alerts, {
+      cookie: paid.cookie,
+      body: { productUpdates: true },
+    });
+    expect(stale.status).toBe(403);
 
     later(ONBOARDING_DAYS.check_in - ONBOARDING_DAYS.install);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");

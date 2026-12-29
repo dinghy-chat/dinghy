@@ -133,7 +133,6 @@ const createWorkspaceRoute = createRoute({
             signupSource: z.enum(SIGNUP_SOURCES).optional(),
             discovery: discovery.optional(),
             reminderPlan: z.enum(PLAN_IDS).optional(),
-            productUpdates: z.boolean().optional(),
           }),
         },
       },
@@ -169,14 +168,11 @@ async function insertSignupWorkspace(
   operatorId: string,
   mode: SignupMode,
   welcome: WelcomeSettings | undefined,
-  productUpdates: boolean,
   signupSource: string | undefined,
   answer: Discovery | undefined,
 ): Promise<boolean> {
   await insertWorkspace(tx, keys, names.workspace, []);
-  await tx
-    .insert(workspaceMember)
-    .values({ workspaceId: keys.id, operatorId, role: "owner", productUpdates });
+  await tx.insert(workspaceMember).values({ workspaceId: keys.id, operatorId, role: "owner" });
   const started =
     welcome !== undefined &&
     (await startWelcomeChat(tx, welcome, {
@@ -319,7 +315,6 @@ export function registerSignup(
         operatorId,
         mode,
         welcomeChat,
-        mode === "payment" && body.productUpdates === true,
         body.signupSource,
         hasCreatedWorkspace ? undefined : body.discovery,
       );

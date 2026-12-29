@@ -47,6 +47,7 @@ const CHANNELS = {
     setup: "telegramSetup",
     guide: "self-hosting#telegram-alerts",
   },
+  tips: { title: "extraTips", scope: "scopeWorkspace", help: "extraTipsHelp" },
   scope: { title: "alertScope", scope: "scopeWorkspace", help: "alertScopeHelp" },
   away: { title: "alertPauseAway", scope: "scopeWorkspace", help: "alertPauseAwayHelp" },
   visitor: {
@@ -88,6 +89,7 @@ const SCOPE_CHOICES: { value: AlertScope; label: string }[] = [
 const CHANNEL_ICONS: Partial<Record<Channel, Parameters<typeof Icon>[0]["name"]>> = {
   browser: "monitor",
   email: "envelope",
+  tips: "envelope",
   visitor: "envelope",
   scope: "inbox",
   away: "moon",
@@ -600,9 +602,10 @@ function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
   );
 }
 
-type SavedChannel = "email" | "scope" | "away" | "visitor";
+type SavedChannel = "tips" | "email" | "scope" | "away" | "visitor";
 
 function channelOf(change: AlertChange): SavedChannel {
+  if ("productUpdates" in change) return "tips";
   if ("email" in change) return "email";
   if ("scope" in change) return "scope";
   return "pauseAway" in change ? "away" : "visitor";
@@ -734,6 +737,24 @@ export function NotificationsPage({
               </label>
             </ChannelRow>
           </div>
+          {settings.productUpdates !== undefined && (
+            <div className="notification-channels">
+              <ChannelRow
+                channel="tips"
+                failure={failure?.channel === "tips" ? failure.text : null}
+              >
+                <label className="check">
+                  <input
+                    aria-label={t("extraTips")}
+                    type="checkbox"
+                    checked={settings.productUpdates}
+                    disabled={isBusy}
+                    onChange={(event) => void save({ productUpdates: event.target.checked })}
+                  />
+                </label>
+              </ChannelRow>
+            </div>
+          )}
           {canManageWorkspace && settings.emailAvailable && (
             <div className="notification-channels">
               <ChannelRow

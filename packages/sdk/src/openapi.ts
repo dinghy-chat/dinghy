@@ -10180,6 +10180,8 @@ export interface components {
     };
     AlertSettings: {
       email: boolean;
+      /** @description Extra tips by email for this workspace. Available to Cloud owners who have not unsubscribed from tips. */
+      productUpdates?: boolean;
       /**
        * @description The conversations whose messages alert you: all of them, only those assigned to you or to no one (mine), or none, so only a teammate's mention does (mentions).
        * @enum {string}

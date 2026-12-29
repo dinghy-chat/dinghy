@@ -893,12 +893,14 @@ export type WebhookTest =
 export type AlertScope = "all" | "mine" | "mentions";
 
 export type AlertChange =
+  | { productUpdates: boolean }
   | { email: boolean }
   | { scope: AlertScope }
   | { pauseAway: boolean }
   | { replyEmailDelayMinutes: ReplyEmailDelayMinutes };
 
 export interface AlertSettings {
+  productUpdates?: boolean;
   replyEmailDelayMinutes: ReplyEmailDelayMinutes;
   email: boolean;
   scope: AlertScope;
@@ -1160,7 +1162,7 @@ export const signUp = (email: string, plan?: Plan, signupSource?: string) =>
 export const createWorkspace = (
   name: string,
   workspaceName: string,
-  checkout?: { reminderPlan: Plan; productUpdates: boolean },
+  reminderPlan?: Plan,
   signupSource?: string,
   discovery?: Discovery,
 ) =>
@@ -1169,7 +1171,7 @@ export const createWorkspace = (
     workspaceName,
     signupSource,
     discovery,
-    ...checkout,
+    reminderPlan,
   });
 export const startCheckout = (workspaceId: string, plan?: Plan) =>
   post<{ url: string }>(

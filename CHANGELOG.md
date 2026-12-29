@@ -6,8 +6,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
-- Dinghy Cloud can give one designated operator a read-only dashboard after two-step sign-in. It shows setup problems, overdue chats, billing, adoption and service health. Signup links carry a source category. The dashboard keeps daily totals without customer names.
-- New Dinghy Cloud owners choose how they found Dinghy when they create their first workspace. Follow-up questions and extra tips by email are optional. The shorter form uses the app’s dropdowns and fits two columns on wider screens.
+- Dinghy Cloud can give one designated operator a read-only dashboard after two-step sign-in. The overview links overdue chats, setup problems and failed payments to the affected workspaces. Charts show 7, 30 or 90 days of activity. Separate views cover growth, revenue, support and service health. Signup links carry a source category. The dashboard keeps daily totals without customer names.
+- New Dinghy Cloud owners choose how they found Dinghy when they create their first workspace. Follow-up questions are optional. Owners can opt into extra email tips in **Settings > Notifications**. The shorter form uses the app’s dropdowns and fits two columns on wider screens.
 
 ### Changed
 
