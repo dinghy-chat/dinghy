@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- A message or another request no longer fails with a 502 when it comes just as the app closes an idle connection to the proxy in front of it. The app closed one after 6 seconds, while Caddy, Traefik and nginx keep it for 1 to 2 minutes. The app now keeps it for 150 seconds.
+
 ## [0.99.0] - 2026-12-29
 
 ### Changed

@@ -118,6 +118,16 @@ test("a stop notes when the visitors with an open stream left", async () => {
   expect(output()).not.toContain("could not note");
 }, 30_000);
 
+test("an idle connection stays open longer than Caddy keeps it for reuse", async () => {
+  const { child, output } = start("web");
+  const port = await listeningPort(output);
+  const { headers } = await fetch(`http://localhost:${port}/healthz`);
+  const seconds = Number(/timeout=(\d+)/.exec(headers.get("keep-alive") ?? "")?.[1]);
+  const CADDY_IDLE_SECONDS = 120;
+  await stopCleanly(child);
+  expect(seconds).toBeGreaterThan(CADDY_IDLE_SECONDS);
+}, 15_000);
+
 test("a stop closes idle connections at once, and lets a request finish", async () => {
   const space = await createWorkspace(database.connect("app").db, "Quick stop", [SITE]);
   const { child, output } = start("web");
