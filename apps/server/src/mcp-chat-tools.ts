@@ -140,7 +140,7 @@ function unansweredLines(messages: Unanswered): string[] {
     ...messages.map((one) => {
       const seen =
         one.dismissedAt !== null ? "dismissed" : one.readAt !== null ? "read" : "not read";
-      return `[sent ${dayAndClock(one.sendAt)}, delivered ${dayAndClock(one.deliveredAt)}, ${seen}] ${indent(one.body)}`;
+      return `[sent ${dayAndClock(one.sentAt)}, delivered ${dayAndClock(one.deliveredAt)}, ${seen}] ${indent(one.body)}`;
     }),
   ];
 }
@@ -362,7 +362,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
     tool({
       name: "get_conversation",
       title: "Read a conversation",
-      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`attachment\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. \`unansweredOutboundMessages\` holds the campaign and other outbound messages that reached the visitor in the last ${UNANSWERED_DAYS} days and that they did not answer, newest first, at most ${UNANSWERED_MAX}: they are not in \`messages\`, so check them to avoid repeating one. \`readAt\` and \`dismissedAt\` are null when the visitor did not read or dismiss it. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript, with those messages before it. ${UNTRUSTED_TEXT}`,
+      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`attachment\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. \`unansweredOutboundMessages\` holds the campaign and other outbound messages that reached the visitor in the last ${UNANSWERED_DAYS} days and that they did not answer, newest first, at most ${UNANSWERED_MAX}: they are not in \`messages\`, so check them to avoid repeating one. A page campaign is never among them, as Dinghy stores nothing about the visitor until they answer it. \`readAt\` and \`dismissedAt\` are null when the visitor did not read or dismiss it. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript, with those messages before it. ${UNTRUSTED_TEXT}`,
       input: z.object({
         conversationId,
         after: z

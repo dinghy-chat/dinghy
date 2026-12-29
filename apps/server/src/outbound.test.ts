@@ -1297,7 +1297,7 @@ describe("an AI agent through MCP", () => {
 
       const { unansweredOutboundMessages: listed, messages } = await read("json");
       const set = expect.any(String);
-      const base = { sendAt: set, deliveredAt: set };
+      const base = { sentAt: set, deliveredAt: set };
       expect(listed).toHaveLength(3);
       expect(listed).toEqual(
         expect.arrayContaining([
@@ -1325,6 +1325,27 @@ describe("an AI agent through MCP", () => {
       for (const hidden of ["Scheduled", "Cancelled", "Never fetched", "Expired", "someone"]) {
         expect(text).not.toContain(hidden);
       }
+    });
+
+    test("gives the time a message went out, not the earlier time it was planned for", async () => {
+      const { user, token, read } = await chatted();
+      const { outboundMessage: held } = await send({ visitor: { userId: user }, body: "Held" });
+      await waiting(token);
+      const at = (sentAt: Date | null) =>
+        owner
+          .update(outboundMessage)
+          .set({ sendAt: new Date("2026-01-01T20:00:00Z"), sentAt })
+          .where(eq(outboundMessage.id, held.id));
+      await at(new Date("2026-01-02T09:00:00Z"));
+      expect((await read("json")).unansweredOutboundMessages).toMatchObject([
+        { id: held.id, sentAt: "2026-01-02T09:00:00.000Z" },
+      ]);
+      expect((await read("markdown")).markdown).toContain("[sent 2026-01-02 09:00, delivered");
+      // A row from before the column has only its planned time.
+      await at(null);
+      expect((await read("json")).unansweredOutboundMessages).toMatchObject([
+        { id: held.id, sentAt: "2026-01-01T20:00:00.000Z" },
+      ]);
     });
 
     test("lists an answered message only in the conversation", async () => {

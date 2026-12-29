@@ -442,6 +442,7 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
             id: outboundMessage.id,
             body: outboundMessage.body,
             sendAt: outboundMessage.sendAt,
+            sentAt: outboundMessage.sentAt,
             deliveredAt: outboundMessage.deliveredAt,
             readAt: outboundMessage.readAt,
             dismissedAt: outboundMessage.dismissedAt,
@@ -466,7 +467,9 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
           : {
               id: row.id,
               body,
-              sendAt: row.sendAt.toISOString(),
+              // It can go out long after `sendAt`, as when it waits for business hours. Older rows have
+              // no `sentAt`.
+              sentAt: (row.sentAt ?? row.sendAt).toISOString(),
               deliveredAt: deliveredAt.toISOString(),
               readAt: iso(row.readAt),
               dismissedAt: iso(row.dismissedAt),
