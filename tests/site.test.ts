@@ -36,6 +36,8 @@ const homeHeader = headerOf(readPage("index.html"));
 
 test("the homepage has the short navigation", () => {
   expect(homeHeader).toContain('aria-controls="main-nav"');
+  // The menu's button is an icon, so its name is its label.
+  expect(homeHeader).toMatch(/aria-label="Menu"[^>]*><svg/);
   expect([...new Set(attributeValues(homeHeader, "href"))]).toEqual([
     "/",
     "/pricing",
@@ -350,7 +352,7 @@ test("the homepage and pricing page agree on prices, limits and destinations", (
     const plans = readPage(page).split('<div class="plan-cards">')[1]?.split("</section>")[0];
     expect(plans, page).toContain("Free");
     expect(plans, page).toContain('href="mailto:hello@dinghy.chat">Contact us</a>');
-    expect(plans, page).toContain('href="/docs/self-hosting"');
+    expect(plans, page).toContain('class="btn btn-navy" href="/docs/self-hosting"');
   }
 });
 
