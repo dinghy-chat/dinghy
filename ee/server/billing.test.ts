@@ -982,6 +982,15 @@ const CLOUD_ATTACKS: Record<string, () => Promise<void>> = {
   "POST /v1/operator/workspaces/:workspaceId/checkout": ownerOnly("POST", "checkout", {
     paid: false,
   }),
+  "GET /v1/operator/workspaces/:workspaceId/support-chat": async () => {
+    const [mine, theirs] = [await activeSignup(), await activeSignup()];
+    const call = (workspaceId: string) =>
+      request(app, "GET", `/v1/operator/workspaces/${workspaceId}/support-chat`, {
+        cookie: mine.cookie,
+      });
+    expect((await call(theirs.workspaceId)).status).toBe(404);
+    expect((await call(mine.workspaceId)).status).toBe(200);
+  },
   "POST /v1/operator/workspaces": async () => {
     const response = await request(app, "POST", "/v1/operator/workspaces", {
       body: { name: "Owner", workspaceName: "Acme" },

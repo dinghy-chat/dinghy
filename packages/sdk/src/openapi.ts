@@ -9867,13 +9867,6 @@ export interface components {
       chat: boolean;
       dismissed: boolean;
     };
-    FoundWelcomeChat: {
-      chat: {
-        id: string;
-        /** @enum {string} */
-        status: "open" | "closed";
-      } | null;
-    };
     /**
      * @example {
      *       "id": "3f6b2c1e-8d4a-4e7f-9b05-1a2c3d4e5f60",

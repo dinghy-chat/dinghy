@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "../../../ee/operator/billing.tsx";
+import { useSupportChat } from "../../../ee/operator/support-chat.ts";
 import { AnalyticsPage } from "./analytics.tsx";
 import { type Me, workspaceApi } from "./api.ts";
 import { pauseBots } from "./bots.tsx";
@@ -10,7 +11,7 @@ import { ContactsPage } from "./contacts.tsx";
 import { DemoStrip } from "./demo-strip.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
-import { currentZone, mailtoHref } from "./format.ts";
+import { currentZone } from "./format.ts";
 import { GetStarted, isStepsSettled } from "./get-started.tsx";
 import { GullPane } from "./gull.tsx";
 import {
@@ -158,6 +159,7 @@ export function Inbox({
   const composer = useComposerEditor("draft");
   const [leavingShift, setLeavingShift] = useState(false);
   const api = useMemo(() => workspaceApi(workspaceId), [workspaceId]);
+  const supportChat = useSupportChat(api, me);
   useDeviceSync();
   const [filter, setFilter] = useState(() => filterInAddress());
   const [query, setQuery] = useState("");
@@ -325,29 +327,6 @@ export function Inbox({
     });
 
   /**
-   * Opens the chat with Dinghy's founder, and reopens a closed one. An email takes its place when
-   * that chat cannot take a message.
-   */
-  const chatWithUs = async (address: string) => {
-    try {
-      const { chat } = await api.welcomeChat();
-      // A read-only workspace still replies there, but cannot reopen it.
-      if (chat === null || suspended || (chat.status === "closed" && readOnly)) {
-        location.href = mailtoHref(address);
-        return;
-      }
-      if (chat.status === "closed") await api.setStatus(chat.id, "open");
-      openConversation(chat.id, "open");
-      if (!matchMedia("(pointer: fine)").matches) return;
-      // The open chat does not load again, so its reply takes the caret now.
-      if (view === "inbox" && chat.id === selectedNow.current) focusComposer();
-      setClicked(chat.id);
-    } catch {
-      toast("actionFailed", false);
-    }
-  };
-
-  /**
    * Opens a row's conversation as J, K and a close do. It selects the conversation itself, as a
    * click could land in a touch selection.
    */
@@ -452,10 +431,7 @@ export function Inbox({
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />
           }
-          welcomeShown={
-            view === "inbox" && data.conversations.some((row) => row.id === selected && row.welcome)
-          }
-          onChatWithUs={me.contact === null ? null : chatWithUs.bind(null, me.contact)}
+          supportChat={supportChat}
           onGoAway={data.isTeam && isWritable ? () => setLeavingShift(true) : null}
           onWaiting={showWaiting}
           onToggleNav={(collapse) => {

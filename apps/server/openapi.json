@@ -5025,25 +5025,6 @@
         },
         "required": ["install", "logo", "widget", "team", "notifications", "chat", "dismissed"]
       },
-      "FoundWelcomeChat": {
-        "type": "object",
-        "properties": {
-          "chat": {
-            "type": ["object", "null"],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "status": {
-                "type": "string",
-                "enum": ["open", "closed"]
-              }
-            },
-            "required": ["id", "status"]
-          }
-        },
-        "required": ["chat"]
-      },
       "SavedReply": {
         "type": "object",
         "properties": {
@@ -26780,70 +26761,6 @@
           }
         },
         "operationId": "postWorkspaceGetStartedDismiss"
-      }
-    },
-    "/v1/operator/workspaces/{workspaceId}/welcome-chat": {
-      "get": {
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "summary": "Find the workspace's chat with Dinghy's founder, on Dinghy Cloud",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "workspaceId",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The chat",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FoundWelcomeChat"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "payment_required: the workspace waits for payment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "not_found: it does not exist, or this operator is not a member",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "getWorkspaceWelcomeChat"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/saved-replies": {

@@ -97,7 +97,6 @@ import {
   registerWebhookRoutes,
   type WebhookPolicy,
 } from "./webhooks.ts";
-import { registerWelcomeChatRoute } from "./welcome-chat.ts";
 import { registerWidgetRoutes, type WidgetToken } from "./widget.ts";
 import { registerWidgetFiles } from "./widget-files.ts";
 import {
@@ -431,6 +430,7 @@ export function createApp({
     sites: setup,
     notice: cloud?.notice,
     whoCanTake,
+    copyVisitorReply: cloud?.copyVisitorReply,
   });
   registerWidgetPresence(app, db, presence, alerts?.emailAvailable ?? false);
   if (ownOrigin !== undefined) {
@@ -603,7 +603,6 @@ export function createApp({
     registerTrackRoute(app, { tracking, rateLimit });
     registerLiveVisitorRoutes(app, db, liveVisitors);
     registerGetStartedRoutes(app, db, alerts?.telegram !== undefined);
-    registerWelcomeChatRoute(app, db);
     registerSavedReplyRoutes(app, db, live);
     registerLabelRoutes(app, db, live);
     registerBulkRoute(app, db, live);

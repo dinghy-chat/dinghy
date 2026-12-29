@@ -1,10 +1,17 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { pino } from "pino";
-import { operator, subscription, workspaceMember } from "../../../apps/server/src/db/schema.ts";
+import {
+  conversation,
+  operator,
+  subscription,
+  visitor,
+  workspaceMember,
+} from "../../../apps/server/src/db/schema.ts";
 import { createWorkspace } from "../../../apps/server/src/workspaces.ts";
 import { startE2EServer } from "../../../apps/server/test/e2e-server.ts";
 import { AUTH_SECRET } from "../../../apps/server/test/env.ts";
+import { sendOperatorMessage } from "../../../apps/server/test/messages.ts";
 import { createBilling } from "../billing.ts";
 import { runLifecycle } from "../lifecycle.ts";
 import { LARGER_PRICES, startFakeStripe } from "./fake-stripe.ts";
@@ -30,13 +37,15 @@ export async function startCloudE2EServer({
           ...stripe.billing,
           planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
         };
+  /** Dinghy's own workspace and its founder. */
+  const founder = { workspaceId: "", operatorId: "" };
   const server = await startE2EServer(
     {},
     {
-      cloud: async ({ db, owner }) => {
+      cloud: async ({ db, owner, apiOrigin }) => {
         const settings = { billing: keys, ...(early && { signup: "early" as const }) };
         if (!welcome) return settings;
-        const dinghy = await createWorkspace(db, "Dinghy", []);
+        const dinghy = await createWorkspace(db, "Dinghy", [apiOrigin]);
         const [julien] = await owner
           .insert(operator)
           .values({ name: "Julien", email: FOUNDER_EMAIL })
@@ -44,6 +53,8 @@ export async function startCloudE2EServer({
         await owner
           .insert(workspaceMember)
           .values({ workspaceId: dinghy.id, operatorId: julien?.id ?? "", role: "owner" });
+        founder.workspaceId = dinghy.id;
+        founder.operatorId = julien?.id ?? "";
         return { ...settings, welcome: { workspaceId: dinghy.id, operatorEmail: FOUNDER_EMAIL } };
       },
     },
@@ -102,6 +113,28 @@ export async function startCloudE2EServer({
         .update(subscription)
         .set({ status: "canceled", readOnlyAt: new Date() })
         .where(eq(subscription.workspaceId, workspaceId));
+    },
+    /** The people who wrote to Dinghy's own workspace through its widget. */
+    supportVisitors() {
+      return owner
+        .select({ name: visitor.name, email: visitor.email })
+        .from(visitor)
+        .innerJoin(conversation, eq(conversation.visitorId, visitor.id))
+        .where(and(eq(visitor.workspaceId, founder.workspaceId), eq(conversation.welcome, false)));
+    },
+    /** The founder answers the newest chat that started in Dinghy's own widget. */
+    async answerSupport(body: string) {
+      const [chat] = await owner
+        .select({ id: conversation.id, visitorId: conversation.visitorId })
+        .from(conversation)
+        .where(
+          and(eq(conversation.workspaceId, founder.workspaceId), eq(conversation.welcome, false)),
+        )
+        .orderBy(desc(conversation.createdAt))
+        .limit(1);
+      if (chat === undefined) throw new Error("Nobody wrote to Dinghy");
+      await sendOperatorMessage(owner, founder.workspaceId, founder.operatorId, chat.id, body);
+      signals.wake(founder.workspaceId, chat.visitorId);
     },
     async stop() {
       await stripe?.stop();

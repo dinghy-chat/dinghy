@@ -103,6 +103,7 @@ import {
 import { ChosenButtonSchema } from "./outbound-schemas.ts";
 import type { VisitorPresence } from "./presence.ts";
 import type { ImageUrls } from "./public-images.ts";
+import { type CopyChange, type CopyReply, finishCopy } from "./reply-copy.ts";
 import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs } from "./stream.ts";
 import { allowed } from "./team.ts";
 import { twoFactorState } from "./two-factor.ts";
@@ -110,7 +111,6 @@ import {
   AttachmentSchema,
   attachmentView,
   imageView,
-  lostConnection,
   refuseUpload,
   type Uploads,
 } from "./uploads.ts";
@@ -1129,48 +1129,6 @@ export type WelcomeFace = (
   tx: Transaction,
 ) => Promise<{ operatorId: string; pictureUpdatedAt: Date | null } | null>;
 
-/**
- * Cloud only: copies a reply into another workspace, in the reply's own transaction. It runs before
- * that transaction, where it can copy an image, a file or a link card's thumbnail, and returns what
- * runs in it, or null.
- */
-export type CopyReply = (
-  workspaceId: string,
-  conversationId: string,
-  attachment: NewAttachment | undefined,
-) => Promise<ReplyCopy | null>;
-
-interface ReplyCopy {
-  /** In the reply's transaction: runs the reply's write, and may add to the transaction. */
-  write(tx: Transaction, append: () => Promise<Appended>): Promise<Appended>;
-  /** After the transaction, with what came of it. It must not throw. */
-  finish(outcome: CommitOutcome): Promise<void>;
-}
-
-/**
- * Cloud only: gives the copy of a reply in another workspace the reply's edit or delete, in the
- * change's own transaction. It returns what runs in it, or null.
- */
-export type CopyChange = (
-  workspaceId: string,
-  conversationId: string,
-) => Promise<ChangeCopy | null>;
-
-interface ChangeCopy {
-  /** In the change's transaction, before the change: takes the locks that the copy needs. */
-  lock(tx: Transaction): Promise<void>;
-  /** In the change's transaction, after it: the same change to the copy, `body` null to delete. */
-  apply(tx: Transaction, messageId: string, body: string | null): Promise<void>;
-  /** After the commit. It must not throw. */
-  finish(): void;
-}
-
-/**
- * What came of a transaction. `unknown` is a connection lost during it, maybe after Postgres
- * committed, so whatever the transaction may point to must stay.
- */
-type CommitOutcome = "committed" | "rolled_back" | "unknown";
-
 /** What a reply came to. The routes and the MCP tools answer each the same way. */
 export type ReplyOutcome =
   | { kind: "sent"; created: boolean; message: MessageView }
@@ -1277,39 +1235,35 @@ function createInbox({
     const copy = content.isNote
       ? null
       : ((await copyReply?.(workspaceId, conversationId, content.attachment)) ?? null);
-    let outcome: CommitOutcome = "rolled_back";
     const result = await catchClosed(
-      withWorkspace(db, workspaceId, async (tx): Promise<Written> => {
-        const found = await findConversation(tx, workspaceId, conversationId);
-        if (found === null) return "missing";
-        if (actor.kind === "key" && !content.isNote) {
-          const turn = await keyTurn(tx, workspaceId, actor, conversationId, request);
-          if (turn !== null) return turn;
-        }
-        const append = () => write(tx, replyAuthor(actor, conversationId));
-        const appended = copy === null ? await append() : await copy.write(tx, append);
-        // A give-back can commit after findConversation, while the reply waits for the lock.
-        if (
-          actor.kind === "operator" &&
-          appended.created &&
-          !content.isNote &&
-          appended.humanSince == null
-        ) {
-          await takeOver(tx, workspaceId, conversationId);
-        }
-        return { ...appended, visitorId: found.visitorId };
-      })
-        .then((done) => {
-          if (typeof done !== "string" && !("drafted" in done)) outcome = "committed";
-          return done;
-        })
-        .catch((error: unknown) => {
-          if (error instanceof ConversationClosedError) return "closed" as const;
-          if (error instanceof InvalidReplyToError) return "invalid_reply_to" as const;
-          if (lostConnection(error)) outcome = "unknown";
-          throw error;
+      finishCopy(copy, () =>
+        withWorkspace(db, workspaceId, async (tx): Promise<Written> => {
+          const found = await findConversation(tx, workspaceId, conversationId);
+          if (found === null) return "missing";
+          if (actor.kind === "key" && !content.isNote) {
+            const turn = await keyTurn(tx, workspaceId, actor, conversationId, request);
+            if (turn !== null) return turn;
+          }
+          await copy?.lock(tx);
+          const appended = await write(tx, replyAuthor(actor, conversationId));
+          if (appended.created) await copy?.apply(tx, appended.message);
+          // A give-back can commit after findConversation, while the reply waits for the lock.
+          if (
+            actor.kind === "operator" &&
+            appended.created &&
+            !content.isNote &&
+            appended.humanSince == null
+          ) {
+            await takeOver(tx, workspaceId, conversationId);
+          }
+          return { ...appended, visitorId: found.visitorId };
         }),
-    ).finally(() => copy?.finish(outcome));
+      ).catch((error: unknown) => {
+        if (error instanceof ConversationClosedError) return "closed" as const;
+        if (error instanceof InvalidReplyToError) return "invalid_reply_to" as const;
+        throw error;
+      }),
+    );
     if (typeof result === "string") return { kind: result };
     if (result instanceof WorkspaceClosedError) return { kind: "refused", access: result.access };
     if ("drafted" in result) {
