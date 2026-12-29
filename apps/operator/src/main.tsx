@@ -8,7 +8,7 @@ import { AccountDeleted, LinkPage, SignIn } from "./auth.tsx";
 import { ConsentPage, requestingApp } from "./consent.tsx";
 import { Inbox } from "./inbox.tsx";
 import { InvitePage } from "./invite.tsx";
-import { NAVIGATE_EVENT, navigate, replaceAddress } from "./nav.ts";
+import { NAVIGATE_EVENT, navigate, pushAddress, replaceAddress } from "./nav.ts";
 import { followNotificationClicks } from "./notifications.tsx";
 import { DeleteAccount } from "./profile.tsx";
 import { clearSavedSends } from "./saved-sends.ts";
@@ -52,7 +52,6 @@ function OpenApp() {
 
 function App() {
   const [me, setMe] = useState<Me | null | "loading">("loading");
-  const [picked, setPicked] = useState<string | null>(null);
   // The address this render shows. It changes with the account, in one render, so a screen never
   // shows for a moment with the account from before the move.
   const [at, setAt] = useState(here);
@@ -64,8 +63,6 @@ function App() {
       // The screen still on show may have written its own address meanwhile.
       if (here() !== next) replaceAddress(next);
       setAccountDeleted(false);
-      // A new address can name a workspace, which wins over the last one picked.
-      setPicked(null);
       setAt(next);
     }),
   );
@@ -181,7 +178,7 @@ function App() {
     );
   }
   // A notification's link names its workspace, and otherwise the last one in use opens.
-  const wanted = picked ?? query.get("workspace") ?? rememberedWorkspace();
+  const wanted = query.get("workspace") ?? rememberedWorkspace();
   // With no choice, a workspace that opens before one that waits for payment.
   const opens = (one: Me["workspaces"][number]) => one.active || one.waiting;
   const first =
@@ -190,11 +187,10 @@ function App() {
     me.workspaces[0];
   const switchTo = (id: string) => {
     setDeletedName(null);
-    rememberWorkspace(id);
-    // The conversation in the address belongs to the old workspace.
-    replaceAddress("/");
-    setAt("/");
-    setPicked(id);
+    // Back returns to the previous workspace, including its conversation and filters.
+    const inbox = `/?workspace=${id}`;
+    pushAddress(inbox);
+    setAt(inbox);
   };
   // On the cloud, an account with no workspace finishes its signup, even after closing the tab.
   if (first === undefined && meta.signup !== null) {
@@ -220,6 +216,13 @@ function App() {
         <DeleteAccount me={me} onDeleted={accountGone} />
       </AuthPage>
     );
+  }
+  // Resolve a missing or stale workspace once. A later account refresh must not pick up
+  // another tab's choice or a Back that is still waiting for the operator to discard edits.
+  if (query.get("workspace") !== first.workspaceId) {
+    query.set("workspace", first.workspaceId);
+    query.delete("conversation");
+    setAt(`${path}${address.search}`);
   }
   // The workspace on screen is the one to come back to, also when a link opened it, so that
   // leaving the workspace setup with Cancel returns here. It writes only on a change.

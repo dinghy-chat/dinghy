@@ -8,6 +8,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
 
+### Fixed
+
+- Inbox links now open the same workspace even when no conversation is selected. After you switch workspaces, Back returns to the previous workspace and its open conversation.
+
 ## [0.100.0] - 2026-12-29
 
 ### Added
