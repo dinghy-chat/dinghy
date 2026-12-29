@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The workspace switcher no longer shows **Pause all bots**. Owners and admins can still pause bots in **Settings > Bots, API & webhooks**.
 - The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
 
 ## [0.101.0] - 2026-12-29

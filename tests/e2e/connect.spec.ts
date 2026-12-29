@@ -224,16 +224,18 @@ test("a request that is not valid goes back to another site only with a click", 
   await page.context().close();
 });
 
-test("an owner pauses every bot from the workspace menu, everyone sees the banner, and Resume ends it", async ({
+test("an owner pauses every bot in Settings, everyone sees the banner, and Resume ends it", async ({
   browser,
 }) => {
   const owner = await signedIn(browser, server, "owner@example.com");
   const member = await signedIn(browser, server, "member@example.com");
   const banner = (page: Page) => page.locator(".bots-banner");
 
-  await owner.getByRole("button", { name: /E2E/ }).click();
-  const pause = owner.getByRole("menuitemcheckbox", { name: "Pause all bots" });
-  await expect(pause).toHaveAttribute("aria-checked", "false");
+  // With one workspace and no way to create another, the name has no menu.
+  await expect(owner.getByRole("button", { name: /^Workspace:/ })).toHaveCount(0);
+  await openSettings(owner, "Bots, API & webhooks");
+  const pause = owner.getByRole("checkbox", { name: "Pause bots" });
+  await expect(pause).not.toBeChecked();
   await pause.click();
   await expect(banner(owner)).toBeVisible();
   await expect(banner(owner)).toContainText(
@@ -243,16 +245,12 @@ test("an owner pauses every bot from the workspace menu, everyone sees the banne
   await expect(banner(member)).toBeVisible();
   await expect(member.getByRole("button", { name: "Resume bots" })).toHaveCount(0);
 
-  await openSettings(owner, "Bots, API & webhooks");
-  await expect(owner.getByRole("checkbox", { name: "Pause bots" })).toBeChecked();
+  await expect(pause).toBeChecked();
   await expect(owner.locator(".status-card")).toContainText("Paused by owner@example.com.");
-  await owner.getByRole("button", { name: /E2E/ }).click();
-  await expect(pause).toHaveAttribute("aria-checked", "true");
-  await owner.keyboard.press("Escape");
   await owner.getByRole("button", { name: "Resume bots" }).click();
   await expect(banner(owner)).toHaveCount(0);
   await expect(banner(member)).toHaveCount(0);
-  await expect(owner.getByRole("checkbox", { name: "Pause bots" })).not.toBeChecked();
+  await expect(pause).not.toBeChecked();
   await owner.context().close();
   await member.context().close();
 });

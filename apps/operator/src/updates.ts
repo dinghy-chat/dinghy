@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "pause-bots-in-settings",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "Pause bots in Settings",
+    text: "We removed Pause all bots from the workspace switcher. Owners and admins can still pause bots in Settings > Bots, API & webhooks and resume them from the banner.",
+    opens: { settings: "developers" },
+  },
+  {
     id: "workspace-inbox-links",
     date: "2026-12-29",
     kind: "fix",

@@ -77,7 +77,7 @@ Use `wait_for_events` to get new messages without a webhook. Call it once withou
 
 When it shouldn't answer, like a question about money, an account or a complaint, it calls `hand_off` with a reason and a summary. Dinghy adds them as a note and alerts the teammate it picked, or the whole team. From then on, a person handles it.
 
-An owner or admin can pause every bot with one switch, in Settings > API & webhooks or the workspace menu. Reads, notes and handoffs still work while bots are paused.
+Owners and admins can pause all bots in the workspace under **Settings > Bots, API & webhooks**. Reads, notes and handoffs still work while bots are paused.
 
 ## Ask a bot to revise its draft
 

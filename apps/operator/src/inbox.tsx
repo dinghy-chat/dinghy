@@ -426,8 +426,6 @@ export function Inbox({
           waiting={waiting}
           waitingBy={{ ...data.waitingElsewhere, [workspaceId]: waiting }}
           liveCount={data.liveCount}
-          botsPaused={botsPaused}
-          onBotsPaused={setBotsPaused}
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />
           }

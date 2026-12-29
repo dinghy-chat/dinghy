@@ -204,7 +204,7 @@ Labels sort conversations, such as `billing` or `bug`, so the team can filter th
 
 ## Pause all bots
 
-An owner or admin can pause every bot of a workspace with one switch, in **Settings > API & webhooks** or in the workspace menu. While paused, every reply, draft and `set_typing` from a key answers `bots_paused`, and a banner on every operator page says so, with who paused them and when. Owners and admins resume them from the banner. Reads, notes and handoffs still work, so a bot can still pass a conversation to people. A bot cannot pause or resume itself.
+Owners and admins can pause all bots in the workspace under **Settings > Bots, API & webhooks**. While paused, every reply, draft and `set_typing` from a key answers `bots_paused`, and a banner on every operator page says so, with who paused them and when. Owners and admins resume them from the banner. Reads, notes and handoffs still work, so a bot can still pass a conversation to people. A bot cannot pause or resume itself.
 
 ## Test a bot
 

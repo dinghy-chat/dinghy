@@ -1516,7 +1516,6 @@ const en = {
   botsRunningHelp:
     "Pause bots to stop replies and drafts from all API keys and connected apps. They can still read chats, write notes and hand chats to your team.",
   botsPauseToggle: "Pause bots",
-  botsPauseMenu: "Pause all bots",
   botsPausedBanner: "Bots are paused.",
   botsPausedBannerMore: "Only your team replies to visitors.",
   botsPausedByAt: "{name} paused them at {time}.",
