@@ -4,9 +4,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-29
+
 ### Added
 
 - Readers can [subscribe to the Dinghy blog by RSS](https://dinghy.chat/blog/feed.xml) to get new posts in a feed reader.
+- An AI agent that reads a chat through the MCP server also sees the campaign and other outbound messages that reached the visitor in the last 30 days and that they did not answer, so its reply does not repeat one. `get_conversation` lists the newest 5 in `unansweredOutboundMessages`, with when each was sent, delivered, read or dismissed, and its Markdown shows them before the transcript. Page campaigns are not listed, as Dinghy stores nothing about the visitor until they answer one.
 
 ### Changed
 
@@ -1550,7 +1553,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.97.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.98.0...HEAD
+[0.98.0]: https://github.com/dinghy-chat/dinghy/compare/v0.97.0...v0.98.0
 [0.97.0]: https://github.com/dinghy-chat/dinghy/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/dinghy-chat/dinghy/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...v0.95.0
