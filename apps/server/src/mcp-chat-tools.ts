@@ -49,7 +49,7 @@ import {
   parseCursor,
   stored,
 } from "./messages.ts";
-import type { Outbound } from "./outbound.ts";
+import { type Outbound, UNANSWERED_DAYS, UNANSWERED_MAX } from "./outbound.ts";
 import { ListQuery, SEND_REFUSALS, SendSchema, VisitorRef } from "./outbound-schemas.ts";
 import { UNKNOWN_ZONE } from "./periods.ts";
 import type { Presence, VisitorPresence } from "./presence.ts";
@@ -127,6 +127,24 @@ function messageLine(one: Read["messages"][number]): Line {
   return { at: one.createdAt, text };
 }
 
+type Unanswered = Awaited<ReturnType<Outbound["unanswered"]>>;
+
+const dayAndClock = (iso: string) => iso.slice(0, 16).replace("T", " ");
+
+/** The outbound messages the visitor did not answer, which no line of the transcript shows. */
+function unansweredLines(messages: Unanswered): string[] {
+  if (messages.length === 0) return [];
+  return [
+    "",
+    "Outbound messages this visitor got and did not answer, newest first. They are not in the conversation below:",
+    ...messages.map((one) => {
+      const seen =
+        one.dismissedAt !== null ? "dismissed" : one.readAt !== null ? "read" : "not read";
+      return `[sent ${dayAndClock(one.sentAt)}, delivered ${dayAndClock(one.deliveredAt)}, ${seen}] ${indent(one.body)}`;
+    }),
+  ];
+}
+
 /** Who handles the conversation, in words. */
 function handlerText(handler: Read["conversation"]["handler"]): string {
   if (handler === null) return "no one yet: a bot may answer";
@@ -136,7 +154,12 @@ function handlerText(handler: Read["conversation"]["handler"]): string {
 }
 
 /** A compact transcript: a header, then one line per message and note, in order. */
-function transcript(read: Read, assigneeName: string | null, replySeconds: number | null): string {
+function transcript(
+  read: Read,
+  assigneeName: string | null,
+  replySeconds: number | null,
+  unanswered: Unanswered,
+): string {
   const { conversation: found } = read;
   const who = [found.visitor.name, found.visitor.email].filter((one) => one !== null).join(", ");
   const lines = read.messages.map(messageLine);
@@ -147,6 +170,7 @@ function transcript(read: Read, assigneeName: string | null, replySeconds: numbe
     `The team's median first reply over ${REPLY_TIME_DAYS} days (replySeconds): ${wait}.`,
     `Visitor (visitor-written): ${who === "" ? "no name" : who}. Started on: ${found.startedPage ?? "unknown"}.`,
     `Times are UTC. ${UNTRUSTED_TEXT}`,
+    ...unansweredLines(unanswered),
     "",
     ...lines.map((line) => `[${clock(line.at)}] ${line.text}`),
     ...(read.hasMore
@@ -338,7 +362,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
     tool({
       name: "get_conversation",
       title: "Read a conversation",
-      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`attachment\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript. ${UNTRUSTED_TEXT}`,
+      description: `Reads one conversation: its status, assignee and \`handler\` (\`person\`: the assignee handles it since \`since\`; \`team\`: people handle it with no assignee; \`bot\`: no person handles it and this key took part last; null: no one yet), the visitor (with the attributes your site signed), \`pageContext\` (what the page sent, not verified), the pages the visitor went through, and its messages in order. A message of \`kind: "note"\` is an internal note that only the team sees, never the visitor. A message of \`kind: "file"\` has \`attachment\` with its name, size and a download URL, and the Markdown shows it by name. \`replySeconds\` is the team's median first reply time over 30 days, to tell a visitor how long a person takes. \`unansweredOutboundMessages\` holds the campaign and other outbound messages that reached the visitor in the last ${UNANSWERED_DAYS} days and that they did not answer, newest first, at most ${UNANSWERED_MAX}: they are not in \`messages\`, so check them to avoid repeating one. A page campaign is never among them, as Dinghy stores nothing about the visitor until they answer it. \`readAt\` and \`dismissedAt\` are null when the visitor did not read or dismiss it. With \`format: "markdown"\` it answers \`{ markdown }\`, a short transcript, with those messages before it. ${UNTRUSTED_TEXT}`,
       input: z.object({
         conversationId,
         after: z
@@ -359,9 +383,17 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
           input.limit,
         );
         if (found === null) return { error: NOT_FOUND };
-        const replySeconds = await usualReplySeconds(db, workspaceId);
-        if (input.format === "json") return { data: { ...found.view, replySeconds } };
-        return { data: { markdown: transcript(found.view, found.assigneeName, replySeconds) } };
+        const [replySeconds, unanswered] = await Promise.all([
+          usualReplySeconds(db, workspaceId),
+          outbound.unanswered(workspaceId, found.view.conversation.visitor.id),
+        ]);
+        if (input.format === "json") {
+          return {
+            data: { ...found.view, replySeconds, unansweredOutboundMessages: unanswered },
+          };
+        }
+        const markdown = transcript(found.view, found.assigneeName, replySeconds, unanswered);
+        return { data: { markdown } };
       },
     }),
     tool({

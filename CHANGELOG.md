@@ -7,6 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Added
 
 - Readers can [subscribe to the Dinghy blog by RSS](https://dinghy.chat/blog/feed.xml) to get new posts in a feed reader.
+- An AI agent that reads a chat through the MCP server also sees the campaign and other outbound messages that reached the visitor in the last 30 days and that they did not answer, so its reply does not repeat one. `get_conversation` lists the newest 5 in `unansweredOutboundMessages`, with when each was sent, delivered, read or dismissed, and its Markdown shows them before the transcript. Page campaigns are not listed, as Dinghy stores nothing about the visitor until they answer one.
 
 ### Changed
 
