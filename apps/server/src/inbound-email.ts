@@ -485,6 +485,8 @@ const inboundEmailRoute = createRoute({
 });
 
 interface IntakeOptions {
+  /** An address on this server that accepts new conversations directly. */
+  inbox?: { workspaceId: string; address: string } | undefined;
   db: Database;
   /** The domain of reply addresses, lower case. */
   domain: string;
@@ -582,17 +584,26 @@ async function receive(options: IntakeOptions, body: Buffer): Promise<Received> 
   const isConfirmation = address === FORWARDING_CONFIRMATION;
   // An email with no sender is malformed or junk, and a message must not pass as the visitor's.
   if (!address || (isAutoReply(email) && !isConfirmation)) return { status: 200 };
-  for (const { workspaceId, tokens } of replyTargets(email, domain)) {
+  const from = { address, name: email.from?.name ?? "" };
+  const targets = replyTargets(email, domain);
+  for (const { workspaceId, tokens } of targets) {
     const reply = await withWorkspace(db, workspaceId, (tx) =>
       findAddress(tx, workspaceId, tokens),
     );
     if (reply === null) continue;
     if (reply !== "inbox") return receiveReply(options, workspaceId, reply, email, body);
-    // An alert that goes to the team's own mailbox comes back here, and would make a chat of itself.
-    if (address === options.ownAddress) return { status: 200 };
-    // Nobody could answer an address that is not one, and people who share it would share a chat.
-    if (!VisitorEmail.safeParse(address).success) return { status: 200 };
-    return receiveNew(options, workspaceId, { address, name: email.from?.name ?? "" }, email, body);
+    return receiveNew(options, workspaceId, from, email, body);
+  }
+  // Never send a reply for another workspace to support, even if its token expired.
+  const { inbox } = options;
+  if (
+    inbox &&
+    targets.length === 0 &&
+    [...addresses(email.to), ...addresses(email.cc)].some(
+      (recipient) => recipient.toLowerCase() === inbox.address,
+    )
+  ) {
+    return receiveNew(options, inbox.workspaceId, from, email, body);
   }
   return { status: 404, body: NOT_FOUND };
 }
@@ -624,6 +635,9 @@ async function receiveNew(
   email: Email,
   body: Buffer,
 ): Promise<Received> {
+  // An alert to the team's own mailbox must not start a chat with itself.
+  if (from.address === options.ownAddress || !VisitorEmail.safeParse(from.address).success)
+    return { status: 200 };
   const { rateLimit } = options;
   const wait =
     (await rateLimit.hit(

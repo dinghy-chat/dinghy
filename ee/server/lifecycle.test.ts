@@ -25,13 +25,13 @@ import {
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
-import { emailIdentity } from "../../apps/server/src/identity.ts";
 import { letter } from "../../apps/server/src/letter.ts";
 import { createSignals } from "../../apps/server/src/live.ts";
 import type { MailExtras, Mailer } from "../../apps/server/src/mailer.ts";
 import { appendMessage } from "../../apps/server/src/messages.ts";
 import { localStore, type ObjectStore } from "../../apps/server/src/storage.ts";
 import { createUploads } from "../../apps/server/src/uploads.ts";
+import { signature } from "../../apps/server/src/webhooks.ts";
 import { startWorker } from "../../apps/server/src/worker.ts";
 import { purgeDeletedWorkspaces } from "../../apps/server/src/workspace-delete.ts";
 import { widgetWorkspace, workspaceKeys } from "../../apps/server/src/workspaces.ts";
@@ -128,6 +128,7 @@ const lifecycle = ({
   runLifecycle({
     db: workerDb,
     supportId,
+    inboundDomain: "inbound.example.com",
     billing: workerBilling(),
     logger,
     mailer: sender ?? undefined,
@@ -1197,12 +1198,40 @@ describe("the lifecycle emails", () => {
 
   test("a reply in the support inbox pauses tips but not billing", async () => {
     const paid = await paidWorkspace({ onboarding: true });
-    const { workspaceId: supportId } = await paidWorkspace();
-    await owner
-      .update(visitor)
-      .set({ userId: null, tokenHash: emailIdentity(supportId, paid.email), email: paid.email })
-      .where(eq(visitor.workspaceId, supportId));
+    const support = await paidWorkspace();
+    const supportId = support.workspaceId;
+    const inbound = createApp({
+      db,
+      auth,
+      logger,
+      valkey,
+      checks: { postgres: ok, valkey: ok },
+      cloud: { billing: keys(), welcome: { workspaceId: supportId, operatorEmail: support.email } },
+      inboundEmail: { domain: "inbound.example.com", secret: AUTH_SECRET },
+    });
     await lifecycle({ supportId });
+    const address = mails.find((mail) => mail.to === paid.email)?.headers?.["reply-to"] ?? "";
+    expect(address).toBe("reply+support@inbound.example.com");
+    const answer = async (from: string, to: string) => {
+      const raw = `From: ${from}\r\nTo: ${to}\r\nMessage-ID: <${randomUUID()}@example.com>\r\n\r\nCan you help?`;
+      const response = await inbound.request("/v1/inbound-email", {
+        method: "POST",
+        headers: {
+          "content-type": "message/rfc822",
+          "content-length": String(Buffer.byteLength(raw)),
+          "dinghy-inbound-signature": signature(AUTH_SECRET, Math.floor(Date.now() / 1000), raw),
+        },
+        body: raw,
+      });
+      return response.status;
+    };
+    expect(await answer(paid.email, "reply+support@elsewhere.example")).toBe(404);
+    const expired = `reply+${paid.workspaceId.replaceAll("-", "")}.${"a".repeat(25)}@inbound.example.com`;
+    expect(await answer(paid.email, `${address}, ${expired}`)).toBe(404);
+    expect(await answer(paid.email, address)).toBe(200);
+    expect(await answer("another@example.com", address)).toBe(200);
+    expect(await conversationsOf(supportId)).toHaveLength(3);
+    expect(await conversationsOf(paid.workspaceId)).toHaveLength(1);
     later(1);
     await lifecycle({ supportId });
     expect(subjectsTo(paid.email)).toEqual([ready(paid)]);
@@ -1210,6 +1239,7 @@ describe("the lifecycle emails", () => {
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
     await lifecycle({ supportId });
     expect(subjectsTo(paid.email)).toHaveLength(2);
+    expect(mails.findLast((mail) => mail.to === paid.email)?.headers?.["reply-to"]).toBe(address);
   });
 
   test("the digest needs permission and a saved reply, and later tips never repeat", async () => {
@@ -1381,36 +1411,44 @@ describe("the lifecycle emails", () => {
     expect(textsTo(paid.email)[0]).toContain("March 6, 2027");
   });
 
-  test("upgrades use Stripe's price and only a confirmed cheaper phase announces a downgrade", async () => {
-    const { workspaceId, subscriptionId, email, name } = await paidWorkspace();
-    const sub = stripe.subscriptions.get(subscriptionId);
-    if (!sub) throw new Error("No subscription");
-    sub.items.data[0].price = priceFor(LARGER_PRICES.plus);
-    sub.current_period_end = Date.parse("2027-04-01T00:00:00Z") / 1000;
-    await stripeSays(workspaceId, subscriptionId, "active");
-    await lifecycle();
-    expect(subjectsTo(email)).toEqual([`${name}’s on Plus now`]);
-    expect(textsTo(email)[0]).toContain("$19 a month");
-    sub.schedule = "sub_sched_1";
-    const phases: { start_date: number; items: { price: string }[] }[] = [];
-    stripe.schedules.set(sub.schedule, { status: "active", subscription: subscriptionId, phases });
-    await stripeSays(workspaceId, subscriptionId, "active");
-    await lifecycle();
-    expect(subjectsTo(email)).toHaveLength(1);
-    phases.push({ start_date: sub.current_period_end, items: [{ price: STRIPE_PRICE_ID }] });
-    await deliver(
-      app,
-      stripe.event("subscription_schedule.updated", { subscription: subscriptionId }),
-    );
-    await lifecycle();
-    await stripeSays(workspaceId, subscriptionId, "active");
-    await lifecycle();
-    expect(subjectsTo(email)).toEqual([
-      `${name}’s on Plus now`,
-      `${name} moves to Cloud on April 1`,
-    ]);
-    expect(textsTo(email)[1]).toContain("Cloud at $9 a month");
-  });
+  test.each(["subscription_schedule.created", "subscription_schedule.updated"])(
+    "%s announces a confirmed downgrade once, after an upgrade at Stripe's price",
+    async (eventType) => {
+      const { workspaceId, subscriptionId, email, name } = await paidWorkspace();
+      const sub = stripe.subscriptions.get(subscriptionId);
+      if (!sub) throw new Error("No subscription");
+      sub.items.data[0].price = priceFor(LARGER_PRICES.plus);
+      sub.current_period_end = Date.parse("2027-04-01T00:00:00Z") / 1000;
+      await stripeSays(workspaceId, subscriptionId, "active");
+      await lifecycle();
+      expect(subjectsTo(email)).toEqual([`${name}’s on Plus now`]);
+      expect(textsTo(email)[0]).toContain("$19 a month");
+      sub.schedule = "sub_sched_1";
+      const phases: { start_date: number; items: { price: string }[] }[] = [];
+      stripe.schedules.set(sub.schedule, {
+        status: "active",
+        subscription: subscriptionId,
+        phases,
+      });
+      await stripeSays(workspaceId, subscriptionId, "active");
+      await lifecycle();
+      expect(subjectsTo(email)).toHaveLength(1);
+      phases.push({ start_date: sub.current_period_end, items: [{ price: STRIPE_PRICE_ID }] });
+      const schedule = (type: string) =>
+        deliver(app, stripe.event(type, { subscription: subscriptionId }));
+      expect((await schedule(eventType)).status).toBe(200);
+      await lifecycle();
+      expect(subjectsTo(email)).toHaveLength(2);
+      expect((await schedule("subscription_schedule.updated")).status).toBe(200);
+      await stripeSays(workspaceId, subscriptionId, "active");
+      await lifecycle();
+      expect(subjectsTo(email)).toEqual([
+        `${name}’s on Plus now`,
+        `${name} moves to Cloud on April 1`,
+      ]);
+      expect(textsTo(email)[1]).toContain("Cloud at $9 a month");
+    },
+  );
 
   test("a paid signup gets the ready email once, then the onboarding emails on days 1, 3, 7 and 30", async () => {
     const paid = await paidWorkspace({ onboarding: true });

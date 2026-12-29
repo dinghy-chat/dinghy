@@ -6,7 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
-import { type CloudSettings, createCloud } from "../../../ee/server/index.ts";
+import { type CloudSettings, createCloud, supportInbox } from "../../../ee/server/index.ts";
 import { contentHash } from "../../../packages/widget/content-hash.ts";
 import serverPackage from "../package.json" with { type: "json" };
 import { registerAccountDelete } from "./account-delete.ts";
@@ -439,6 +439,7 @@ export function createApp({
   if (inboundEmail !== undefined) {
     const { domain, ownAddress } = inboundEmail;
     const intake = createEmailIntake({
+      inbox: supportInbox(cloudSettings?.welcome?.workspaceId, domain),
       db,
       domain,
       ownAddress,

@@ -35,6 +35,8 @@ import {
   welcomeProblem,
 } from "./welcome.ts";
 
+export { supportInbox } from "./lifecycle-emails.ts";
+
 /** For `chat demo`, which adds teammates within the plan's limit. */
 export { seatsTaken, workspacePlan } from "./limits.ts";
 /** For `chat signups`, which lists the early signups that wait for the cloud. */
@@ -253,7 +255,7 @@ export function cloudWorkerStep(
     if (removed > 0) logger.info({ removed }, "removed images and files older than 12 months");
     if (billing !== undefined) {
       await runLifecycle({
-        inbound: inboundDomain !== undefined,
+        inboundDomain,
         supportId: settings.welcome?.workspaceId,
         db,
         billing,

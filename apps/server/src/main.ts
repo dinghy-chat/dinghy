@@ -4,7 +4,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { pino } from "pino";
-import { cloudFromConfig, cloudLimits, cloudProblem } from "../../../ee/server/index.ts";
+import {
+  cloudFromConfig,
+  cloudLimits,
+  cloudProblem,
+  supportInbox,
+} from "../../../ee/server/index.ts";
 import serverPackage from "../package.json" with { type: "json" };
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -300,6 +305,7 @@ function mailboxSweepFor(signals: Signals, valkey: Redis) {
   const db = drizzle(pool, { schema });
   const { domain, ownAddress } = inboundEmail;
   const intake = createEmailIntake({
+    inbox: supportInbox(cloud?.welcome?.workspaceId, domain),
     db,
     domain,
     ownAddress,
