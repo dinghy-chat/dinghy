@@ -546,6 +546,12 @@ A test visitor has `isTest: true`, and the inbox shows a **Test** label. Webhook
 
 Each entry has `id`, `event`, `createdAt`, `actor`, `target` and `detail`. `actor` is `{ kind, name }`. The `kind` is `operator` or `key`, and the name is the current one. If the account or key is gone, the whole field is null. The events are `member.joined`, `member.role_changed`, `member.removed`, `two_factor.reset_by_member`, `invite.created`, `invite.revoked`, `workspace.renamed`, `workspace.exported`, `origins.changed`, `signing_secret.rotated`, `email_inbox.created`, `email_inbox.deleted`, `api_key.created`, `api_key.updated`, `api_key.revoked`, `webhook.created`, `webhook.changed`, `webhook.secret_rotated` and `webhook.deleted`. An export leaves the history out.
 
+## Self-hosted usage reports
+
+An owner session can read `GET /v1/operator/workspaces/{workspaceId}/telemetry`. The first workspace returns `{ enabled, locked, preview }`. Other workspaces return null. Add `?preview=true` to get the [current report](self-hosting.md#usage-reports) without sending it. Otherwise `preview` is null.
+
+Send `POST` to the same path with `{ "enabled": false }` or `{ "enabled": true }` to change the choice. A server override locks it and returns 403 on writes. Dinghy Cloud has neither settings route.
+
 ## Check for updates
 
 `GET /v1/operator/workspaces/{workspaceId}/update` requires an owner session and returns `{ current, latest, isNewer, url }`. `url` links to the release notes. The server checks GitHub only on request and caches the result for an hour. If it can't get a valid release, it returns 502 `update_check_failed`. This route is unavailable on Dinghy Cloud.

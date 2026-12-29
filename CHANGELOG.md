@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- New self-hosted installs share [daily usage reports](docs/self-hosting.md#usage-reports) by default. Upgrades from earlier versions keep reports off. Use `--no-telemetry` with the installer or set `DINGHY_TELEMETRY=false`. Owners of the first workspace can preview reports and change the choice in **Settings > Workspace**.
 - In the mobile apps, a wave rises over the inbox when you switch workspaces. It shows the new workspace's logo and name for a moment, then falls to show its inbox. With Reduce Motion on, it only fades.
 - The workspace switcher no longer shows **Pause all bots**. Owners and admins can still pause bots in **Settings > Bots, API & webhooks**.
 - On Dinghy Cloud, owners can ask for one reminder if they leave checkout. Tips now follow what the team has tried, including Campaigns and Analytics. Replies go to Dinghy support and pause tips while the team helps. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.

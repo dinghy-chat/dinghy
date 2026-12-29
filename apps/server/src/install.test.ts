@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { loadConfig, nativePushFromConfig, smtpFromConfig } from "./config.ts";
-import { operator, workspace, workspaceMember } from "./db/schema.ts";
+import { operator, telemetry, workspace, workspaceMember } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { runInit, widgetSnippet } from "./install.ts";
 
@@ -340,6 +340,8 @@ describe("chat setup", () => {
     expect(result.stdout).toContain("docker compose restart app");
     // No mail server here, so it says what that means.
     expect(result.stdout).toContain("no mail server");
+    expect(result.stdout).toContain("Daily usage reports: on");
+    expect(await owner.select().from(telemetry)).toMatchObject([{ enabled: true }]);
 
     const [row] = await owner
       .select()

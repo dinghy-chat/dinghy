@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { hungServer } from "../test/hung-server.ts";
@@ -15,6 +15,7 @@ import {
   operator,
   outboundMessage,
   storageDeletion,
+  telemetry,
   twoFactorRemoval,
   visitor,
   workspace,
@@ -123,6 +124,31 @@ async function scheduleAndWaitForSend({
     }, WAIT)
     .toBe("sent");
 }
+
+test("a server opt-out overrides a saved yes, and a failed report leaves chat running", async () => {
+  const acme = await space("Acme");
+  await owner.insert(telemetry).values({ workspaceId: acme.workspaceId, enabled: true });
+  const send = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  try {
+    const locked = start({ allowTelemetry: false });
+    try {
+      await expect.poll(() => workerState(workerDb), WAIT).toBe("ok");
+    } finally {
+      await locked.stop();
+    }
+    expect(send).not.toHaveBeenCalled();
+    const allowed = start({ allowTelemetry: true });
+    try {
+      await expect.poll(() => send.mock.calls.length, WAIT).toBe(1);
+      await scheduleAndWaitForSend(acme);
+    } finally {
+      await allowed.stop();
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    send.mockRestore();
+  }
+}, 60_000);
 
 test("a scheduled message goes out while the file store hangs", async () => {
   const acme = await space("Acme");

@@ -5,6 +5,8 @@ Both platforms run Dinghy's `compose.yaml` from a release tag as it is, and put 
 - [Deploy on Coolify](#coolify)
 - [Deploy on Dokploy](#dokploy)
 
+New installations share [daily usage reports](self-hosting.md#usage-reports) by default. Set `DINGHY_TELEMETRY=false` before deployment to disable reports.
+
 Before you start, point your domain, such as `chat.example.com`, at the server.
 
 ## Coolify

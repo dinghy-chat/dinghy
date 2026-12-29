@@ -2,6 +2,7 @@
 # Installs Dinghy from compose.yaml as a new owner would, sends a message, and checks that the install
 # keeps its promises. Usage: scripts/install-check.sh <image>
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: install-check.sh <image>}"
 project="dinghy-install-$$"
@@ -37,6 +38,7 @@ fi
 pass "docker compose up starts everything, with no account and no settings"
 
 setup="$("${compose[@]}" exec -T app chat setup --email owner@example.com --name Owner --workspace Acme --origin "$site")"
+grep -q '^Daily usage reports: off' <<<"$setup" && pass "Compose honors DO_NOT_TRACK" || fail "DO_NOT_TRACK did not reach setup"
 link="$(link_in <<<"$setup")"
 key="$(sed -n 's/.*data-key="\([^"]*\)".*/\1/p' <<<"$setup")"
 [ -n "$link" ] && [ -n "$key" ] && pass "chat setup prints a sign-in link and the snippet" || fail "chat setup printed no link or snippet"

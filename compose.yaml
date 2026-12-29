@@ -137,6 +137,8 @@ services:
       CHAT_DOMAIN: ${CHAT_DOMAIN:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       DINGHY_PORT: ${DINGHY_PORT:-}
+      DINGHY_TELEMETRY: ${DINGHY_TELEMETRY:-}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-}
       # Caddy is the one proxy when a domain is set. Set this yourself for another proxy in front.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-${CHAT_DOMAIN:+1}}
       PORT: "3000"
@@ -175,7 +177,7 @@ services:
       SHIPMAIL_MAILBOX_ID: ${SHIPMAIL_MAILBOX_ID:-}
       # Optional. true lets webhooks go over http and to private addresses on your own network.
       WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-}
-      # Optional. Your own Sentry project for errors. Without it, nothing is sent anywhere.
+      # Optional. Your own Sentry project for errors. Without it, no errors go to Sentry.
       SENTRY_DSN: ${SENTRY_DSN:-}
     volumes:
       # Writable, because chat setup runs here and saves the push keys in it.

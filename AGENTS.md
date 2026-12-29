@@ -6,7 +6,7 @@ Dinghy is a small live support chat that a team runs on one small server: one Do
 
 ## What matters most
 
-1. **Few moving parts.** Prefer the change with fewer parts, settings and dependencies. Self-hosting needs no third-party account or API key, and Dinghy sends no telemetry.
+1. **Few moving parts.** Prefer the change with fewer parts, settings and dependencies. Self-hosting needs no third-party account or API key. Usage reports send only the fields listed in `docs/self-hosting.md`. Owners can turn reports off. Upgrades from versions without reporting keep it off.
 2. **No lost or leaked data.** Every query on a tenant row runs through `withWorkspace` and filters by `workspace_id`. Row-level security is a second layer.
 3. **Cheap to run.** A change that needs a bigger server is not a small change.
 

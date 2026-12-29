@@ -8,6 +8,7 @@ import {
   type WorkspaceSettings,
 } from "./api.ts";
 import { Icon } from "./icons.tsx";
+import { CodeBlock } from "./install.tsx";
 import { useAction, useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
 import { BlockedRow, type Team } from "./team.tsx";
@@ -121,6 +122,58 @@ function EmailInboxRow({ api }: { api: WorkspaceApi }) {
   );
 }
 
+function TelemetryRow({ api }: { api: WorkspaceApi }) {
+  const settings = useLoad(() => api.telemetry(), [api]);
+  const { busy, failure, run } = useAction();
+  const data = settings.data;
+  if (!data && !settings.failure) return null;
+  return (
+    <PageRow
+      title={t("telemetryTitle")}
+      help={t("telemetryHelp")}
+      docs={[{ path: "self-hosting#usage-reports", text: "telemetryDocs" }]}
+    >
+      {data && (
+        <>
+          <label className="check">
+            {t("telemetryShare")}
+            <input
+              type="checkbox"
+              checked={data.enabled}
+              disabled={busy || data.locked}
+              onChange={(event) => {
+                const enabled = event.target.checked;
+                void run(async () => {
+                  settings.setData(await api.setTelemetry(enabled));
+                  toast("saved");
+                });
+              }}
+            />
+          </label>
+          {data.locked && <p className="note">{t("telemetryLocked")}</p>}
+          {data.preview === null ? (
+            <button
+              type="button"
+              className="pill"
+              disabled={busy}
+              onClick={() => void run(async () => settings.setData(await api.telemetry(true)))}
+            >
+              {t("telemetryPreview")}
+            </button>
+          ) : (
+            <CodeBlock
+              value={JSON.stringify(data.preview, null, 2)}
+              language="json"
+              title={t("telemetrySnapshot")}
+            />
+          )}
+        </>
+      )}
+      <ErrorNote text={failure ?? settings.failure} />
+    </PageRow>
+  );
+}
+
 function VersionRow({ api }: { api: WorkspaceApi }) {
   const meta = useLoad(getMeta, []);
   const [found, setFound] = useState<UpdateCheck | null>(null);
@@ -128,33 +181,36 @@ function VersionRow({ api }: { api: WorkspaceApi }) {
   // Dinghy Cloud updates itself.
   if (meta.data === null || meta.data.billing || meta.data.signup !== null) return null;
   return (
-    <PageRow
-      title={t("versionTitle")}
-      help={t("versionHelp")}
-      docs={[{ path: "self-hosting#upgrading", text: "versionDocsLink" }]}
-    >
-      <p>{t("versionNow", { version: meta.data.version })}</p>
-      {found === null ? (
-        <button
-          type="button"
-          className="pill"
-          disabled={busy}
-          onClick={() => void run(async () => setFound(await api.checkUpdate()))}
-        >
-          {t("versionCheck")}
-        </button>
-      ) : found.isNewer ? (
-        <p role="status">
-          {t("versionNewer", { version: found.latest })}{" "}
-          <a className="text-button" href={found.url} target="_blank" rel="noopener noreferrer">
-            {t("versionNotes")}
-          </a>
-        </p>
-      ) : (
-        <StatusNote text="versionLatest" />
-      )}
-      <ErrorNote text={failure} />
-    </PageRow>
+    <>
+      <PageRow
+        title={t("versionTitle")}
+        help={t("versionHelp")}
+        docs={[{ path: "self-hosting#upgrading", text: "versionDocsLink" }]}
+      >
+        <p>{t("versionNow", { version: meta.data.version })}</p>
+        {found === null ? (
+          <button
+            type="button"
+            className="pill"
+            disabled={busy}
+            onClick={() => void run(async () => setFound(await api.checkUpdate()))}
+          >
+            {t("versionCheck")}
+          </button>
+        ) : found.isNewer ? (
+          <p role="status">
+            {t("versionNewer", { version: found.latest })}{" "}
+            <a className="text-button" href={found.url} target="_blank" rel="noopener noreferrer">
+              {t("versionNotes")}
+            </a>
+          </p>
+        ) : (
+          <StatusNote text="versionLatest" />
+        )}
+        <ErrorNote text={failure} />
+      </PageRow>
+      <TelemetryRow api={api} />
+    </>
   );
 }
 

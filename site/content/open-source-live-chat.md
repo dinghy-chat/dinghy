@@ -22,7 +22,7 @@ One 4 GB server handled 5,000 open chats in [our test](#what-one-small-server-ca
 - The self-hosted server is AGPL 3.0 and the widget you embed is MIT. The cloud billing and signup code has a [separate source-available license](https://github.com/dinghy-chat/dinghy/blob/main/ee/LICENSE).
 - One Docker image, plus Postgres and Valkey. The installer sets up all three.
 - One install script on a fresh Linux server. It sets up Docker, HTTPS and your login.
-- No license check, no telemetry. You don't need a third-party account or an API key.
+- No license check. New installs share [daily usage reports](/docs/self-hosting#usage-reports) by default. You can turn them off at setup or later. You don't need a third-party account or an API key.
 - An HTTP API, webhooks and an MCP server, so your own scripts and AI agents can work with it.
 - We measured it on a 2 vCPU, 4 GB server. Numbers below.
 

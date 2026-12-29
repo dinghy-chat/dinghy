@@ -46,6 +46,7 @@ import {
   retryDeletion,
 } from "./storage.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
+import { pruneReports, sendDueReport } from "./telemetry.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
@@ -76,6 +77,7 @@ interface WorkerOptions {
    * the worker's own role writes none.
    */
   appDb: Database;
+  allowTelemetry?: boolean;
   logger: Logger;
   push?: Push | undefined;
   nativePush?: NativePush | undefined;
@@ -218,6 +220,7 @@ function fairClaim(free: number, workspaces: Iterable<string>) {
 export function startWorker({
   db,
   appDb,
+  allowTelemetry = false,
   logger,
   push,
   nativePush,
@@ -629,6 +632,7 @@ export function startWorker({
         await stage("prune", async () => {
           await pruneOnce(db, new Date(Date.now() - RETENTION_MS));
           await pruneOAuth(db);
+          if (cloud !== undefined) await pruneReports(db);
         });
       }
       if (valkey !== undefined && Date.now() >= rollUpAt) {
@@ -646,6 +650,15 @@ export function startWorker({
       }
       if (Date.now() >= lifecycleAt) {
         lifecycleAt = Date.now() + lifecycleMs;
+        if (cloud === undefined && allowTelemetry) {
+          startStep("usage report", async () => {
+            try {
+              await sendDueReport(db, appDb);
+            } catch {
+              logger.warn("Could not send the daily usage report");
+            }
+          });
+        }
         // The cloud step keeps its own claim time, sized for slow Stripe calls and emails.
         startStep("cloud", async () => cloudStep?.({ mailer: bounded }));
         // A schedule's time is a minute at the finest, and an end date passes once.

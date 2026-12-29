@@ -87,6 +87,7 @@ export async function runInit(root: string): Promise<number> {
 }
 
 export interface SetupAnswers {
+  share: boolean;
   email: string;
   name: string;
   workspace: string;

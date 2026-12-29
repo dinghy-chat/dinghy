@@ -18,6 +18,8 @@ cd dinghy
 sudo ./install.sh
 ```
 
+New installations share [daily usage reports](docs/self-hosting.md#usage-reports) by default. Use `sudo ./install.sh --no-telemetry` to start with reports off. Upgrades preserve your choice.
+
 The installer asks a few questions, installs Docker if it is missing, gets an HTTPS certificate and prints a sign-in link and the tag for your site. [The docs](docs/README.md) have the next steps.
 
 Your team can answer chats and forwarded support email in one inbox. Share images and files, write help articles, and use saved replies, labels, notes with mentions, bulk actions and keyboard shortcuts. Dinghy also supports web push and email alerts, replies by email, automations, ratings, business hours, verified users, two-step sign-in, export and import. The widget supports five languages.

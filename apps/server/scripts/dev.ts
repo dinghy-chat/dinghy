@@ -67,6 +67,8 @@ await buildOperator(join(dev, "operator"));
 
 const env = {
   ...process.env,
+  // The bundled test site must never count as a self-hosted installation.
+  DO_NOT_TRACK: "1",
   DATABASE_URL: postgres(ROLES.app, NAME),
   WORKER_DATABASE_URL: postgres(ROLES.worker, NAME),
   VALKEY_URL: "redis://127.0.0.1:56379",

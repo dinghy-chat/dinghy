@@ -469,6 +469,7 @@ If your tool's user IDs are the ones your app signs in for [signed-in users](add
 - **Logo**: it shows in the workspace menu and at the top of the chat. Use a square PNG, JPEG or WebP of up to 2 MB. It saves as soon as you pick it.
 - **Plan and usage**, on Dinghy Cloud. When the cloud takes payments, an owner finds it in **Settings > Billing** instead. See [Plan and usage](#plan-and-usage).
 - **Support email**: an address that turns email into conversations. See [Support email](#support-email).
+- **Usage reports**, for owners of the first self-hosted workspace. Preview the [daily report](self-hosting.md#usage-reports) or turn sharing on or off.
 - **Version**, for owners on a self-hosted server: the version it runs, and **Check for updates**. See [Upgrading](self-hosting.md#upgrading).
 - **Blocked visitors**, once someone is blocked, with **Unblock** for each one.
 - **Export workspace**, for owners: **Download an export** saves the workspace's conversations, images, files, team and settings as one file, which imports into another Dinghy server. See [Moving a workspace](self-hosting.md#moving-a-workspace).

@@ -11,7 +11,7 @@
 
 The installer has run on Ubuntu 26.04. On a system without `apt`, it uses Docker's own install script.
 
-Email and S3 storage are optional. Dinghy has no license check and sends no telemetry.
+Email and S3 storage are optional. Dinghy has no license check. New installs share [daily usage reports](#usage-reports) by default. To start with reporting off, use `sudo ./install.sh --no-telemetry` or `chat setup --telemetry off`. Upgrades keep reporting off until an owner opts in.
 
 ## The quick way
 
@@ -81,6 +81,40 @@ The first certificate takes a few seconds, and a request in that time can fail. 
 
 Keep `.env` next to `compose.yaml`, because every later command reads it. It holds your mail and bucket credentials, so only root and you should read it. To avoid typing the profile each time, set `COMPOSE_PROFILES=tls` in `.env`.
 
+## Usage reports
+
+When you run `chat setup` on a new server, daily reports are on by default. The interactive installer asks you first. To skip reporting in a script, use `./install.sh --no-telemetry` or `docker compose exec app chat setup --telemetry off`. If you upgrade from a version without reports, they stay off. Later upgrades keep your choice.
+
+An owner of the first workspace can open **Settings > Workspace > Usage reports** in the web app. **Preview report** shows the current values locally, even with reporting off. Clear **Share daily usage reports with Dinghy** to stop future sends. A request already in progress can finish. You can also disable reports on the whole server in [Settings](#settings).
+
+When enabled, the worker sends the first report within about a minute of setup and then at most once every 24 hours. It posts to `https://app.dinghy.chat/telemetry/v1`. A failure skips that day's report. Chat works without access to the receiver.
+
+This example shows every field.
+
+```json
+{
+  "installationId": "edf8a0a7-6c8c-43ae-b48d-e229bea7ec16",
+  "version": "0.102.0",
+  "activated": true,
+  "conversationsLast7Days": "10-49",
+  "operators": "2-9",
+  "widget": true,
+  "campaigns": false,
+  "api": true,
+  "articles": false
+}
+```
+
+The random installation ID lets us measure repeat use. The database keeps it across restarts and upgrades. A full restore brings back the ID and the reporting choice from the backup.
+
+Only the first workspace contributes activity. On upgrade, the first workspace is the oldest one that has not been deleted. If you delete it, reporting stops.
+
+- `activated` means a visitor started at least one conversation that still exists. `conversationsLast7Days` counts those started in the past 168 hours. Both exclude test visitors and welcome chats.
+- `operators` counts current members. Both counts use the ranges `0`, `1`, `2-9`, `10-49`, `50-99` and `100+`.
+- `widget` means the widget has loaded. The other flags show whether a campaign has gone live, an API key has been used or an article is published.
+
+The report excludes messages, names, email addresses, domains, credentials and user IDs. The receiver sees the server's IP address to limit requests. We store the report with its UTC date for 180 days without the IP address. See [the privacy policy](https://dinghy.chat/privacy#usage-reports).
+
 ## Settings
 
 All settings go in `.env`, next to `compose.yaml`. After a change, run `docker compose up -d --wait`. `settings.example` lists them all. If a value is wrong, the app does not start, and `docker compose logs app` names the setting.
@@ -90,6 +124,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `CHAT_DOMAIN` | Your domain, for HTTPS. It also sets `PUBLIC_URL` to `https://` and the domain |
 | `PUBLIC_URL` | The address people open, such as `https://chat.example.com`, with no path. Set it only when `CHAT_DOMAIN` does not give the right one, such as behind a proxy on another port. Without either, it is `http://localhost:3000`, and sign-in, the widget tag and links in emails all point there |
 | `COMPOSE_PROFILES=tls` | Starts Caddy with every command |
+| `DINGHY_TELEMETRY=false` or `DO_NOT_TRACK=1` | Disable [usage reports](#usage-reports) and lock the control. Set the same values on the web and worker services if you run them separately. Removing the override restores the saved choice. |
 | `DINGHY_PORT` | The local port when there is no domain |
 | `SMTP_URL`, `MAIL_FROM` | A mail server, such as `smtp://user:password@mail.example.com:587`, and the sender's address. Set both. Use `smtps://` for port 465, and write a special character in the password as its percent code, such as `%23` for `#`. Sign-in links, operator alerts by email and replies to visitors who left all need it. Without one, `chat sign-in-link` makes the sign-in links |
 | `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID`, `APNS_ENVIRONMENT` | Only for an iPhone app that you build yourself: sends its push alerts. The app in the App Store gets them only from Dinghy Cloud. Set the first four together. `APNS_ENVIRONMENT` is `production` by default, or `sandbox` for a development build. Optional |
@@ -106,7 +141,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `GEOIP_COUNTRY_FILE` | The country database for the live view, set by the Docker image to the copy of DB-IP's IP to Country Lite it downloads when it is built. Leave it as it is. Without the file, the live view shows no countries |
 | `METRICS_TOKEN` | Turns on Prometheus metrics at `/metrics`, with this token as the bearer token. At least 16 characters |
 | `WEBHOOK_ALLOW_PRIVATE` | `true` lets [webhooks](webhooks.md#webhooks) go over `http` and to private addresses, such as a service on your own network. Off by default: a webhook then goes only to an `https` address that is on the public internet, checked each time it sends |
-| `SENTRY_DSN` | Sends errors to your own [Sentry](https://sentry.io) project: what the server logs as an error, and crashes. It sends no request data, no logs and no traces. Optional. Without it, nothing is sent anywhere |
+| `SENTRY_DSN` | Sends errors to your own [Sentry](https://sentry.io) project: what the server logs as an error, and crashes. It sends no request data, no logs and no traces. Optional. Without it, no errors go to Sentry |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on with the `tls` profile, 80 and 443 by default. Certificates need those two ports from the internet, so change these only when something in front forwards them here |
 
 To check your mail settings, send yourself a test email. This command reads `.env` as it is now, so you can run it before you restart. If the mail server refuses the email, it prints the reason:

@@ -2,6 +2,7 @@
 # Upgrades a real install by one Postgres major version, with data, including a failed attempt.
 # Usage: scripts/upgrade-check.sh <image>
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: upgrade-check.sh <image>}"
 # The next major version. Move this forward when compose.yaml moves its pin.

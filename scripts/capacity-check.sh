@@ -9,6 +9,7 @@
 #   DOCKER_HOST=ssh://root@<server>  CAPACITY_HOST=<server>
 # The Compose commands then act on the server, and only the load generator runs here.
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: capacity-check.sh <image> <streams> <messages per second> <seconds> [uploads per second]}"
 streams="${2:?}"

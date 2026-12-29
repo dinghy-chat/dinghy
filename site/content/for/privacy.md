@@ -55,7 +55,7 @@ Owners and admins can delete a conversation and its images and files for good, o
 
 ## Self-hosting keeps the data with you
 
-A self-hosted Dinghy needs no third-party account and no API key, and sends no telemetry. You pick the server and the country it's in.
+A self-hosted Dinghy needs no third-party account and no API key. New installs share [daily usage reports](/docs/self-hosting#usage-reports) by default. You can turn them off at setup or later. You pick the server and the country it's in.
 
 Dinghy has no AI of its own and sends nothing to an AI service. If you connect your own bot through MCP or the API, it reads conversations with the access you gave it, so the messages go wherever that bot sends them. Run a self-hosted model and they stay on your machines. See [Live chat for AI agents](/for/ai-agents).
 

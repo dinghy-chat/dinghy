@@ -10,6 +10,7 @@
 #   --workspace "Your Company"
 #   --origin https://example.com   The website that gets the chat.
 # Other options:
+#   --no-telemetry              Start with daily usage reports turned off.
 #   --no-backup-cron            Do not add the nightly backup.
 #   --yes                       Continue when the domain does not point at this server.
 set -euo pipefail
@@ -22,6 +23,7 @@ repository="https://github.com/dinghy-chat/dinghy.git"
 default_directory="${DINGHY_DIR:-/opt/dinghy}"
 
 domain="" local_only=0 email="" name="" workspace="" origin="" backup_cron=1 assume_yes=0
+telemetry=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
   --domain | --email | --name | --workspace | --origin)
@@ -42,6 +44,10 @@ while [ "$#" -gt 0 ]; do
     local_only=1
     shift
     ;;
+  --no-telemetry)
+    telemetry=off
+    shift
+    ;;
   --no-backup-cron)
     backup_cron=0
     shift
@@ -53,7 +59,7 @@ while [ "$#" -gt 0 ]; do
   --help | -h)
     echo "Read the top of this script for the options:"
     echo "https://github.com/dinghy-chat/dinghy/blob/v$version/install.sh"
-    [ ! -f "${BASH_SOURCE[0]:-}" ] || sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    [ ! -f "${BASH_SOURCE[0]:-}" ] || sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *)
@@ -190,6 +196,8 @@ if [ "$fresh" = 1 ] && [ -n "$domain" ]; then
   done
 fi
 
+interactive=0
+if [ -z "$email" ] || [ -z "$name" ] || [ -z "$workspace" ] || [ -z "$origin" ]; then interactive=1; fi
 if [ "$fresh" = 1 ]; then
   ask_owner
   cp settings.example .env
@@ -213,10 +221,28 @@ fi
 created=0
 operators="$(docker compose exec -T postgres psql -U postgres -d dinghy -tAc 'select count(*) from operator')"
 if [ "$operators" = 0 ]; then
+  # Read the effective settings inside Compose, including .env and any shell overrides.
+  if [ -z "$telemetry" ] && ! docker compose exec -T app node --input-type=module -e '
+    import { loadConfig, telemetryLocked } from "./apps/server/src/config.ts";
+    process.exit(telemetryLocked(loadConfig(process.env)) ? 1 : 0);
+  '; then
+    telemetry=off
+  fi
+  if [ -z "$telemetry" ]; then
+    telemetry=on
+    echo "New installs share daily usage reports unless disabled. They include a random installation ID, version, usage ranges and features. No chat content."
+    echo "See https://dinghy.chat/docs/self-hosting#usage-reports or pass --no-telemetry to skip it."
+    if [ "$interactive" = 1 ] && has_terminal; then
+      printf 'Share daily usage reports? [Y/n] ' >/dev/tty
+      IFS= read -r answer </dev/tty
+      case "$answer" in "" | y | Y | yes | Yes | YES) ;; *) telemetry=off ;; esac
+    fi
+  fi
   ask_owner
   say "Creating your account"
-  if output="$(docker compose exec -T app chat setup --email "$email" --name "$name" --workspace "$workspace" --origin "$origin")"; then
+  if output="$(docker compose exec -T app chat setup --telemetry "$telemetry" --email "$email" --name "$name" --workspace "$workspace" --origin "$origin")"; then
     created=1
+    grep '^Daily usage reports:' <<<"$output" || true
     backup_key="$(sed -n 's/^Backup private key, shown only now: //p' <<<"$output")"
     # Printed at once too, because nothing can show it again if a later step stops.
     [ -z "$backup_key" ] || echo "Your backup key, which the end of this install repeats: $backup_key"

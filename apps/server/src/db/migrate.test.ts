@@ -99,6 +99,17 @@ describe("chat migrate", { timeout: 30_000 }, () => {
     expect(owners.map((row) => row.tableowner)).toEqual(["dinghy_migrator"]);
   });
 
+  test("an upgrade gives only the oldest live workspace a choice and never enables reports", async () => {
+    await run(await migrationsBefore("0160_"));
+    const first = "00000000-0000-4000-8000-000000000001";
+    await seedWorkspace(first, "First", "wk_first");
+    await seedWorkspace("00000000-0000-4000-8000-000000000002", "Second", "wk_second");
+    await run();
+    expect(await query("select workspace_id, enabled from telemetry")).toEqual([
+      { workspace_id: first, enabled: false },
+    ]);
+  });
+
   test("accounts and visitor tokens from before verification and expiry keep working", async () => {
     await run(await migrationsBefore("0038_"));
     await query(

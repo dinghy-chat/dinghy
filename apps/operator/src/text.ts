@@ -495,6 +495,14 @@ const en = {
     "This address will stop working. If you turn support email back on, update your forwarding rule with the new address. People can still reply to emails you've sent.",
   emailInboxUnavailable:
     "This server needs to send and receive email first. Its administrator can set that up.",
+  telemetryTitle: "Usage reports",
+  telemetryHelp:
+    "Help Dinghy measure adoption. Once a day, this server can send a random installation ID, version, team size and chat volume ranges, and which features this workspace uses. Reports exclude chat content, names, email addresses and domains.",
+  telemetryDocs: "What Dinghy receives",
+  telemetryShare: "Share daily usage reports with Dinghy",
+  telemetryLocked: "The server administrator has disabled reporting.",
+  telemetryPreview: "Preview report",
+  telemetrySnapshot: "Current values · Preview only",
   versionTitle: "Version",
   versionHelp: "Dinghy checks GitHub for new releases only when you ask.",
   versionDocsLink: "How to upgrade",

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { telemetry } from "../../apps/server/src/db/schema.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { answer, SNIPPET, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
@@ -111,6 +112,24 @@ test("automations assign a new chat and label it by its page", async ({ browser 
   await owner.getByRole("button", { name: "Analytics" }).click();
   await expect(owner.getByText("1 good, 0 bad")).toBeVisible();
   await picture(owner, "analytics-rated", true);
+});
+
+test("an owner can inspect a report before opting in and turn it off again", async ({
+  browser,
+}) => {
+  await server.owner.insert(telemetry).values({ workspaceId: server.workspace.id });
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await openSettings(owner, "Workspace");
+  const share = owner.getByRole("checkbox", { name: "Share daily usage reports with Dinghy" });
+  await expect(share).not.toBeChecked();
+  await owner.getByRole("button", { name: "Preview report" }).click();
+  await expect(owner.locator("pre").filter({ hasText: "installationId" })).toBeVisible();
+  await share.click();
+  await expect(share).toBeChecked();
+  await owner.reload();
+  await expect(share).toBeChecked();
+  await share.click();
+  await expect(share).not.toBeChecked();
 });
 
 test("an owner gets a support email address, checks for updates and reads the history", async ({

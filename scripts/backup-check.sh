@@ -3,6 +3,7 @@
 # given. Usage:
 #   scripts/backup-check.sh <image> [previous-release-image...]
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: backup-check.sh <image> [previous-image...]}"
 previous_images=("${@:2}")

@@ -21,6 +21,7 @@ import {
   nativePushFromConfig,
   pushKeysFromConfig,
   smtpFromConfig,
+  telemetryLocked,
 } from "./config.ts";
 import { unsafeRole } from "./db/roles.ts";
 import * as schema from "./db/schema.ts";
@@ -171,6 +172,7 @@ if (role === "web" || role === "all") {
     countryOf: loadCountries(config.GEOIP_COUNTRY_FILE, logger),
     logger,
     metricsToken: config.METRICS_TOKEN,
+    telemetryLocked: telemetryLocked(config),
     widgetDirectory: config.WIDGET_DIR,
     operatorDirectory: config.OPERATOR_DIR,
     publicUrl: config.PUBLIC_URL,
@@ -238,6 +240,7 @@ if (role === "worker" || role === "all") {
   if (role === "worker") await requireSafeRole(appPool);
   const worker = startWorker({
     db: workerDb,
+    allowTelemetry: !telemetryLocked(config),
     appDb: drizzle(appPool, { schema }),
     cloud,
     limits: cloudLimits(cloud, publisher, logger) ?? NO_LIMITS,

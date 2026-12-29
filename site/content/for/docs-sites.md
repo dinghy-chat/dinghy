@@ -49,7 +49,7 @@ If your product has accounts, your server can sign a token so the chat knows whi
 
 ## Host it yourself
 
-Self-hosting is free. You don't need a third-party account or an API key. Dinghy has no license check and sends no telemetry. It's one Docker image with Postgres and Valkey. One install script on a fresh Linux server sets up Docker, HTTPS and your login. Commands, backups and upgrades are in the [self-hosting guide](/docs/self-hosting).
+Self-hosting is free. You don't need a third-party account or an API key. Dinghy has no license check. New installs share [daily usage reports](/docs/self-hosting#usage-reports) by default. You can turn them off at setup or later. It's one Docker image with Postgres and Valkey. One install script on a fresh Linux server sets up Docker, HTTPS and your login. Commands, backups and upgrades are in the [self-hosting guide](/docs/self-hosting).
 
 Every install has an HTTP API with an OpenAPI description at `/v1/openapi.json`, webhooks for chat and campaign events, and an MCP server at `/v1/mcp`. The widget is on npm too, as `@dinghy-chat/widget`. See [the API page](/docs/api) and [Use Dinghy with AI agents](/docs/agents).
 
