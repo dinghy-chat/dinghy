@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-workspace-wave",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "See which workspace you switched to on your phone",
+    text: "When you pick another workspace, a wave rises with its logo and name, then falls to show its inbox. It comes with the next version of the iPhone and Android apps.",
+  },
+  {
     id: "cloud-email-choices",
     date: "2026-12-29",
     kind: "improvement",

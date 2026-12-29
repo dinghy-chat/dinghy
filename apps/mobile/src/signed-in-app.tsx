@@ -35,7 +35,7 @@ import { TabPane } from "./tab-pane";
 import { night, type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
-import type { Me, Member, Session } from "./types";
+import type { Me, Member, Session, Workspace } from "./types";
 import { useForeground, useReconnect } from "./use-app-activity";
 import { useChanges } from "./use-changes";
 import { useConversation } from "./use-conversation";
@@ -50,6 +50,7 @@ import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
 import { scopeOf, useScope } from "./use-scope";
 import { VisitorsScreen } from "./visitors-screen";
+import { WorkspaceWave } from "./workspace-wave";
 
 const RECONNECT_TIMEOUT_MS = 5_000;
 /** A tablet's shorter side, in points, which no phone reaches. */
@@ -132,6 +133,8 @@ export function SignedInApp({
     !(page === "contacts" && contactOpen);
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<Me | null>(null);
+  /** The workspace the operator picked, while the wave that brings it is on screen. */
+  const [arriving, setArriving] = useState<Workspace | null>(null);
   const [isOffline, setOffline] = useState(false);
   const [isChecking, setChecking] = useState(false);
   const isForeground = useForeground();
@@ -322,6 +325,8 @@ export function SignedInApp({
       setMembers([]);
       resetInbox();
       setChecking(false);
+      // An alert or a lost membership can open another workspace than the one the wave brings.
+      setArriving((current) => (current?.workspaceId === next.workspace.id ? current : null));
       setSession(next);
     },
     [resetInbox, resetConversation, scopeRef, setLiveCount],
@@ -383,9 +388,12 @@ export function SignedInApp({
     }
   };
 
-  const switchWorkspace = async (workspaceId: string) => {
-    const workspace = me?.workspaces.find((item) => item.workspaceId === workspaceId);
-    if (!workspace || workspace.workspaceId === session.workspace.id) return;
+  const pickWorkspace = (workspaceId: string) => {
+    const picked = me?.workspaces.find((item) => item.workspaceId === workspaceId);
+    if (picked && picked.workspaceId !== session.workspace.id) setArriving(picked);
+  };
+
+  const switchWorkspace = async (workspace: Workspace) => {
     const next = {
       ...session,
       workspace: { id: workspace.workspaceId, name: workspace.name },
@@ -393,6 +401,7 @@ export function SignedInApp({
     try {
       await saveSession(next);
     } catch (failure) {
+      setArriving(null);
       setError(readableError(failure));
       return;
     }
@@ -522,6 +531,17 @@ export function SignedInApp({
       older={older}
     />
   );
+  const wave = arriving && (
+    <WorkspaceWave
+      key={arriving.workspaceId}
+      workspace={arriving}
+      isArrived={arriving.workspaceId === session.workspace.id}
+      onCovered={() => void switchWorkspace(arriving)}
+      onDone={() => setArriving(null)}
+      palette={palette}
+      reduceMotion={reduceMotion}
+    />
+  );
   const tabs = (
     <View style={[styles.app, { paddingTop: insets.top }]}>
       {/* The tab's pixel sky continues behind the status bar. */}
@@ -576,7 +596,7 @@ export function SignedInApp({
                 meId={session.operator.id}
                 onAccount={() => setPage("settings")}
                 onBulk={changeMany}
-                onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
+                onWorkspace={pickWorkspace}
                 query={inboxQuery}
                 onClearSearch={() => setInboxQuery("")}
                 waiting={waiting}
@@ -645,7 +665,7 @@ export function SignedInApp({
                 onAccountDeleted={() => void accountDeleted()}
                 onSessionEnded={(failure) => void handleFailure(failure)}
                 onSignOut={signOut}
-                onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
+                onWorkspace={pickWorkspace}
                 onWorkspaceRenamed={(name) => {
                   const next = { ...session, workspace: { ...session.workspace, name } };
                   setSession(next);
@@ -696,6 +716,7 @@ export function SignedInApp({
           />
         </View>
       </KeyboardAvoidingView>
+      {!isWide && wave}
     </View>
   );
 
@@ -715,6 +736,7 @@ export function SignedInApp({
             )}
           </View>
         </View>
+        {wave}
       </View>
     );
   }

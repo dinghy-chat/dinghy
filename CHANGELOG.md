@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- In the mobile apps, a wave rises over the inbox when you switch workspaces. It shows the new workspace's logo and name for a moment, then falls to show its inbox. With Reduce Motion on, it only fades.
 - The workspace switcher no longer shows **Pause all bots**. Owners and admins can still pause bots in **Settings > Bots, API & webhooks**.
 - On Dinghy Cloud, owners can ask for one reminder if they leave checkout. Tips now follow what the team has tried, including Campaigns and Analytics. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.
 - The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
