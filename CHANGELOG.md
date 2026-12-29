@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The private Dinghy Cloud dashboard is a page of the app, first in the main menu, and the app opens on it for the one operator who has access. **Revenue** charts the monthly revenue of each plan and the customers who started or stopped paying, over 7, 30 or 90 days. Point at a day to see its amounts and customers. The cash flow calculator is gone.
+- **Turn on notifications for me** is optional in **Get started**, so the list ends once the widget is installed and your test message arrives.
+
 ## [0.102.0] - 2026-12-29
 
 ### Added

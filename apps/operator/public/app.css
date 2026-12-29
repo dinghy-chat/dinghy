@@ -10,6 +10,7 @@
 @import "./contacts.css";
 @import "./shift-handoff.css";
 @import "./team.css";
+@import "./cloud.css";
 
 /* Gabarito and Hanken Grotesk, from @fontsource-variable 5.3.0. See fonts/OFL.txt. */
 @font-face {

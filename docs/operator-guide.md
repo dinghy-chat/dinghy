@@ -109,15 +109,12 @@ On the right of a conversation, a panel shows who the visitor is: their name, em
 
 ### Finish workspace setup
 
-Owners and admins see **Get started** above their name in the sidebar. The ring shows progress through five steps. Select a step to open its page.
+Owners and admins see **Get started** above their name in the sidebar. The ring shows progress through 2 steps. Select a step to open its page.
 
 1. Install the widget. Open a page on an allowed site to register the install.
-2. Add a logo.
-3. Customize the widget.
-4. Turn on your own notifications.
-5. Send yourself a message from your site. The step completes when the conversation reaches the inbox.
+2. Send yourself a message from your site. The step completes when the conversation reaches the inbox.
 
-Dinghy checks each step for you. Inviting a teammate is optional and does not count toward the five steps. **Hide for good** hides the checklist for you on every device.
+The list also has 4 optional steps, which do not count: add a logo, customize the widget, turn on your own notifications and invite a teammate. Dinghy checks each step for you. The list goes away once the 2 steps are done. **Hide for good** hides the checklist for you on every device.
 
 ## Keyboard shortcuts
 

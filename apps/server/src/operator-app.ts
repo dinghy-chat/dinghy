@@ -92,7 +92,7 @@ export function registerOperatorApp(
       },
     });
   };
-  // Signup and the payment's return page exist only on the cloud plan.
+  // Signup, the payment's return page and the Dinghy Cloud page exist only on the cloud plan.
   const paths = [
     "/",
     "/invite",
@@ -109,7 +109,7 @@ export function registerOperatorApp(
     "/analytics",
     "/campaigns",
     "/campaigns/:campaign",
-    ...(signup ? ["/signup"] : []),
+    ...(signup ? ["/signup", "/cloud", "/cloud/:tab"] : []),
     ...(billing ? ["/billing/return"] : []),
   ];
   for (const path of paths) {

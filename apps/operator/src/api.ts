@@ -1,4 +1,5 @@
 import type { BillingStateName } from "../../../ee/operator/billing.tsx";
+import type { CloudReport } from "../../../ee/operator/cloud-parts.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
 import type { Discovery } from "../../../ee/operator/signup.tsx";
 import { uploadBody } from "../../../packages/widget/src/compose.ts";
@@ -1101,6 +1102,8 @@ export const redeemJoinLink = (token: string) =>
 export const signOut = () => post<unknown>("/v1/auth/sign-out", {});
 export const updateName = (name: string) => post<unknown>("/v1/auth/update-user", { name });
 export const getMe = () => call<Me>("/v1/operator/me");
+/** Every Dinghy Cloud customer, for the one operator the server names. Anyone else gets a 404. */
+export const getCloudReport = () => call<CloudReport>("/v1/operator/cloud-admin");
 /** In each of the operator's workspaces, the open conversations that wait for a reply. */
 export const getWaiting = () =>
   call<{ workspaces: { workspaceId: string; waiting: number }[] }>("/v1/operator/waiting");

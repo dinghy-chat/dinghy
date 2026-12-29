@@ -21,7 +21,8 @@ import { WhatsNew } from "./whats-new.tsx";
 type SupportChat = NonNullable<ReturnType<typeof useSupportChat>>;
 
 /** What the panel shows: the Inbox, or a page. */
-export type View = "inbox" | "contacts" | "visitors" | "analytics" | "campaigns" | "settings";
+export type View =
+  "cloud" | "inbox" | "contacts" | "visitors" | "analytics" | "campaigns" | "settings";
 
 /**
  * The workspace's logo, or two letters: "Acme" gives "AC", and "Harbor Labs" gives "HL". The name
@@ -269,14 +270,6 @@ function UserMenu({
           lead: <Icon name="user" size={18} />,
           onSelect: onProfile,
         },
-        ...(me.cloudAdmin
-          ? [
-              {
-                label: t("cloudAdmin"),
-                onSelect: () => leave(() => location.assign("/v1/operator/cloud-admin")),
-              },
-            ]
-          : []),
         {
           divider: true,
           label: t("signOut"),
@@ -385,6 +378,19 @@ export function Sidebar({
         onSwitch={onSwitch}
       />
       <nav className="nav" aria-label={t("mainMenu")}>
+        {me.cloudAdmin && (
+          <div className="nav-row">
+            <button
+              type="button"
+              aria-label={t("cloudMenu")}
+              aria-current={view === "cloud" ? "page" : undefined}
+              onClick={() => onView("cloud")}
+            >
+              <Icon name="monitor" size={20} />
+              <span className="nav-label">{t("cloudMenu")}</span>
+            </button>
+          </div>
+        )}
         {NAV.map((item) => {
           const counted = item.view === "inbox" && waiting > 0;
           const live = item.view === "visitors" && liveCount !== null && liveCount > 0;
