@@ -105,7 +105,19 @@ test("the operator who runs Dinghy Cloud lands on its page, inside the app", asy
     await expect(page.getByText("East Pier")).toBeHidden();
 
     await page.getByRole("radio", { name: "Revenue" }).check();
-    const plans = page.getByRole("table", { name: "Monthly revenue" });
+    const chart = page.getByRole("slider", { name: "Monthly revenue" });
+    await chart.press("Home");
+    await expect(chart).toHaveAttribute("aria-valuetext", /: \$0, Plus \$0$/);
+    await chart.press("End");
+    await expect(chart).toHaveAttribute("aria-valuetext", /: \$19, Plus \$19$/);
+    // Over the 7 days chosen before, the customer started on the middle one.
+    const { width, height } = (await chart.boundingBox()) ?? { width: 0, height: 0 };
+    await chart.hover({ position: { x: (width * 3.5) / 7, y: height / 2 } });
+    await expect(chart).toContainText("+$19 East Pier");
+    await page.getByText("Show each change").click();
+    const started = page.getByRole("table", { name: "Started and stopped paying" });
+    await expect(started.getByRole("row", { name: /^East Pier .* Plus \+\$19$/ })).toBeVisible();
+    const plans = page.getByRole("table", { name: "By plan" });
     await expect(plans.getByRole("row", { name: "Plus $19/month 1 $19" })).toBeVisible();
     await expect(plans.getByRole("row", { name: "Total 1 $19" })).toBeVisible();
     await page.reload();

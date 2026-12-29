@@ -5,6 +5,7 @@ import { duration } from "../../apps/operator/src/format.ts";
 import { percent, Ring, Stat, shareOf } from "../../apps/operator/src/stat.tsx";
 import { plural, type TextId, t } from "../../apps/operator/src/text.ts";
 import { PLAN_IDS, PLANS } from "../plans.ts";
+import { ChangesChart, PlanDot, RevenueChart } from "./cloud-charts.tsx";
 import { reportedText } from "./cloud-customers.tsx";
 import {
   type CloudReport,
@@ -15,6 +16,7 @@ import {
   usd,
   words,
 } from "./cloud-parts.tsx";
+import { revenueChanges, revenueDays } from "./cloud-revenue.ts";
 
 const WEEK_MS = 7 * 86_400_000;
 
@@ -107,42 +109,72 @@ export function Growth({ report: { teams, at } }: { report: CloudReport }) {
   );
 }
 
-export function Revenue({ report: { teams, now } }: { report: CloudReport }) {
+export function Revenue({
+  report: { teams, now, at },
+  period,
+}: {
+  report: CloudReport;
+  /** How many days the charts show. */
+  period: number;
+}) {
   const paying = teams.filter((team) => team.paying);
   const ended = teams.filter((team) => team.paidAt !== null && !team.paying);
   const leaving = [...paying.filter((team) => team.cancelAtPeriodEnd), ...ended];
   const recovered = teams.filter((team) => team.recovered).length;
   const upgraded = teams.filter((team) => team.upgraded).length;
+  const changes = revenueChanges(teams, at);
+  const days = revenueDays(changes, now.day, period);
+  const byPlan = (
+    <Card title="cloudByPlan">
+      <NumberTable
+        label={t("cloudByPlan")}
+        head={[t("cloudPlanName"), t("cloudPrice"), t("cloudPaying"), t("cloudMonthly")]}
+        rows={[
+          ...PLAN_IDS.map((id) => {
+            const count = paying.filter((team) => (team.plan ?? "cloud") === id).length;
+            const price = PLANS[id].monthlyUsd;
+            return {
+              key: id,
+              cells: [
+                <>
+                  <PlanDot plan={id} />
+                  {words(id)}
+                </>,
+                t("planPrice", { price: usd(price) }),
+                count,
+                usd(count * price),
+              ],
+            };
+          }),
+          {
+            key: "total",
+            cells: [t("cloudTotal"), "", now.subscriptions, usd(now.listUsd)],
+          },
+        ]}
+      />
+      {upgraded > 0 && (
+        <p className="stat-note">{plural(upgraded, "cloudUpgradedOne", "cloudUpgradedMany")}</p>
+      )}
+    </Card>
+  );
   return (
     <>
       <Card title="cloudMonthly" hint={t("cloudBeforeDiscounts")}>
-        <NumberTable
-          label={t("cloudMonthly")}
-          head={[t("cloudPlanName"), t("cloudPrice"), t("cloudPaying"), t("cloudMonthly")]}
-          rows={[
-            ...PLAN_IDS.map((id) => {
-              const count = paying.filter((team) => (team.plan ?? "cloud") === id).length;
-              const price = PLANS[id].monthlyUsd;
-              return {
-                key: id,
-                cells: [
-                  words(id),
-                  t("planPrice", { price: usd(price) }),
-                  count,
-                  usd(count * price),
-                ],
-              };
-            }),
-            {
-              key: "total",
-              cells: [t("cloudTotal"), "", now.subscriptions, usd(now.listUsd)],
-            },
-          ]}
-        />
-        {upgraded > 0 && (
-          <p className="stat-note">{plural(upgraded, "cloudUpgradedOne", "cloudUpgradedMany")}</p>
+        {changes.length === 0 ? (
+          <p className="note">{t("cloudNobody")}</p>
+        ) : (
+          <>
+            <RevenueChart days={days} />
+            <p className="stat-note">{t("cloudHistoryNote")}</p>
+          </>
         )}
       </Card>
+      <div className="charts halves">
+        <Card title="cloudChanges">
+          <ChangesChart days={days} />
+        </Card>
+        {byPlan}
+      </div>
       <div className="stats thirds">
         <Stat title="cloudIssuePayment">
           <p className="stat-value">{usd(now.atRiskUsd)}</p>

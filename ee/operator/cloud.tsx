@@ -203,7 +203,7 @@ export function CloudPage({
         context={report === null ? undefined : t("cloudUpdated", { time: clockTime(report.at) })}
         actions={
           <>
-            {tab === "overview" && (
+            {(tab === "overview" || tab === "revenue") && (
               <Choices<Period>
                 label={t("period")}
                 variant="outlined"
@@ -254,7 +254,7 @@ export function CloudPage({
               <Customers teams={report.teams} me={me} filter={filter} onFilter={setFilter} />
             )}
             {tab === "growth" && <Growth report={report} />}
-            {tab === "revenue" && <Revenue report={report} />}
+            {tab === "revenue" && <Revenue report={report} period={Number(period)} />}
             {tab === "support" && <Support report={report} />}
             {tab === "service" && <Service report={report} />}
           </Tipped>
