@@ -1799,6 +1799,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   inviteKeep: "Keep invite",
   deleteLinkInvalid:
     "This confirmation link has expired or was already used. Sign in and request account deletion again from Profile.",
+  signupReminder: "Email me tomorrow if I don’t finish paying.",
+  signupUpdates: "Send me the occasional product digest.",
   onboardingPay: "Continue to payment",
   onboardingCreate: "Create workspace",
   payReturnTitle: "Confirming your payment",

@@ -11,12 +11,17 @@ import {
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { emailIdentity } from "../../apps/server/src/identity.ts";
 import { letter } from "../../apps/server/src/letter.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
 import { formatMoney } from "../operator/money.ts";
+import { PLANS, type Plan } from "../plans.ts";
 import type { Billing, StripeCoupon } from "./billing.ts";
 import type { BillingStateName } from "./billing-states.ts";
+import { ONBOARDING_DAYS, tipFor, tipSignals } from "./email-tips.ts";
+import { checkUsage, expiringInvites, inactivity, usage } from "./email-usage.ts";
+import { followUp } from "./follow-up.ts";
 import {
   LIFECYCLE_SIGN_OFF,
   lifecycleHtml,
@@ -47,7 +52,7 @@ export const PAYMENT_REMINDER_DAYS = 3;
 /** How long before a canceled plan ends the owners hear about it again. */
 export const ENDING_SOON_DAYS = 3;
 /** The onboarding emails, by days after the first payment. */
-export const ONBOARDING_DAYS = { install: 1, team: 3, check_in: 7, review: 30 } as const;
+export { ONBOARDING_DAYS };
 
 const DAY_MS = 86_400_000;
 const addDays = (date: Date, days: number) => new Date(date.getTime() + days * DAY_MS);
@@ -124,6 +129,8 @@ type LifecycleEmailKind = (typeof lifecycleEmailKind.enumValues)[number];
 /** An email to queue: once per kind and occurrence, sent by the worker from `dueAt` on. */
 export interface QueuedEmail {
   kind: LifecycleEmailKind;
+  targetId?: string;
+  plan?: Plan;
   occurrenceAt: Date;
   dueAt: Date;
 }
@@ -157,7 +164,13 @@ export function billingEmails(
             on("payment_last_day", at, GRACE_DAYS - 1),
           ];
     // An owner can still cancel while a payment fails, and the workspace still works then.
-    return [...failed, ...cancellationEmails(before, after, at)];
+    const cancel = cancellationEmails(before, after, at);
+    return [
+      ...failed.filter(
+        (e) => e.kind !== "payment_failed" || !cancel.some((c) => c.kind === "cancellation"),
+      ),
+      ...cancel,
+    ];
   }
   if (!PAID.has(after.status)) return [];
   const emails: QueuedEmail[] = [];
@@ -168,6 +181,13 @@ export function billingEmails(
     }
   } else if (before.readOnlyAt !== null) {
     emails.push({ kind: "welcome_back", occurrenceAt: before.readOnlyAt, dueAt: at });
+  } else if (
+    before.cancelAtPeriodEnd &&
+    !after.cancelAtPeriodEnd &&
+    after.currentPeriodEnd &&
+    after.currentPeriodEnd > at
+  ) {
+    emails.push({ kind: "undo", occurrenceAt: after.currentPeriodEnd, dueAt: at });
   } else if (before.paymentFailedAt !== null) {
     emails.push({ kind: "payment_recovered", occurrenceAt: before.paymentFailedAt, dueAt: at });
   }
@@ -243,6 +263,8 @@ interface LifecycleOptions {
   /** Tells the cloud's admins about payments, cancellations and deletions. */
   notify?: Notify | undefined;
   batch?: number;
+  inbound?: boolean;
+  supportId?: string | undefined;
 }
 
 /** How long a worker holds a row it acts on, so a crashed worker's rows come back. */
@@ -314,6 +336,9 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       logger.warn({ err, workspaceId: row.workspaceId }, "a lifecycle step failed and will retry");
     }
   }
+  await checkUsage(db, now, batch, logger).catch((err: unknown) =>
+    logger.warn({ err }, "could not check workspace usage"),
+  );
   await sendLifecycleEmails({ ...options, now });
   await clearDeletedBilling(db, billing, logger);
   return claimed.length;
@@ -345,6 +370,15 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       if (rows.length === 0) return false;
       // In the same commit, so an inbox that misses the signal still finds it from its cursor.
       await recordBillingChange(tx, row.workspaceId);
+      await tx
+        .delete(lifecycleEmail)
+        .where(
+          and(
+            eq(lifecycleEmail.workspaceId, row.workspaceId),
+            isNull(lifecycleEmail.sentAt),
+            inArray(lifecycleEmail.kind, Object.keys(ONBOARDING_DAYS) as LifecycleEmailKind[]),
+          ),
+        );
       await queueEmails(tx, row.workspaceId, readOnlyEmails(now));
       return true;
     });
@@ -417,6 +451,9 @@ const isEmail = (email: ClaimedEmail) =>
 interface EmailState extends LifecycleRow {
   isDeleted: boolean;
   hasWidgetSite: boolean;
+  active: boolean;
+  waitingSince: Date | null;
+  suspendedAt: Date | null;
 }
 
 const same = (a: Date | null, b: Date) => a?.getTime() === b.getTime();
@@ -426,9 +463,27 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
   const paid = state.status !== null && PAID.has(state.status);
   const live = !state.isDeleted && state.readOnlyAt === null;
   // Onboarding goes only to a workspace that pays and is neither failing nor ending.
-  const settled = paid && live && state.paymentFailedAt === null && !state.cancelAtPeriodEnd;
+  const settled =
+    state.active &&
+    state.suspendedAt === null &&
+    paid &&
+    live &&
+    state.paymentFailedAt === null &&
+    !state.cancelAtPeriodEnd;
   const failing = state.status !== null && FAILING.has(state.status);
   switch (email.kind) {
+    case "checkout":
+      return (
+        live &&
+        !state.active &&
+        state.suspendedAt === null &&
+        state.waitingSince === null &&
+        state.paidAt === null &&
+        state.status === null
+      );
+    case "undo":
+    case "down":
+      return settled && same(state.currentPeriodEnd, email.occurrenceAt);
     case "ready":
     case "welcome_back":
       return paid && live;
@@ -437,6 +492,17 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
     case "team":
     case "check_in":
     case "review":
+    case "analytics":
+    case "campaigns":
+    case "week_six":
+    case "week_eight":
+    case "updates":
+    case "up":
+    case "storage":
+    case "seats":
+    case "quiet":
+    case "lost":
+    case "inviteexpiry":
       return settled;
     case "cancellation":
       return (paid || failing) && live && state.cancelAtPeriodEnd;
@@ -452,7 +518,7 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
     case "payment_last_day":
       return failing && live && same(state.paymentFailedAt, email.occurrenceAt);
     case "payment_recovered":
-      return paid && live && state.paymentFailedAt === null;
+      return paid && live && state.paymentFailedAt === null && !state.cancelAtPeriodEnd;
     case "read_only":
     case "deletion_30":
     case "deletion_7":
@@ -462,12 +528,80 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
   }
 }
 
+const onboarding = (kind: LifecycleEmailKind): kind is keyof typeof ONBOARDING_DAYS =>
+  kind in ONBOARDING_DAYS;
+const isOptional = (kind: LifecycleEmailKind) =>
+  onboarding(kind) || kind === "checkout" || kind === "inviteexpiry" || kind === "quiet";
+
+// The founder's opening line alone is not a request for help.
+async function helping(tx: Transaction, id: string, now: Date) {
+  const {
+    rows: [result],
+  } = await tx.execute<{ helping: boolean }>(sql`
+  select exists(select 1 from conversation c where c.workspace_id=${id} and c.welcome
+   and (c.status='open' or c.updated_at>=${now.toISOString()}::timestamptz-interval '14 days')
+   and exists(select 1 from message m where m.workspace_id=${id} and m.conversation_id=c.id
+   and m.author_operator_id is not null and m.kind in ('text','image','file'))) as helping`);
+  return result?.helping;
+}
+
+async function supportContacts(
+  tx: Transaction,
+  id: string,
+  owners: { operatorId: string; email: string }[],
+  now: Date,
+) {
+  const values = sql.join(
+    owners.map((o) => sql`(${o.operatorId}::text,${emailIdentity(id, o.email)}::text)`),
+    sql`,`,
+  );
+  const result = await tx.execute<{ id: string }>(sql`
+    select o.id from (values ${values}) as o(id,token) where exists (
+      select 1 from visitor v join conversation c on c.workspace_id=${id} and c.visitor_id=v.id
+      where v.workspace_id=${id} and (v.user_id=o.id or v.token_hash=o.token)
+      and (c.status='open' or c.updated_at>=${now.toISOString()}::timestamptz-interval '14 days')
+      and exists(select 1 from message m where m.workspace_id=${id} and m.conversation_id=c.id and m.author_visitor_id=v.id)
+    )`);
+  return new Set(result.rows.map((row) => row.id));
+}
+
+// An atomic reservation spaces tips across all of this person's workspaces, even on two workers.
+async function reserveTip(tx: Transaction, email: ClaimedEmail, id: string, now: Date) {
+  const checkout = email.kind === "checkout";
+  const [reserved] = await tx
+    .update(operator)
+    .set({ lastTipAt: now, ...(checkout && { checkoutRemindedAt: now }) })
+    .where(
+      and(
+        eq(operator.id, id),
+        eq(operator.emailProven, true),
+        isNull(operator.deletedAt),
+        checkout ? isNull(operator.checkoutRemindedAt) : undefined,
+        or(isNull(operator.lastTipAt), lte(operator.lastTipAt, addDays(now, -2))),
+        sql`exists(select 1 from workspace_member where workspace_id=${email.workspaceId} and operator_id=${id} and ${email.kind === "inviteexpiry" ? sql`role in ('owner','admin')` : sql`role='owner'`} and removed_at is null and onboarding_stopped_at is null)`,
+        checkout
+          ? sql`exists(select 1 from workspace w left join subscription s on s.workspace_id=w.id where w.id=${email.workspaceId} and not w.active and w.waiting_since is null and w.suspended_at is null and w.deleted_at is null and s.paid_at is null and s.status is null and s.checkout_failed_at is null)`
+          : sql`exists(select 1 from workspace w join subscription s on s.workspace_id=w.id where w.id=${email.workspaceId} and w.active and w.suspended_at is null and w.deleted_at is null and s.status in ('active','trialing') and s.read_only_at is null and s.payment_failed_at is null and not s.cancel_at_period_end)`,
+      ),
+    )
+    .returning({ id: operator.id });
+  return reserved !== undefined;
+}
+
 /** The workspace's name, state and owners, for one due email. */
 async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
   const { workspaceId } = email;
   const [found] = await tx
     .select({
       name: workspace.name,
+      active: workspace.active,
+      suspendedAt: workspace.suspendedAt,
+      waitingSince: workspace.waitingSince,
+      customerId: subscription.stripeCustomerId,
+      plan: subscription.plan,
+      checkoutFailedAt: subscription.checkoutFailedAt,
+      cancellationCoversFailure: sql<boolean>`exists(select 1 from lifecycle_email where workspace_id=${workspaceId} and kind='cancellation' and (sent_at is null or sent_at>=${subscription.paymentFailedAt}))`,
+      hasWidgetSite: sql<boolean>`exists(select 1 from ${widgetSiteSeen} where workspace_id=${workspaceId})`,
       deletedAt: workspace.deletedAt,
       subscriptionId: subscription.stripeSubscriptionId,
       status: subscription.status,
@@ -478,41 +612,43 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
       cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
     })
     .from(workspace)
-    .innerJoin(subscription, eq(subscription.workspaceId, workspace.id))
+    .leftJoin(subscription, eq(subscription.workspaceId, workspace.id))
     .where(eq(workspace.id, workspaceId));
   if (found === undefined) return undefined;
+  const optional = isOptional(email.kind);
   const owners = await tx
     .select({
       operatorId: operator.id,
       email: operator.email,
       name: operator.name,
       onboardingStoppedAt: workspaceMember.onboardingStoppedAt,
+      tipTopics: workspaceMember.tipTopics,
+      productUpdates: workspaceMember.productUpdates,
+      mobile: sql<boolean>`exists(select 1 from native_push_device d join session s on s.id=d.session_id and s.user_id=d.operator_id where d.operator_id=${operator.id} and s.expires_at>now() and (not ${operator.twoFactorOn} or s.two_factor_at is not null))`,
+      alerts: sql<boolean>`${workspaceMember.alertEmail} or exists(select 1 from push_subscription where operator_id=${operator.id}) or exists(select 1 from telegram_chat where operator_id=${operator.id})`,
+      answered: optional
+        ? sql<boolean>`exists(select 1 from message m join conversation c on c.workspace_id=${workspaceId} and c.id=m.conversation_id where m.workspace_id=${workspaceId} and not c.welcome and m.author_operator_id=${operator.id} and m.kind in ('text','image','file'))`
+        : sql<boolean>`false`,
     })
     .from(workspaceMember)
     .innerJoin(operator, eq(operator.id, workspaceMember.operatorId))
     .where(
       and(
         eq(workspaceMember.workspaceId, workspaceId),
-        eq(workspaceMember.role, "owner"),
+        email.kind === "inviteexpiry"
+          ? inArray(workspaceMember.role, ["admin", "owner"])
+          : eq(workspaceMember.role, "owner"),
+        eq(operator.emailProven, true),
+        isNull(operator.deletedAt),
         isNull(workspaceMember.removedAt),
       ),
     );
-  // The widget notes each allowed site it loads on, as Settings > Install shows. A visitor alone
-  // proves nothing: the welcome chat's founder contact is seen with no site behind it.
-  const widgetSites =
-    email.kind === "install"
-      ? await tx
-          .select({ origin: widgetSiteSeen.origin })
-          .from(widgetSiteSeen)
-          .where(eq(widgetSiteSeen.workspaceId, workspaceId))
-          .limit(1)
-      : [];
   const state: EmailState = {
     ...found,
+    cancelAtPeriodEnd: found.cancelAtPeriodEnd ?? false,
     isDeleted: found.deletedAt !== null,
-    hasWidgetSite: widgetSites.length > 0,
   };
-  return { name: found.name, subscriptionId: found.subscriptionId, state, owners };
+  return { ...found, state, owners };
 }
 
 /**
@@ -529,6 +665,8 @@ async function sendLifecycleEmails({
   secret,
   notify,
   batch = 20,
+  inbound = false,
+  supportId,
   now,
 }: LifecycleOptions & { now: Date }): Promise<void> {
   const claimed = await db.transaction(async (tx) => {
@@ -567,9 +705,135 @@ async function sendLifecycleEmails({
   async function sendOne(email: ClaimedEmail) {
     const found = await withWorkspace(db, email.workspaceId, (tx) => loadEmailState(tx, email));
     if (found === undefined || !stillHolds(email, found.state)) return drop(email);
-    const isOnboarding = email.kind in ONBOARDING_DAYS;
+    const isOnboarding = isOptional(email.kind);
+    const { workspaceId, kind } = email;
+    if (isOnboarding && now.getTime() - email.dueAt.getTime() >= DAY_MS) return drop(email);
+    const read = <T>(fn: (tx: Transaction) => Promise<T>) => withWorkspace(db, workspaceId, fn);
+    const url = (page: string) =>
+      `${publicUrl.replace(/\/$/, "")}/${page}?workspace=${workspaceId}`;
+    const draft = (details: Parameters<typeof followUp>[0]) => followUp(details, found.name, url);
+    const { state, plan } = found;
+    let message: Parameters<typeof lifecycleMail>[0] | undefined;
+    let target: string | undefined;
+    if (isOnboarding && (await read((tx) => helping(tx, workspaceId, now)))) return drop(email);
+    const signals = onboarding(kind)
+      ? await read((tx) => tipSignals(tx, workspaceId, now))
+      : undefined;
+    if (!onboarding(kind)) {
+      switch (kind) {
+        case "checkout": {
+          if (!email.plan || !email.targetId || found.checkoutFailedAt) return drop(email);
+          const choice = found.customerId
+            ? await billing.abandonedCheckout(found.customerId, email.plan)
+            : email.plan;
+          if (choice === "open") return; // Recheck after the claim expires.
+          if (!choice) return drop(email);
+          target = email.targetId;
+          message = draft({ topic: "checkout", plan: choice });
+          break;
+        }
+        case "inviteexpiry": {
+          if (!email.targetId) return drop(email);
+          const [invite] = await read((tx) =>
+            expiringInvites(tx, workspaceId, now, email.targetId ?? undefined),
+          );
+          if (!invite || invite.id !== email.targetId) return drop(email);
+          target = invite.createdBy;
+          message = draft({ topic: "inviteexpiry", address: invite.email });
+          break;
+        }
+        case "quiet":
+        case "lost":
+          if (!(await read((tx) => inactivity(tx, workspaceId, now)))?.[kind]) return drop(email);
+          message = draft({ topic: kind });
+          break;
+        case "seats":
+        case "storage": {
+          if (!plan || plan !== email.plan) return drop(email);
+          const current = await read((tx) => usage(tx, workspaceId, plan, now));
+          if (kind === "seats" ? !current.seatWarning : !current.storageWarning) return drop(email);
+          message =
+            kind === "seats"
+              ? draft({ topic: kind, limit: PLANS[plan].operators })
+              : draft({
+                  topic: kind,
+                  limit: PLANS[plan].storageGB,
+                  used: String(Math.floor(current.used * 100) / 100),
+                });
+          break;
+        }
+        case "up":
+        case "down": {
+          if (!plan || plan !== email.plan || !found.subscriptionId) return drop(email);
+          const notice = await billing.planNotice(
+            found.subscriptionId,
+            workspaceId,
+            plan,
+            kind,
+            state.currentPeriodEnd,
+          );
+          if (!notice) return drop(email);
+          const price = formatMoney(notice);
+          message =
+            kind === "up"
+              ? draft({ topic: kind, plan, price })
+              : draft({
+                  topic: kind,
+                  plan: notice.plan,
+                  current: plan,
+                  price,
+                  starts: email.occurrenceAt,
+                });
+          break;
+        }
+        case "undo":
+          if (email.occurrenceAt <= now) return drop(email);
+          message = draft({ topic: kind, end: email.occurrenceAt });
+          break;
+        case "welcome_back":
+          message = state.hasWidgetSite ? draft({ topic: "backtip" }) : kind;
+          break;
+        case "payment_failed":
+        case "payment_reminder":
+        case "payment_last_day":
+        case "cancellation":
+        case "ending_soon": {
+          const end = state.currentPeriodEnd;
+          const deadline = state.paymentFailedAt && addDays(state.paymentFailedAt, GRACE_DAYS);
+          if ((state.cancelAtPeriodEnd && (!end || end <= now)) || (deadline && deadline <= now))
+            return drop(email);
+          if (state.cancelAtPeriodEnd && end && deadline) {
+            if (
+              kind === "payment_reminder" ||
+              kind === "payment_last_day" ||
+              kind === "ending_soon"
+            )
+              return drop(email);
+            if (kind === "payment_failed" && found.cancellationCoversFailure) return drop(email);
+            message =
+              end <= deadline
+                ? draft({ topic: "overlap", end })
+                : draft({ topic: "gracefirst", end, deadline });
+          } else message = kind;
+          break;
+        }
+        default:
+          message = kind;
+      }
+    }
+    // Replies forwarded to Dinghy's own inbox and separate "Chat with us" conversations
+    // are not mirrored in the customer's workspace. Read only the matching contacts.
+    const paused =
+      isOnboarding && supportId && found.owners.length
+        ? await withWorkspace(db, supportId, (tx) =>
+            supportContacts(tx, supportId, found.owners, now),
+          )
+        : new Set<string>();
     const recipients = found.owners.filter(
-      (owner) => !isOnboarding || owner.onboardingStoppedAt === null,
+      (owner) =>
+        !paused.has(owner.operatorId) &&
+        (!target || owner.operatorId === target) &&
+        (!isOnboarding || owner.onboardingStoppedAt === null),
     );
     if (recipients.length === 0) return drop(email);
     if (mailer === undefined) {
@@ -578,10 +842,31 @@ async function sendLifecycleEmails({
         "this server has no SMTP, so a billing email was not sent",
       );
     }
+    let attempted = 0;
     let delivered = 0;
     let lastError: unknown;
     for (const owner of mailer === undefined ? [] : recipients) {
-      const mail = lifecycleMail(email.kind, {
+      let selected = message;
+      let topic: string = kind;
+      if (onboarding(kind) && signals) {
+        const tip = tipFor(
+          kind,
+          state.hasWidgetSite,
+          signals,
+          { ...owner, alerts: owner.alerts || owner.mobile },
+          inbound,
+        );
+        if (!tip || owner.tipTopics.includes(tip)) continue;
+        topic = tip;
+        selected =
+          tip === "team" || tip === "install" || tip === "review" || tip === "check_in"
+            ? tip
+            : tip === "updates"
+              ? draft({ topic: tip, firstName: owner.name.trim().split(/\s+/)[0] || "there" })
+              : draft({ topic: tip });
+      }
+      if (!selected) continue;
+      const mail = lifecycleMail(selected, {
         name: found.name,
         settingsUrl: (page) =>
           `${publicUrl.replace(/\/$/, "")}/settings/${page}?workspace=${email.workspaceId}`,
@@ -592,6 +877,9 @@ async function sendLifecycleEmails({
         readOnlyDays: READ_ONLY_DAYS,
         ...emailDates(email, found.state),
       });
+      if (isOnboarding && !(await read((tx) => reserveTip(tx, email, owner.operatorId, now))))
+        continue;
+      attempted++;
       // Each owner signed in with a link to this address, so their own name is safe here.
       try {
         // The unsubscribe line sits under the signature, out of the way of the message.
@@ -601,15 +889,37 @@ async function sendLifecycleEmails({
         await mailer?.send(owner.email, mail.subject, body, { headers: mail.headers, html });
         delivered += 1;
       } catch (err) {
+        if (isOnboarding)
+          await read((tx) =>
+            tx
+              .update(operator)
+              .set({ lastTipAt: null, ...(kind === "checkout" && { checkoutRemindedAt: null }) })
+              .where(and(eq(operator.id, owner.operatorId), eq(operator.lastTipAt, now))),
+          );
         lastError = err;
         logger.warn(
           { err, workspaceId: email.workspaceId, kind: email.kind },
           "a billing email did not reach one owner",
         );
+        continue;
+      }
+      if (onboarding(kind)) {
+        await read((tx) =>
+          tx
+            .update(workspaceMember)
+            .set({ tipTopics: sql`array_append(tip_topics,${topic})` })
+            .where(
+              and(
+                eq(workspaceMember.workspaceId, workspaceId),
+                eq(workspaceMember.operatorId, owner.operatorId),
+              ),
+            ),
+        );
       }
     }
     // One owner who got it is enough, so a bad address never repeats it for the others. When
     // nobody got it, it retries after the claim, but not past a few days of a broken mail server.
+    if (mailer !== undefined && attempted === 0) return drop(email);
     if (mailer !== undefined && delivered === 0) {
       if (now.getTime() - email.dueAt.getTime() < GIVE_UP_MS) throw lastError;
       logger.error(

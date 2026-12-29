@@ -99,7 +99,20 @@ test.describe("with billing on", () => {
     const contact = page.getByRole("link", { name: "Contact us" });
     await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
     await page.getByRole("radio", { name: /Cloud Business/ }).check();
+    const reminder = page.getByRole("checkbox", { name: /Email me tomorrow/ });
+    await expect(reminder).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: /product digest/ })).not.toBeChecked();
+    await reminder.check();
+    const creation = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/v1/operator/workspaces",
+    );
     await onboard(page, "Big Shop");
+    expect((await creation).postDataJSON()).toMatchObject({
+      reminderPlan: "business",
+      productUpdates: false,
+    });
     const { sessionId, workspaceId } = await onCheckout(page, server);
     expect(server.stripe?.sessions.get(sessionId)?.params.get("line_items[0][price]")).toBe(
       LARGER_PRICES.business,
