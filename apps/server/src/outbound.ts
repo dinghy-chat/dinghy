@@ -1,5 +1,18 @@
 import type { z } from "@hono/zod-openapi";
-import { type AnyColumn, and, asc, desc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { chosenButton } from "../../../packages/widget/src/shared.ts";
 import type { Actor } from "./api-keys.ts";
@@ -58,6 +71,10 @@ import { DAY_MS, iso, MINUTE_SECONDS } from "./time.ts";
 
 /** How long an ended message keeps its text. Its row stays, for `dedupeKey`. */
 const BODY_KEPT_MS = 30 * DAY_MS;
+
+/** How far back `unanswered` looks, and how many messages it gives at most. */
+export const UNANSWERED_DAYS = 30;
+export const UNANSWERED_MAX = 5;
 
 type Row = typeof outboundMessage.$inferSelect;
 type OutboundView = z.infer<typeof OutboundMessageSchema>;
@@ -412,6 +429,49 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
             ? `${last.cursorAt},${last.row.id}`
             : null,
       };
+    },
+
+    /**
+     * The newest messages that reached this visitor lately and are in no conversation, as they did
+     * not answer them. One that ended before the widget fetched it has no `deliveredAt`.
+     */
+    async unanswered(workspaceId: string, visitorId: string) {
+      const rows = await withWorkspace(db, workspaceId, (tx) =>
+        tx
+          .select({
+            id: outboundMessage.id,
+            body: outboundMessage.body,
+            sendAt: outboundMessage.sendAt,
+            deliveredAt: outboundMessage.deliveredAt,
+            readAt: outboundMessage.readAt,
+            dismissedAt: outboundMessage.dismissedAt,
+          })
+          .from(outboundMessage)
+          .where(
+            and(
+              eq(outboundMessage.workspaceId, workspaceId),
+              eq(outboundMessage.visitorId, visitorId),
+              isNull(outboundMessage.conversationId),
+              isNotNull(outboundMessage.body),
+              gt(outboundMessage.deliveredAt, new Date(Date.now() - UNANSWERED_DAYS * DAY_MS)),
+            ),
+          )
+          .orderBy(desc(outboundMessage.deliveredAt), desc(outboundMessage.id))
+          .limit(UNANSWERED_MAX),
+      );
+      // The query keeps only rows with both, which their types do not say.
+      return rows.flatMap(({ body, deliveredAt, ...row }) =>
+        body === null || deliveredAt === null
+          ? []
+          : {
+              id: row.id,
+              body,
+              sendAt: row.sendAt.toISOString(),
+              deliveredAt: deliveredAt.toISOString(),
+              readAt: iso(row.readAt),
+              dismissedAt: iso(row.dismissedAt),
+            },
+      );
     },
 
     /**

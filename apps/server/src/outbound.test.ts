@@ -1249,6 +1249,126 @@ describe("an AI agent through MCP", () => {
     ]);
   });
 
+  describe("get_conversation", () => {
+    /** A signed-in visitor whose chat is closed, so an outbound message shows to them. */
+    async function chatted() {
+      const user = userId();
+      const token = await hostToken(space, user);
+      const said = await answer(token, "Hello?", []);
+      const { conversationId } = said.json as { conversationId: string };
+      await owner
+        .update(conversation)
+        .set({ status: "closed" })
+        .where(eq(conversation.id, conversationId));
+      const read = async (format: "json" | "markdown") =>
+        (await callTool(app, bot.token, "get_conversation", { conversationId, format }))
+          .structuredContent;
+      const unanswered = async () =>
+        (await read("json")).unansweredOutboundMessages as { id: string; body: string }[];
+      return { user, token, read, unanswered };
+    }
+
+    const DISMISS = [{ label: "No thanks", dismiss: true }];
+
+    test("lists the outbound messages that reached the visitor and they did not answer", async () => {
+      const { user, token, read } = await chatted();
+      const other = userId();
+      await send({ visitor: { userId: other }, body: "For someone else" });
+      expect(await waiting(await hostToken(space, other))).toHaveLength(1);
+      const sent = async (body: string, extra = {}) =>
+        (await send({ visitor: { userId: user }, body, ...extra })).outboundMessage.id;
+      const dismissed = await sent("Try the new export\nIt is free", { buttons: DISMISS });
+      const seen = await sent("Book a demo");
+      const unread = await sent("We ship on Mondays");
+      expect(await waiting(token)).toHaveLength(3);
+      const dismiss = `/outbound-messages/${dismissed}/dismiss`;
+      expect((await widget(token, "POST", dismiss, { button: 0 })).status).toBe(200);
+      await widget(token, "POST", `/outbound-messages/${seen}/read`);
+      // These never reached the visitor: one is not due, one was cancelled, one waits, one expired.
+      await sent("Scheduled", { delay: "1h" });
+      const cancelled = await sent("Cancelled");
+      await withKey(app, bot.token, "POST", inSpace(`/outbound-messages/${cancelled}/cancel`));
+      await sent("Never fetched");
+      const expired = await sent("Expired");
+      await owner
+        .update(outboundMessage)
+        .set({ status: "expired" })
+        .where(eq(outboundMessage.id, expired));
+
+      const { unansweredOutboundMessages: listed, messages } = await read("json");
+      const set = expect.any(String);
+      const base = { sendAt: set, deliveredAt: set };
+      expect(listed).toHaveLength(3);
+      expect(listed).toEqual(
+        expect.arrayContaining([
+          { ...base, id: unread, body: "We ship on Mondays", readAt: null, dismissedAt: null },
+          { ...base, id: seen, body: "Book a demo", readAt: set, dismissedAt: null },
+          {
+            ...base,
+            id: dismissed,
+            body: "Try the new export\nIt is free",
+            readAt: set,
+            dismissedAt: set,
+          },
+        ]),
+      );
+      expect(JSON.stringify(messages)).not.toContain("Book a demo");
+
+      const text = String((await read("markdown")).markdown);
+      const time = String.raw`\d{4}-\d\d-\d\d \d\d:\d\d`;
+      const lines = text.replaceAll(new RegExp(time, "g"), "TIME");
+      expect(lines).toContain("[sent TIME, delivered TIME, not read] We ship on Mondays");
+      expect(lines).toContain("[sent TIME, delivered TIME, read] Book a demo");
+      expect(lines).toContain(
+        "[sent TIME, delivered TIME, dismissed] Try the new export\n    It is free",
+      );
+      for (const hidden of ["Scheduled", "Cancelled", "Never fetched", "Expired", "someone"]) {
+        expect(text).not.toContain(hidden);
+      }
+    });
+
+    test("lists an answered message only in the conversation", async () => {
+      const { user, token, read, unanswered } = await chatted();
+      const { outboundMessage: sent } = await send({
+        visitor: { userId: user },
+        body: "Book a demo",
+      });
+      await waiting(token);
+      expect((await unanswered()).map((one) => one.id)).toEqual([sent.id]);
+      await answer(token, "Yes please", [sent.id]);
+      expect(await unanswered()).toEqual([]);
+      const text = String((await read("markdown")).markdown);
+      expect(text).not.toContain("did not answer");
+      expect(text.split("Book a demo")).toHaveLength(2);
+    });
+
+    test("keeps to the newest 5 of the last 30 days", async () => {
+      const { user, token, unanswered } = await chatted();
+      for (let index = 0; index < 7; index++) {
+        const { outboundMessage: sent } = await send({
+          visitor: { userId: user },
+          body: `Message ${index}`,
+        });
+        await waiting(token);
+        await widget(token, "POST", `/outbound-messages/${sent.id}/read`);
+        // The first is the newest, and the last came 36 days ago.
+        await owner
+          .update(outboundMessage)
+          .set({ deliveredAt: sql`now() - make_interval(days => ${index * 6})` })
+          .where(eq(outboundMessage.id, sent.id));
+      }
+      const newest = [0, 1, 2, 3, 4].map((index) => `Message ${index}`);
+      expect((await unanswered()).map((one) => one.body)).toEqual(newest);
+      await owner
+        .update(outboundMessage)
+        .set({ deliveredAt: sql`now() - interval '31 days'` })
+        .where(eq(outboundMessage.body, "Message 1"));
+      expect((await unanswered()).map((one) => one.body)).toEqual(
+        [0, 2, 3, 4].map((index) => `Message ${index}`),
+      );
+    });
+  });
+
   test("has the same send limit as the REST API", async () => {
     const valkey = new Redis(VALKEY_URL);
     try {
