@@ -421,7 +421,7 @@ function useFormatting({ editor, latest }: ComposerEditor, layout: "composer" | 
   };
   const saveLink = () => {
     if (href === undefined) return;
-    const { empty } = editor.state.selection;
+    const { empty, $from } = editor.state.selection;
     const isNew = empty && !editor.isActive("link");
     run(editor, (chain) => {
       // A caret inside a link changes the whole link, and a selection changes what it selects.
@@ -429,7 +429,8 @@ function useFormatting({ editor, latest }: ComposerEditor, layout: "composer" | 
       if (href === "") return target.unsetLink();
       if (isNew) {
         const text = { type: "text", text: href, marks: [{ type: "link", attrs: { href } }] };
-        return target.insertContent(text);
+        const needsSpace = /\S$/.test($from.nodeBefore?.text ?? "");
+        return target.insertContent(needsSpace ? [{ type: "text", text: " " }, text] : text);
       }
       return target.setLink({ href });
     });

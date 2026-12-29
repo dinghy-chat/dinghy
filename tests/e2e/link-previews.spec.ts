@@ -69,3 +69,27 @@ test("a pasted link shows its card in the composer, and the card goes out with t
 
   for (const page of [customer, other, alice]) await page.context().close();
 });
+
+test("a reply keeps one space between the last word and an inserted link", async ({ browser }) => {
+  const customer = await visitor(browser, server, "/", "Can I track my package?");
+  const page = await signedIn(browser, server, "alice@example.com");
+  await page.locator(".row", { hasText: "Can I track my package?" }).click();
+  const reply = page.getByRole("textbox", { name: "Your reply" });
+  const url = "https://example.com/track";
+  const message = `Tracking link ${url}`;
+  for (const prefix of ["Tracking link", "Tracking link "]) {
+    await reply.pressSequentially(prefix);
+    await reply.press("Control+k");
+    const address = page.getByRole("textbox", { name: "Link address" });
+    await address.fill(url);
+    await address.press("Enter");
+    await expect(reply).toHaveJSProperty("textContent", message);
+    await expect(reply.locator("a")).toHaveJSProperty("textContent", url);
+    await reply.press("Enter");
+    await expect(reply).toHaveText("");
+  }
+  await expect(customer.locator(".msg:not(.mine) p")).toHaveText([message, message]);
+  await expect(customer.locator(`.msg:not(.mine) a[href="${url}"]`)).toHaveCount(2);
+  await customer.context().close();
+  await page.context().close();
+});

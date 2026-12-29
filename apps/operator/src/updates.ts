@@ -39,6 +39,14 @@ export const UPDATES: Update[] = [
     text: "On Dinghy Cloud, Chat with us opens your chat with Julien, Dinghy’s founder. Your whole team can read that chat.",
   },
   {
+    id: "reply-link-spacing",
+    date: "2026-12-29",
+    kind: "fix",
+    title: "Insert a link without typing a space first",
+    text: "When you use the Link button after a word, Dinghy adds a space before the address. If you select text first, those words still become the link.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "inbox-count-for-you",
     date: "2026-12-29",
     kind: "improvement",
