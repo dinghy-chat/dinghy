@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-29
+
 ### Changed
 
 - The private Dinghy Cloud dashboard is a page of the app, first in the main menu, and the app opens on it for the one operator who has access. **Revenue** charts the monthly revenue of each plan and the customers who started or stopped paying, over 7, 30 or 90 days. Point at a day to see its amounts and customers. The cash flow calculator is gone.
@@ -1621,7 +1623,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...HEAD
+[0.103.0]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/dinghy-chat/dinghy/compare/v0.99.1...v0.100.0
