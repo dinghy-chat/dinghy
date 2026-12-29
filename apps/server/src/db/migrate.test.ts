@@ -83,7 +83,8 @@ const seedConversation = (workspace: string, conversation: string, visitor: stri
   query(`insert into conversation (workspace_id, id, visitor_id)
        values ('${workspace}', '${conversation}', '${visitor}')`);
 
-describe("chat migrate", () => {
+// Each test runs every migration, which can take over 5 seconds on a CI runner.
+describe("chat migrate", { timeout: 30_000 }, () => {
   useDatabase({ empty: true });
 
   test("a first install runs everything, with no backup, and the migrator owns the tables", async () => {
@@ -579,7 +580,7 @@ describe("chat migrate", () => {
     expect(applied).toEqual([migrationCount, 0, 0, 0]);
     expect(backups).toBe(0);
     expect(await appliedCount()).toBe(applied[0]);
-  }, 30_000);
+  });
 });
 
 describe("chat migrate on an existing install", () => {
