@@ -814,13 +814,21 @@ const fromChatPage = (
   ownOrigin !== undefined &&
   (origin === undefined || origin === ownOrigin);
 
+/**
+ * The site a request comes from. A browser leaves Origin out of a GET to the page's own server, as
+ * from Dinghy Cloud's app, and says so in a header that no page can set.
+ */
+const siteOrigin = (c: Context, ownOrigin: string | undefined) =>
+  c.req.header("origin") ??
+  (c.req.header("sec-fetch-site") === "same-origin" ? ownOrigin : undefined);
+
 /** Finds the workspace, checks the Origin header exactly, and answers CORS for the allowed site. */
 function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSignals) {
   return createMiddleware<{
     Variables: { workspace: WidgetWorkspace; widgetToken: WidgetToken };
   }>(async (c, next) => {
     const key = c.req.param("key");
-    const origin = c.req.header("origin");
+    const origin = siteOrigin(c, ownOrigin);
     if (key === undefined || !PUBLIC_KEY.test(key)) return forbidden();
     const token = widgetToken(c.req.header("authorization"));
     c.set("widgetToken", token);
@@ -830,7 +838,7 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
       c.set("workspace", found);
       return next();
     }
-    // A browser sends Origin on these requests. An unknown key gets the same answer as a bad site.
+    // An unknown key gets the same answer as a bad site.
     if (origin === undefined || token.kind === "link") return forbidden();
     const found = await widgetWorkspace(db, key);
     if (found === null) return forbidden();
@@ -1569,7 +1577,7 @@ export function registerWidgetRoutes(
     const found = c.get("workspace");
     const { key } = c.req.valid("param");
     const token = c.get("widgetToken");
-    const origin = c.req.header("origin") ?? "";
+    const origin = siteOrigin(c, ownOrigin) ?? "";
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);
     const { after, newest } = c.req.valid("query");

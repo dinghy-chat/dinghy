@@ -306,19 +306,40 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.getByText("Thanks, got it!").last()).toBeVisible();
 
-    // From another page, Chat with us pulses until a first click, and comes back to the closed chat.
+    // Chat with us pulses until a first click, and opens Dinghy's own widget over the page.
+    await page.getByRole("button", { name: "Contacts", exact: true }).click();
     const contact = page.getByRole("button", { name: "Chat with us" });
-    await expect(contact).not.toHaveClass(/pulsing/);
-    await page.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByText("Welcome chat with the founder")).toHaveCount(0);
-    await page.getByRole("button", { name: "Contacts", exact: true }).click();
     await expect(contact).toHaveClass(/pulsing/);
+    await expect(page.locator("dinghy-chat")).toHaveCount(0);
     await contact.click();
-    await expect(page.getByText("Welcome chat with the founder")).toBeVisible();
-    await expect(reply).toBeFocused();
-    await expect(reply).toHaveText("");
-    await page.getByRole("button", { name: "Contacts", exact: true }).click();
     await expect(contact).not.toHaveClass(/pulsing/);
+    const box = page.locator("dinghy-chat").getByRole("textbox");
+    await expect(box).toBeVisible();
+    await expect(box).toHaveValue("");
+    await expect(page).toHaveURL(/\/contacts/);
+    // The widget knows the operator, so it does not ask for an email.
+    await box.fill("Can I import my old chats?");
+    await box.press("Enter");
+    await expect(page.locator("dinghy-chat").getByText("Can I import my old chats?")).toBeVisible();
+    await expect(page.locator("dinghy-chat").locator("input[type=email]")).toHaveCount(0);
+    await expect.poll(() => server.supportVisitors()).toEqual([{ name: "Nora", email }]);
+    await contact.click();
+    await expect(box).toHaveCount(0);
+
+    // After a reload the widget comes with the app, so a reply shows on the button.
+    await page.reload();
+    await expect(page.locator("dinghy-chat")).toHaveCount(1);
+    await expect(contact).not.toHaveClass(/pulsing/);
+    await server.answerSupport("Yes, from Crisp and Intercom.");
+    await expect(
+      page.getByRole("button", { name: "Chat with us, with a new reply" }),
+    ).toBeVisible();
+    await contact.click();
+    await expect(
+      page.locator("dinghy-chat").getByText("Yes, from Crisp and Intercom."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Chat with us", exact: true })).toBeVisible();
+    await contact.click();
 
     await openSettings(page, "Install");
     await expect(
@@ -327,6 +348,14 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.getByText("/widget/loader.js", { exact: false })).toHaveCount(0);
     // The banner is on every page.
     await expect(page.getByRole("status").locator(".long-text")).toBeVisible();
+
+    // Signing out takes the open chat away from the next person in this browser.
+    await contact.click();
+    await expect(box).toBeVisible();
+    await page.getByRole("button", { name: "Your account" }).click();
+    await page.getByText("Sign out", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
+    await expect(box).toHaveCount(0);
   });
 
   test("an account that left after the first step finishes onboarding at its next sign-in", async ({

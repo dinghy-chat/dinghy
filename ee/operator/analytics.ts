@@ -28,11 +28,12 @@ const APP_COPY = ".updates";
 const LAYOUT_ATTRIBUTE =
   /^(rr_.+|class|style|role|type|tabindex|disabled|hidden|open|checked|selected|readonly|multiple|rows|cols|dir|width|height|viewBox|d|fill|fill-rule|clip-rule|stroke(-.+)?|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|points|transform|opacity|xmlns|focusable|aria-(hidden|expanded|selected|pressed|checked|current|disabled|modal|live|busy|haspopup|invalid|orientation)|data-(shortcut|index|folded|color))$/;
 /**
- * Left out whole: the app's secrets, such as two-factor keys, the file pickers, whose value is a file
- * name, the live map, whose dots and zoom place visitors, and images: a customer's photo or one sent in a chat.
+ * Left out whole: the chat with Dinghy's team, the app's secrets, such as two-factor keys, the file
+ * pickers, whose value is a file name, the live map, whose dots and zoom place visitors, and images:
+ * a customer's photo or one sent in a chat.
  */
 const LEFT_OUT =
-  ".private, input[type=file], .live-map, .side img, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
+  "dinghy-chat, .private, input[type=file], .live-map, .side img, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
 
 /** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
 export function maskCustomerText(text: string, element?: Element): string {

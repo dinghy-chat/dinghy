@@ -3,6 +3,7 @@ import { Component, type ReactNode, useCallback, useEffect, useState } from "rea
 import { createRoot } from "react-dom/client";
 import { identifyOperator, startAnalytics } from "../../../ee/operator/analytics.ts";
 import { BillingReturn, FinishPayment, Onboarding, Signup } from "../../../ee/operator/signup.tsx";
+import { endSupportChat } from "../../../ee/operator/support-chat.ts";
 import { getMeta, loadInboxEarly, type Me, type Meta } from "./api.ts";
 import { AccountDeleted, LinkPage, SignIn } from "./auth.tsx";
 import { ConsentPage, requestingApp } from "./consent.tsx";
@@ -110,6 +111,7 @@ function App() {
   const operatorId = me === "loading" ? undefined : (me?.id ?? null);
   useEffect(() => {
     if (operatorId !== undefined) identifyOperator(operatorId);
+    return endSupportChat;
   }, [operatorId]);
 
   const address = new URL(at, location.origin);

@@ -4,6 +4,15 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On Dinghy Cloud, **Chat with us** in the sidebar opens Dinghy's own chat widget over the page you are on, in place of the founder's chat in your inbox. You are signed in to it, your teammates do not see it, and a red dot on the button shows a new reply.
+- A workspace can add its Dinghy server's own address as an allowed site, and the widget then works on a page of that server. The browser sends no `Origin` header with some of those requests, so the widget API refused them.
+
+### Removed
+
+- API: `GET /v1/operator/workspaces/{workspaceId}/welcome-chat`, which 0.100.0 added for the app's own use.
+
 ## [0.100.0] - 2026-12-29
 
 ### Added

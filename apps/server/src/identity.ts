@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { errors, jwtVerify } from "jose";
+import { errors, jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { Attributes, UserId, VisitorEmail, VisitorName } from "./inputs.ts";
 
@@ -60,6 +60,22 @@ export async function verifyHostToken(
     if (error instanceof errors.JOSEError) return null;
     throw error;
   }
+}
+
+/** Signs a host token as a customer's own server does, for an hour. */
+export function signHostToken(
+  userId: string,
+  claims: { name: string; email: string; attributes: Record<string, string> },
+  signingSecret: string,
+  audience: string,
+): Promise<string> {
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience(audience)
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(new TextEncoder().encode(signingSecret));
 }
 
 export function newBrowserToken(): string {

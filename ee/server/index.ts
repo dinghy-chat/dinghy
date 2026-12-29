@@ -24,6 +24,7 @@ import { createLimits, type LimitOptions } from "./limits.ts";
 import { createCloudNotice } from "./notices.ts";
 import { removeOldUploads } from "./retention.ts";
 import { registerSignup, type SignupMode } from "./signup.ts";
+import { registerSupportChat } from "./support-chat.ts";
 import { createTelegram, type TelegramSettings, telegramFromConfig } from "./telegram.ts";
 import {
   createCopyChange,
@@ -199,6 +200,7 @@ export function createCloud(
         registerBillingRoutes(app, { auth, billing, client, db, rateLimit });
         registerOnboardingStop(app, { db, secret: auth.options.secret, rateLimit });
       }
+      registerSupportChat(app, { auth, db, welcome });
       registerSignup(app, {
         auth,
         db,

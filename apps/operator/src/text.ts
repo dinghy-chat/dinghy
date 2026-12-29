@@ -1822,6 +1822,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   linkPlaceholder: "Paste or type a link",
   withShortcut: "{name} ({keys})",
   chatWithUs: "Chat with us",
+  chatWithUsUnread: "Chat with us, with a new reply",
   help: "Help",
   helpDocs: "Documentation",
   keysTitle: "Keyboard shortcuts",

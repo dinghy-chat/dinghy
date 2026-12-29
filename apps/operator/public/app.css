@@ -7855,8 +7855,11 @@ input.option-radio {
 }
 /* What's new sits above Help, with a red dot until the operator opens the newest updates. */
 .whats-new {
-  position: relative;
   margin-top: auto;
+}
+.whats-new,
+.chat-with-us {
+  position: relative;
 }
 .whats-new ~ :is(.chat-with-us, .help-menu) {
   margin-top: 4px;
@@ -7891,7 +7894,7 @@ input.option-radio {
     animation: none;
   }
 }
-.whats-new-dot {
+.unseen-dot {
   width: 8px;
   height: 8px;
   margin-left: auto;
@@ -8278,7 +8281,7 @@ input.option-radio {
     margin: 0;
   }
   /* The dot sits on the icon's corner. */
-  .whats-new-dot {
+  .unseen-dot {
     position: absolute;
     top: 7px;
     right: 7px;
@@ -9747,7 +9750,7 @@ input[list]::-webkit-calendar-picker-indicator {
     padding: 4px;
     gap: 0;
   }
-  .app[data-compact="true"] .whats-new-dot {
+  .app[data-compact="true"] .unseen-dot {
     position: absolute;
     right: 4px;
     top: 6px;
