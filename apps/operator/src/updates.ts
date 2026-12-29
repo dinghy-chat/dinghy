@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "get-started-notifications-optional",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "Finish Get started without notifications",
+    text: "Turning on notifications is now optional in Get started. The list ends once the widget is installed and your test message arrives. You can still turn them on in Settings > Notifications.",
+    opens: { settings: "notifications" },
+  },
+  {
     id: "self-hosted-usage-reports",
     date: "2026-12-29",
     kind: "feature",

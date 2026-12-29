@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { SNIPPET, visitor } from "./chat.ts";
+import { SNIPPET, say, visitor, widgetPage } from "./chat.ts";
 import { signedIn } from "./links.ts";
 import { picture } from "./screenshots.ts";
 
@@ -31,18 +31,18 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
 }) => {
   const operator = await signedIn(browser, server, "vera@example.com");
   await operator.setViewportSize({ width: 1440, height: 900 });
-  const widget = await visitor(browser, server, "/pricing", "Do you have **yearly** plans?");
-  // The widget's page installed it, and the chat is the test chat.
-  await operator.getByRole("button", { name: /^Get started/ }).click();
+  // The widget's page installs it, and the first chat is the test chat, which ends the steps.
+  const widget = await widgetPage(browser, server, "/pricing");
+  const getStarted = operator.getByRole("button", { name: /^Get started/ });
+  await getStarted.click();
   const steps = operator.getByRole("region", { name: "Get started" });
   await expect(steps.getByRole("listitem").filter({ hasText: "Install the widget" })).toHaveClass(
     "done",
   );
-  await expect(
-    steps.getByRole("listitem").filter({ hasText: "Send yourself a message" }),
-  ).toHaveClass("done");
+  await expect(getStarted).toContainText("1/2");
   await picture(operator, "get-started");
-  await operator.keyboard.press("Escape");
+  await say(widget, "Do you have **yearly** plans?");
+  await expect(getStarted).toHaveCount(0);
   await expect(steps).toHaveCount(0);
   await operator.locator(".row", { hasText: "yearly" }).click();
   await expect(operator.locator(".msg.visitor strong", { hasText: "yearly" })).toBeVisible();

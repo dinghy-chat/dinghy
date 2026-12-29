@@ -17,7 +17,7 @@ const STEPS: { name: StepName; text: TextId; page: SettingsPage; optional?: true
   { name: "install", text: "stepInstall", page: "install" },
   { name: "logo", text: "stepLogo", page: "workspace", optional: true },
   { name: "widget", text: "stepWidget", page: "appearance", optional: true },
-  { name: "notifications", text: "stepNotifications", page: "notifications" },
+  { name: "notifications", text: "stepNotifications", page: "notifications", optional: true },
   { name: "chat", text: "stepChat", page: "install" },
   { name: "team", text: "stepTeam", page: "team", optional: true },
 ];
@@ -53,7 +53,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * "Get started 2/3" at the foot of the sidebar, for owners and admins. It opens the steps, which the
+ * "Get started 1/2" at the foot of the sidebar, for owners and admins. It opens the steps, which the
  * server checks, until all are done or the member hides them, on every device.
  */
 export function GetStarted({

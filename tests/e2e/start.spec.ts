@@ -3,7 +3,7 @@ import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { openWidget, say } from "./chat.ts";
 import { pngFile } from "./images.ts";
 import { openLink, signedIn } from "./links.ts";
-import { openSettings, settingsList } from "./settings.ts";
+import { openSettings } from "./settings.ts";
 
 const HOST_PAGE = `<!doctype html><title>Host</title><h1>Host</h1>
 <script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>`;
@@ -25,22 +25,31 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
 }) => {
   await openLink(page, await server.signInLink("new@example.com"));
   const button = page.getByRole("button", { name: /^Get started/ });
-  await expect(button).toContainText("0/3");
+  await expect(button).toContainText("0/2");
   await expect(button).toContainText("Next: Install the widget");
   await button.click();
   const steps = page.getByRole("region", { name: "Get started" });
   await expect(steps).toBeVisible();
-  // Inviting a teammate is optional, so the count of 3 leaves it out.
-  await expect(steps.getByRole("listitem").filter({ hasText: "Invite a teammate" })).toContainText(
-    "Optional",
-  );
+  // The count of 2 leaves the optional steps out.
+  await expect(steps.getByRole("listitem").filter({ hasText: "Optional" })).toHaveText([
+    /^Add a logo/,
+    /^Customize the widget/,
+    /^Turn on notifications for me/,
+    /^Invite a teammate/,
+  ]);
 
   const list = page.getByRole("navigation", { name: "Settings" });
   await steps.getByRole("button", { name: "Install the widget" }).click();
   await expect(list.getByRole("link", { name: "Install" })).toHaveAttribute("aria-current", "page");
   await expect(steps).toHaveCount(0);
+  await button.click();
+  await steps.getByRole("button", { name: "Add a logo" }).click();
+  await expect(list.getByRole("link", { name: "Workspace" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 
-  // Email alerts are a way to get notified, and the count follows.
+  // Email alerts are a way to get notified, which is done but does not count.
   await button.click();
   await steps.getByRole("button", { name: "Turn on notifications for me" }).click();
   const email = page.getByRole("checkbox", { name: "Email me about new messages" });
@@ -54,7 +63,7 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
   const mark = done.locator(".step-mark");
   await expect(mark).toHaveCSS("border-radius", "50%");
   await expect(mark).toHaveCSS("background-color", "rgb(15, 138, 95)");
-  await expect(button).toContainText("1/3");
+  await expect(button).toContainText("0/2");
 
   await steps.getByRole("button", { name: "Hide for good" }).click();
   await expect(button).toHaveCount(0);
@@ -132,12 +141,7 @@ test("a logo uploaded in Workspace shows there, in the sidebar and in the chat's
 }) => {
   await server.createOperator("logo@example.com");
   await openLink(page, await server.signInLink("logo@example.com"));
-  await page.getByRole("button", { name: /^Get started/ }).click();
-  await page.getByRole("region", { name: "Get started" }).getByText("Add a logo").click();
-  await expect(settingsList(page).getByRole("link", { name: "Workspace" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await openSettings(page, "Workspace");
 
   await page.getByLabel("Upload logo").setInputFiles(pngFile("logo.png"));
   const preview = page.getByRole("img", { name: "The current logo" });
@@ -162,20 +166,21 @@ test("a logo uploaded in Workspace shows there, in the sidebar and in the chat's
   await expect(page.getByRole("button", { name: "Upload logo" })).toBeVisible();
 });
 
-test("a workspace whose conversations are all closed has its test chat done", async ({ page }) => {
+test("a closed conversation counts as the test chat, so Get started is done once the widget loaded", async ({
+  page,
+}) => {
   await server.seedConversations(1, "Earlier");
   await server.closeConversations();
+  const site = await page.context().newPage();
+  await openWidget(site, server);
+  await site.close();
   await server.createOperator("closed@example.com");
+  const steps = page.waitForResponse("**/get-started");
   await openLink(page, await server.signInLink("closed@example.com"));
   await expect(page.getByText("Nothing open.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "All caught up." })).toBeVisible();
-  await page.getByRole("button", { name: /^Get started/ }).click();
-  await expect(
-    page
-      .getByRole("region", { name: "Get started" })
-      .getByRole("listitem")
-      .filter({ hasText: "Send yourself a message" }),
-  ).toHaveClass("done");
+  expect(await (await steps).json()).toMatchObject({ install: true, chat: true });
+  await expect(page.getByRole("button", { name: /^Get started/ })).toHaveCount(0);
 });
 
 test("a new workspace sends itself a test from the board, and the chat lands in the list", async ({
