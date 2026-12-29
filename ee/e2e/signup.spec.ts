@@ -111,7 +111,9 @@ test.describe("with billing on", () => {
     await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
     await page.getByRole("radio", { name: /Cloud Business/ }).check();
     await expect(page.getByRole("checkbox", { name: /Email me tomorrow/ })).toHaveCount(0);
-    await expect(page.getByRole("checkbox", { name: /product digest/ })).not.toBeChecked();
+    await expect(
+      page.getByRole("checkbox", { name: "Email me extra Dinghy tips", exact: true }),
+    ).not.toBeChecked();
     const question = /How did you find Dinghy/;
     const source = page.getByRole("button", { name: question });
     await expect(source).toHaveText("Select an answer");
