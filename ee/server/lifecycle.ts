@@ -675,13 +675,13 @@ async function sendLifecycleEmails({
 }
 
 const BILLING_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
-  ready: "New customer",
-  payment_failed: "Payment failed",
-  payment_recovered: "Payment recovered",
-  cancellation: "Subscription canceled",
-  welcome_back: "Resubscribed",
-  read_only: "Workspace read-only",
-  deleted: "Workspace deleted",
+  ready: "🎉 New customer",
+  payment_failed: "❌ Payment failed",
+  payment_recovered: "✅ Payment recovered",
+  cancellation: "🛑 Subscription canceled",
+  welcome_back: "🔄 Resubscribed",
+  read_only: "🔒 Workspace read-only",
+  deleted: "🗑️ Workspace deleted",
 };
 
 /** What a coupon takes off and for how long, such as "100% off for 12 months". */

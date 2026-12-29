@@ -60,8 +60,7 @@ function viewInAddress(): { view: View; itemId: string | null } {
 
 /**
  * The address of a view other than Settings, so a reload or a copied link opens the same screen.
- * A page's names the workspace. The Inbox's names its filter, and an open conversation with its
- * workspace.
+ * The Inbox keeps its workspace and filters even when no conversation is open.
  */
 function viewAddress(
   view: Exclude<View, "settings">,
@@ -73,10 +72,8 @@ function viewAddress(
     return `${path}?workspace=${workspaceId}`;
   }
   const url = new URL("/", location.origin);
-  if (selected !== null) {
-    url.searchParams.set("workspace", workspaceId);
-    url.searchParams.set("conversation", selected);
-  }
+  url.searchParams.set("workspace", workspaceId);
+  if (selected !== null) url.searchParams.set("conversation", selected);
   return filterAddress(filter, url.href);
 }
 
@@ -286,7 +283,15 @@ export function Inbox({
   // them and Back does not step through each one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a filter writes its own address.
   useEffect(() => {
-    if (view === "settings") return;
+    if (view === "settings") {
+      // Older bookmarks can omit the workspace. Keep page options such as Billing's plan comparison.
+      const url = new URL(location.href);
+      if (url.searchParams.get("workspace") !== workspaceId) {
+        url.searchParams.set("workspace", workspaceId);
+        replaceAddress(url.href);
+      }
+      return;
+    }
     const address = viewAddress(view, workspaceId, { selected, itemId, filter: shownFilter });
     if (address !== here()) replaceAddress(address);
   }, [view, workspaceId, selected, itemId]);

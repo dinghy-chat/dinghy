@@ -50,8 +50,8 @@ export type SignupMode = "payment" | "early";
 
 /** The admins' notice for a new workspace, which waits for its payment or for the cloud. */
 const SIGNUP_TITLES: Record<SignupMode, string> = {
-  payment: "Signup started, waiting for payment",
-  early: "Signup started, waiting for the cloud to open",
+  payment: "💳 Signup started, waiting for payment",
+  early: "⏳ Signup started, waiting for the cloud to open",
 };
 
 // Plain text. Every string has a key here, so a locale can be added later.

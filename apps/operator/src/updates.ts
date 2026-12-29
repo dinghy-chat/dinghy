@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "workspace-inbox-links",
+    date: "2026-12-29",
+    kind: "fix",
+    title: "Bookmark each workspace’s inbox",
+    text: "Copy the address from your browser to share an inbox, even with no chat open. When you switch workspaces, Back takes you to the workspace and chat you left.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "chat-with-us",
     date: "2026-12-29",
     kind: "feature",

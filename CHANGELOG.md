@@ -6,7 +6,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
 - The README's animation shows a chat at a coffee shop, from the customer's question to the reply that Claude suggested, and then the Campaigns page. It links to the [live demo](https://dinghy.chat/demo).
+
+### Fixed
+
+- Inbox links now open the same workspace even when no conversation is selected. After you switch workspaces, Back returns to the previous workspace and its open conversation.
 
 ## [0.100.0] - 2026-12-29
 
