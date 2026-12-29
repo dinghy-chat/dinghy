@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-29
+
 ### Changed
 
 - On Dinghy Cloud, **Chat with us** in the sidebar opens Dinghy's own chat widget over the page you are on, in place of your inbox. The workspace's first owner goes on with the chat that Dinghy's founder started in the inbox, and each message shows in both places. A teammate gets a chat of their own, and a red dot on the button shows a new reply.
@@ -1594,7 +1596,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...HEAD
+[0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/dinghy-chat/dinghy/compare/v0.99.1...v0.100.0
 [0.99.1]: https://github.com/dinghy-chat/dinghy/compare/v0.99.0...v0.99.1
 [0.99.0]: https://github.com/dinghy-chat/dinghy/compare/v0.98.0...v0.99.0
