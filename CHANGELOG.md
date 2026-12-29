@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The mobile inbox replaces the red dot beside the workspace name with the number of chats waiting for a reply in other workspaces. If they all belong to one workspace, it shows the name. Tap the count to see the latest totals for each workspace.
 - The mobile apps open with a short animation: water rises under the boat, and it sails off when the app is ready. With Reduce Motion on, the scene only fades.
 
 ### Fixed

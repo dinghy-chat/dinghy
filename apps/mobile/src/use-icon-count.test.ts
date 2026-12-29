@@ -43,7 +43,7 @@ function phone(...workspaceIds: string[]) {
         setMe,
         handleFailure,
       );
-      const total = waitingInAll(workspaces, "support", inbox.waiting, inbox.waitingBy);
+      const { total } = waitingInAll(workspaces, "support", inbox.waiting, inbox.waitingBy);
       useIconCount(inbox.hasInbox, total, inbox.countsVersion);
       return inbox;
     });
@@ -55,7 +55,7 @@ function phone(...workspaceIds: string[]) {
     render();
     return vi.mocked(setIconCount).mock.calls.map(([count]) => count);
   };
-  return { api, refresh };
+  return { api, refresh, render };
 }
 
 test("each refresh sets the icon again, also with the same count, as an alert may have set it", async () => {
@@ -92,4 +92,16 @@ test("a chat's event asks for the changed rows, and any other refresh for the wh
   );
   await refresh();
   expect(api.conversations).toHaveBeenLastCalledWith({ changesAfter: "0" }, "all");
+});
+
+test("opening the workspace list clears the icon when the last chat elsewhere got a reply", async () => {
+  const { api, refresh, render } = phone("support", "sales");
+  api.waitingByWorkspace.mockResolvedValueOnce({ sales: 3 });
+  expect(await refresh()).toEqual([3]);
+  const reads = api.conversations.mock.calls.length;
+  render().refreshWaiting();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(render().waitingBy).toEqual({ sales: 0 });
+  expect(setIconCount).toHaveBeenLastCalledWith(0);
+  expect(api.conversations).toHaveBeenCalledTimes(reads);
 });

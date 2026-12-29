@@ -267,6 +267,8 @@ function WorkspaceHeader({
   session,
   waiting,
   waitingBy,
+  elsewhere,
+  onOpenWorkspaces,
   longestSince,
 }: {
   isOffline: boolean;
@@ -277,6 +279,8 @@ function WorkspaceHeader({
   session: Session;
   waiting: number;
   waitingBy: Record<string, number>;
+  elsewhere: string | null;
+  onOpenWorkspaces(): void;
   /** When the longest wait began, if the phone knows it. */
   longestSince: string | null;
 }) {
@@ -294,34 +298,28 @@ function WorkspaceHeader({
   const switches = me !== null && me.workspaces.length > 1;
   // This workspace's count is live; the others' load with the list.
   const waitingIn = { ...waitingBy, [currentId]: waiting };
-  const elsewhere =
-    switches &&
-    me.workspaces.some(
-      (one) => one.workspaceId !== currentId && (waitingIn[one.workspaceId] ?? 0) > 0,
-    );
   const face = (
     <>
-      <View>
-        <Avatar
-          kind="workspace"
-          name={workspaceName}
-          picture={workspace?.logoUrl ?? null}
-          size={32}
-          palette={palette}
-        />
+      <Avatar
+        kind="workspace"
+        name={workspaceName}
+        picture={workspace?.logoUrl ?? null}
+        size={32}
+        palette={palette}
+      />
+      <View style={screen.workspaceCopy}>
+        <View style={screen.workspaceTitle}>
+          <Text numberOfLines={1} style={[screen.workspaceName, { color: palette.coverInk }]}>
+            {workspaceName}
+          </Text>
+          {switches && <Icon name="down" size={16} color={palette.coverSub} />}
+        </View>
         {elsewhere && (
-          <View
-            style={[
-              screen.workspaceAlert,
-              { backgroundColor: palette.danger, borderColor: palette.cover },
-            ]}
-          />
+          <Text numberOfLines={2} style={[screen.workspaceAlert, { color: palette.danger }]}>
+            {elsewhere}
+          </Text>
         )}
       </View>
-      <Text numberOfLines={1} style={[screen.workspaceName, { color: palette.coverInk }]}>
-        {workspaceName}
-      </Text>
-      {switches && <Icon name="down" size={16} color={palette.coverSub} />}
     </>
   );
   return (
@@ -334,11 +332,14 @@ function WorkspaceHeader({
           <Pressable
             accessibilityLabel={
               elsewhere
-                ? `${t("workspaceMenu", { name: workspaceName })}, ${t("waitingElsewhere")}`
+                ? `${t("workspaceMenu", { name: workspaceName })}, ${elsewhere}`
                 : t("workspaceMenu", { name: workspaceName })
             }
             accessibilityRole="button"
-            onPress={() => setSwitcherOpen(true)}
+            onPress={() => {
+              setSwitcherOpen(true);
+              if (!isOffline) onOpenWorkspaces();
+            }}
             style={({ pressed }) => [screen.workspaceButton, pressed && { opacity: 0.6 }]}
           >
             {face}
@@ -384,7 +385,7 @@ function WorkspaceHeader({
                 ? longestSince === null
                   ? t("mobileQueueCount", { count: waiting })
                   : t("mobileHarborQueue", { count: waiting, longest: elapsedLabel(longestSince) })
-                : t("mobileQueueClear")}
+                : t(elsewhere ? "mobileQueueClearHere" : "mobileQueueClear")}
             </Text>
           </View>
         )}
@@ -562,6 +563,8 @@ export function InboxScreen({
   session,
   waiting,
   waitingBy,
+  elsewhere,
+  onOpenWorkspaces,
   onAccount,
   onBulk,
   onRefresh,
@@ -599,6 +602,8 @@ export function InboxScreen({
   waiting: number;
   /** Each workspace's waiting count, for the switcher. */
   waitingBy: Record<string, number>;
+  elsewhere: string | null;
+  onOpenWorkspaces(): void;
   onAccount(): void;
   onBulk: Parameters<typeof SelectionBar>[0]["onBulk"];
   onRefresh(): Promise<void>;
@@ -831,6 +836,8 @@ export function InboxScreen({
           session={session}
           waiting={waiting}
           waitingBy={waitingBy}
+          elsewhere={elsewhere}
+          onOpenWorkspaces={onOpenWorkspaces}
         />
       )}
       {isSelecting ? (

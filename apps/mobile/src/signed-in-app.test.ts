@@ -61,7 +61,7 @@ vi.mock("./use-icon-count", () => ({ useIconCount: vi.fn() }));
 vi.mock("./use-inbox", () => ({
   useInbox: () => ({ conversations: [] }),
   useInboxRefresh: vi.fn(),
-  waitingInAll: () => 0,
+  waitingInAll: () => ({ total: 0, elsewhere: null }),
 }));
 vi.mock("./use-live-count", () => ({ useLiveCount: () => ({ liveCount: null }) }));
 vi.mock("./use-notification-routes", () => ({ useNotificationRoutes: () => vi.fn() }));
