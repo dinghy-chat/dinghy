@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "confirm-edited-suggestion",
+    date: "2026-12-29",
+    kind: "fix",
+    title: "Check your reply when a new message arrives",
+    text: "If a new message arrives while you edit a suggested reply, the web inbox asks before sending. Choose Keep editing to review the message without losing your changes.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "mobile-workspace-wave",
     date: "2026-12-29",
     kind: "improvement",

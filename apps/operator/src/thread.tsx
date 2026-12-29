@@ -1,31 +1,19 @@
 /** @jsxImportSource react */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { newClientId, uploadProblem } from "../../../packages/widget/src/compose.ts";
-import type {
-  Conversation,
-  Label,
-  Member,
-  ReplyReceipts,
-  SavedReply,
-  SuggestedReply,
-  WorkspaceApi,
-} from "./api.ts";
-import { type ComposeMode, Composer, type ComposerEditor, focusComposer } from "./composer.tsx";
+import type { SuggestedReply } from "./api.ts";
+import { type ComposeMode, Composer, focusComposer } from "./composer.tsx";
 import { useConversationActions } from "./conversation-actions.ts";
-import type { Draft } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
 import { ImportedThread } from "./imported.tsx";
 import type { LabelPicks } from "./labels.tsx";
 import { LinkCardView, useLinkPreview } from "./link-card.tsx";
 import { previewCard } from "./link-preview.ts";
-import { useTabVisible } from "./live.ts";
 import { mentionsIn } from "./mentions.ts";
-import { type InfoLine, MessageInfo, QuoteChip } from "./message.tsx";
+import { MessageInfo, QuoteChip } from "./message.tsx";
 import { type Act, quoteOf, useMessageActions } from "./message-actions.tsx";
-import type { Outbox } from "./outbox.ts";
 import { composerPicks } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
-import { hasReceipt, receiptOf } from "./receipts.tsx";
 import { SaveReplyDialog } from "./saved-replies.tsx";
 import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
@@ -37,62 +25,17 @@ import {
   DraftChip,
   OlderDrafts,
   staleBefore,
+  useDraftEdit,
   useSuggestedReplies,
 } from "./thread-drafts.tsx";
 import { ThreadHead } from "./thread-head.tsx";
-import { type Line, type ThreadCache, useThreadLines } from "./thread-lines.ts";
+import { type Line, useThreadLines } from "./thread-lines.ts";
 import { ThreadLog } from "./thread-log.tsx";
+import type { ThreadProps } from "./thread-props.ts";
+import { infoOf, useMarkRead } from "./thread-read.ts";
 import { ErrorNote, failureText, Loading } from "./ui.tsx";
 import { visitorName as nameOf, replyAuthor } from "./visitor.ts";
 import { usePanel, VisitorPanel } from "./visitor-panel.tsx";
-
-/**
- * Marks the conversation read up to its newest saved line while the operator can see it, and
- * again for each newer line. A failure is silent: the next line or visit tries again.
- */
-function useMarkRead(
-  api: WorkspaceApi,
-  conversationId: string,
-  lines: Line[],
-  historyVersion: number,
-  inView: boolean,
-  onRead: (conversationId: string) => void,
-) {
-  const visible = useTabVisible();
-  const newest = lines.reduce<bigint | null>(
-    (max, line) => (line.seq !== null && (max === null || line.seq > max) ? line.seq : max),
-    null,
-  );
-  const sent = useRef<{ historyVersion: number; seq: bigint } | null>(null);
-  useEffect(() => {
-    if (!visible || !inView || newest === null) return;
-    if (sent.current?.historyVersion === historyVersion && sent.current.seq >= newest) return;
-    const mark = { historyVersion, seq: newest };
-    sent.current = mark;
-    onRead(conversationId);
-    // Again once saved, as a list load that left before the save may have brought the dot back.
-    api.markRead(conversationId, newest.toString()).then(
-      () => onRead(conversationId),
-      () => {
-        if (sent.current === mark) sent.current = null;
-      },
-    );
-  }, [api, conversationId, newest, historyVersion, visible, inView, onRead]);
-}
-
-function infoOf(line: Line, author: string, receipts: ReplyReceipts | null): InfoLine | null {
-  if (line.createdAt === undefined) return null;
-  return {
-    id: line.id,
-    createdAt: line.createdAt,
-    author,
-    via: line.via,
-    receipt:
-      !hasReceipt(line) || receipts === null
-        ? null
-        : { isRead: receiptOf(line.seq, receipts) === "read" },
-  };
-}
 
 export function Thread({
   api,
@@ -131,69 +74,7 @@ export function Thread({
   onRead,
   onOpenContact,
   onOpenConversation,
-}: {
-  api: WorkspaceApi;
-  cache: ThreadCache;
-  meId: string;
-  /** The operator's unsent reply or note here. The inbox keeps it, so it outlives this thread. */
-  draft: Draft;
-  outbox: Outbox;
-  setDraft(draft: Draft): void;
-  /**
-   * The files the next reply sends. They wait for Send, so the operator can add words to them, and
-   * stay with the draft while another conversation is open.
-   */
-  staged: StagedFile[];
-  setStaged(update: (current: StagedFile[]) => StagedFile[]): void;
-  members: Member[];
-  labels: Label[];
-  onLabelAdded(): void;
-  replying: string | null;
-  /** An admin of a writable workspace: deletes the conversation and anyone's message in it. */
-  mayDeleteAnyone: boolean;
-  setupHint: React.ReactNode;
-  emailAvailable: boolean;
-  /** The subscription ended: replies are off, except text in the welcome chat. */
-  readOnly: boolean;
-  suspended: boolean;
-  conversationId: string;
-  /**
-   * The visitor from the list, so an open panel can load beside the messages. Null when the
-   * conversation is not in the list, as when a link opened it.
-   */
-  listedVisitorId: string | null;
-  /** The inbox's one editor, which each thread's composer shows in turn. */
-  composer: ComposerEditor;
-  /** Goes up on every change, so this loads what it has not seen, in order, with no gaps. */
-  version: number;
-  /** Goes up when this visitor read replies or got a reply email. */
-  receiptsVersion(visitorId: string): number;
-  savedReplies: SavedReply[];
-  /** Goes up when a bot's suggested reply here changed. */
-  draftsVersion: number;
-  typingDraft: string | null;
-  botTyping: string | null;
-  onBack(): void;
-  /**
-   * Picks the conversation to open after this one closes, and returns what opens it once the close
-   * saved.
-   */
-  nextAfterClose(conversationId: string): () => void;
-  onChanged(): void;
-  onLoaded(conversation: Conversation): void;
-  /** The Inbox shows this thread, and not another page over it. */
-  inView: boolean;
-  /** The operator opened it with a click, so the caret goes in the reply box. */
-  clicked: boolean;
-  /**
-   * The inbox search's words, when it found this conversation by its messages. Each opening from
-   * the search is a new object, so the find bar opens again after the operator closed it.
-   */
-  find: { words: string } | null;
-  onRead(conversationId: string): void;
-  onOpenContact(visitorId: string): void;
-  onOpenConversation(id: string, status: "open" | "closed"): void;
-}) {
+}: ThreadProps) {
   const [problem, setProblem] = useState<TextId | null>(null);
   // The find bar's words, or null while it is closed. A search result opens it with its words.
   const [finding, setFinding] = useState<{ query: string; opening: object } | null>(
@@ -296,22 +177,15 @@ export function Thread({
   const closed = conversation?.status === "closed";
   const mode: ComposeMode = closed || draft.isNote ? "note" : "reply";
   const [dropping, setDropping] = useState(false);
-  // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
-  // does, as in a conversation that closed meanwhile.
-  const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
-  // Reply to a message keeps the edited words but sends them with the quote as a normal reply.
-  if (quoting !== null && editedDraft !== null) setEditingDraft(null);
-  const editingDraft = mode === "reply" ? editedDraft : null;
-  const [sendingIds, setSendingIds] = useState<string[]>([]);
-  const restoring = useRef<typeof composer.editor.state.doc | null>(null);
-  // A note, a quote or a switch to another thread takes the box for itself.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of mode or quote cancels restoration.
-  useLayoutEffect(
-    () => () => {
-      restoring.current = null;
-    },
-    [mode, quoting],
-  );
+  const {
+    editingDraft,
+    editingId,
+    setEditingDraft,
+    sendingIds,
+    messageWhileEditing,
+    sendEdit,
+    editDraft,
+  } = useDraftEdit({ mode, quoting, lines, composer, suggestions, setDraft, setProblem });
   const uploadsOn = !readOnly && !suspended && mode === "reply";
   const stageFiles = (files: Iterable<File>) => {
     // Once, before the loop, so a good file cannot erase the warning about the one before it.
@@ -387,23 +261,7 @@ export function Thread({
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
     // A note never carries the files: they would reach the visitor.
     const files = uploadsOn ? staged.map((one) => one.file) : [];
-    if (editingDraft !== null && files.length === 0) {
-      // The editor has already cleared the sent text. Its document changes on the first new
-      // keystroke, before the inbox saves the next draft.
-      const cleared = composer.editor.state.doc;
-      restoring.current = cleared;
-      setSendingIds((ids) => [...ids, editingDraft.id]);
-      setEditingDraft(null);
-      return void suggestions.send(editingDraft, body).then((outcome) => {
-        setSendingIds((ids) => ids.filter((id) => id !== editingDraft.id));
-        if (restoring.current !== cleared) return;
-        restoring.current = null;
-        if (outcome === "sent" || composer.editor.state.doc !== cleared) return;
-        setDraft({ text: body, isNote: false });
-        if (outcome === "gone") setProblem("draftGone");
-        else setEditingDraft(editingDraft);
-      });
-    }
+    if (editingDraft !== null && files.length === 0) return sendEdit(body);
     if (uploadsOn) setStaged(() => []);
     setProblem(null);
     // With files, an edited draft goes as the operator's own reply, after them, in place of the draft.
@@ -422,23 +280,20 @@ export function Thread({
     });
     setQuoting(null);
   };
-  const editDraft = (chosen: SuggestedReply) => {
-    setQuoting(null);
-    restoring.current = null;
-    setEditingDraft(chosen);
-    setDraft({ text: chosen.body, isNote: false });
-  };
   const canReply = repliesOffReason === null && !closed;
   const draftHandlers = {
     // A suggestion says who can't see it yet: the visitor's first name, as a reply would greet them.
     visitor: conversation.visitor.name?.split(" ")[0] ?? visitorName,
     canSend: canReply,
-    editingId: editedDraft?.id,
+    editingId,
     sendingIds,
     onSend: async (chosen: SuggestedReply) => (await suggestions.send(chosen)) === "sent",
-    onEdit: editDraft,
+    onEdit: (chosen: SuggestedReply) => {
+      setQuoting(null);
+      editDraft(chosen);
+    },
     onDiscard: (chosen: SuggestedReply) => {
-      if (editedDraft?.id === chosen.id) setEditingDraft(null);
+      if (editingId === chosen.id) setEditingDraft(null);
       return suggestions.discard(chosen);
     },
     onAsk: suggestions.askToChange,
@@ -607,6 +462,7 @@ export function Thread({
               draft={draft.text}
               setDraft={(text) => setDraft({ ...draft, text, isNote: mode === "note" })}
               onSend={send}
+              messageWhileEditing={messageWhileEditing}
               onFiles={uploadsOn ? stageFiles : undefined}
               hasFiles={uploadsOn && staged.length > 0}
               picks={composerPicks(
