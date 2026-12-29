@@ -810,6 +810,14 @@ const SUPPORT_ATTACKS: Record<string, Attack> = {
     expect(text).not.toContain(inviteB.email);
     expect(text).not.toContain(new URL(hookB.url).host);
   },
+  "GET /v1/operator/workspaces/:workspaceId/telemetry": async ({ operator: as, anna, b }) => {
+    expect((await as(anna, "GET", inWorkspace(b.id, "/telemetry?preview=true"))).status).toBe(404);
+  },
+  "POST /v1/operator/workspaces/:workspaceId/telemetry": async ({ operator: as, anna, b }) => {
+    expect(
+      (await as(anna, "POST", inWorkspace(b.id, "/telemetry"), { enabled: true })).status,
+    ).toBe(404);
+  },
   "GET /v1/operator/workspaces/:workspaceId/update": async ({ operator: as, anna, b }) => {
     expect((await as(anna, "GET", inWorkspace(b.id, "/update"))).status).toBe(404);
   },

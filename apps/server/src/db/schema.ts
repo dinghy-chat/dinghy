@@ -2849,3 +2849,26 @@ export const importStagedFile = pgTable(
     index("import_staged_file_created_idx").on(table.createdAt),
   ],
 );
+
+/** One installation. Only the first workspace can share its activity or change the choice. */
+export const telemetry = pgTable(
+  "telemetry",
+  {
+    workspaceId: ownedByWorkspace().primaryKey(),
+    installationId: uuid("installation_id").notNull().defaultRandom(),
+    enabled: boolean("enabled").notNull().default(false),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [uniqueIndex("telemetry_one_installation").on(sql`(true)`)],
+);
+
+/** Cloud only. One report per installation per UTC day. */
+export const installationReport = pgTable(
+  "installation_report",
+  {
+    day: date("day").notNull().default(sql`(now() at time zone 'UTC')::date`),
+    installationId: uuid("installation_id").notNull(),
+    usage: jsonb("usage").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.installationId] })],
+);

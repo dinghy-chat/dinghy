@@ -29637,6 +29637,336 @@
         "operationId": "getWorkspaceUpdate"
       }
     },
+    "/v1/operator/workspaces/{workspaceId}/telemetry": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Read daily reporting settings or preview the report as the first workspace's owner",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true"]
+            },
+            "required": false,
+            "name": "preview",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reporting settings, or null for other workspaces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    },
+                    "preview": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "installationId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "version": {
+                          "type": "string",
+                          "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$"
+                        },
+                        "activated": {
+                          "type": "boolean"
+                        },
+                        "conversationsLast7Days": {
+                          "type": "string",
+                          "enum": ["0", "1", "2-9", "10-49", "50-99", "100+"]
+                        },
+                        "operators": {
+                          "type": "string",
+                          "enum": ["0", "1", "2-9", "10-49", "50-99", "100+"]
+                        },
+                        "widget": {
+                          "type": "boolean"
+                        },
+                        "campaigns": {
+                          "type": "boolean"
+                        },
+                        "api": {
+                          "type": "boolean"
+                        },
+                        "articles": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "installationId",
+                        "version",
+                        "activated",
+                        "conversationsLast7Days",
+                        "operators",
+                        "widget",
+                        "campaigns",
+                        "api",
+                        "articles"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["enabled", "locked", "preview"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role or key may not do this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceTelemetry"
+      },
+      "post": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-workspace-access": "closed",
+        "summary": "Change daily reporting as the first workspace's owner unless the server disables it",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["enabled"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reporting settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "locked": {
+                      "type": "boolean"
+                    },
+                    "preview": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "installationId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "version": {
+                          "type": "string",
+                          "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$"
+                        },
+                        "activated": {
+                          "type": "boolean"
+                        },
+                        "conversationsLast7Days": {
+                          "type": "string",
+                          "enum": ["0", "1", "2-9", "10-49", "50-99", "100+"]
+                        },
+                        "operators": {
+                          "type": "string",
+                          "enum": ["0", "1", "2-9", "10-49", "50-99", "100+"]
+                        },
+                        "widget": {
+                          "type": "boolean"
+                        },
+                        "campaigns": {
+                          "type": "boolean"
+                        },
+                        "api": {
+                          "type": "boolean"
+                        },
+                        "articles": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "installationId",
+                        "version",
+                        "activated",
+                        "conversationsLast7Days",
+                        "operators",
+                        "widget",
+                        "campaigns",
+                        "api",
+                        "articles"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["enabled", "locked", "preview"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceTelemetry"
+      }
+    },
     "/v1/operator/workspaces/{workspaceId}/members": {
       "get": {
         "security": [

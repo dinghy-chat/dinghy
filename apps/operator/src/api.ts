@@ -733,6 +733,12 @@ export interface AuditEntry {
   detail: string | null;
 }
 
+interface TelemetrySettings {
+  enabled: boolean;
+  locked: boolean;
+  preview: Record<string, string | boolean> | null;
+}
+
 /** This server's version, and the newest one that GitHub knows. */
 export interface UpdateCheck {
   current: string;
@@ -1453,6 +1459,9 @@ export function workspaceApi(workspaceId: string) {
       call<{ entries: AuditEntry[]; next: string | null }>(
         `${base}/audit${before === null ? "" : `?before=${encodeURIComponent(before)}`}`,
       ),
+    telemetry: (preview = false) =>
+      call<TelemetrySettings | null>(`${base}/telemetry${preview ? "?preview=true" : ""}`),
+    setTelemetry: (enabled: boolean) => post<TelemetrySettings>(`${base}/telemetry`, { enabled }),
     /** Asks GitHub, through the server. */
     checkUpdate: () => call<UpdateCheck>(`${base}/update`),
     labelUsage: () => call<{ labels: LabelUsage[] }>(`${base}/labels/usage`),

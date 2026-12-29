@@ -17,6 +17,11 @@ DINGHY_PORT=
 # port. Without either, sign-in and the widget tag use http://localhost on DINGHY_PORT (default 3000).
 PUBLIC_URL=
 
+# New installs send daily usage reports. Set false to disable them even in Settings.
+# See https://dinghy.chat/docs/self-hosting#usage-reports for the exact report.
+DINGHY_TELEMETRY=
+DO_NOT_TRACK=
+
 # Optional. With a mail server, a visitor who left the page gets an email with the reply. Set both,
 # such as smtp://user:password@mail.example.com:587 and chat@example.com.
 SMTP_URL=

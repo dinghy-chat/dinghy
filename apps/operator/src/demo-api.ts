@@ -969,6 +969,7 @@ const ROUTES: Route[] = [
       },
     }),
   ],
+  ["GET", at("/telemetry"), (): Answer<"telemetry"> => null],
   ["GET", at("/widget"), (): Answer<"widget"> => settings.appearance],
   ["GET", at("/business-hours"), (): Answer<"businessHours"> => settings.businessHours],
   [

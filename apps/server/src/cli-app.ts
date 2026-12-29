@@ -6,7 +6,7 @@ import { createInterface } from "node:readline/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import pg from "pg";
@@ -19,7 +19,7 @@ import { type Auth, createAuth, LINK_MINUTES, signInLink } from "./auth.ts";
 import { generateBackupKeys } from "./backup.ts";
 import { type AdminSettings, adminSettings, BACKUP_KEY_SETTING } from "./cli-database.ts";
 import { USAGE } from "./cli-usage.ts";
-import { type Config, loadConfig, smtpFromConfig } from "./config.ts";
+import { type Config, loadConfig, smtpFromConfig, telemetryLocked } from "./config.ts";
 import { roleUrl } from "./db/migrate.ts";
 import * as schema from "./db/schema.ts";
 import { type Database, enterWorkspace, lockAccount, withWorkspace } from "./db/tenant.ts";
@@ -192,8 +192,8 @@ function websiteOrigin(typed: string): string | null {
 }
 
 /** The flags, and a question for each one left out when someone is at a terminal. */
-async function readSetupAnswers(args: string[]): Promise<SetupAnswers | null> {
-  const flags = readFlags(args, ["email", "name", "workspace", "origin"]);
+async function readSetupAnswers(args: string[], locked: boolean): Promise<SetupAnswers | null> {
+  const flags = readFlags(args, ["email", "name", "workspace", "origin", "telemetry"]);
   if (flags === null) return null;
   const ask = async (name: keyof typeof flags, question: string): Promise<string | null> => {
     const given = flags[name];
@@ -227,7 +227,21 @@ async function readSetupAnswers(args: string[]): Promise<SetupAnswers | null> {
     console.error(["Nothing was created.", ...wrong].join("\n"));
     return null;
   }
-  return { email, name, workspace, origin };
+  if (flags.telemetry !== undefined && flags.telemetry !== "off" && flags.telemetry !== "on") {
+    console.error("Choose --telemetry on or --telemetry off.");
+    return null;
+  }
+  let share = !locked && flags.telemetry !== "off";
+  if (share) {
+    console.log(
+      "New installs send Dinghy a daily report with a random installation ID, version, usage ranges and feature flags. No chat content. Use --telemetry off to skip it.",
+    );
+    if (process.stdin.isTTY && flags.telemetry === undefined) {
+      const answer = await ask("telemetry", "Share daily usage reports? [Y/n]");
+      share = answer === "" || /^y(es)?$/i.test(answer ?? "");
+    }
+  }
+  return { email, name, workspace, origin, share };
 }
 
 async function transfer(
@@ -314,7 +328,7 @@ async function setupCommand(
     );
     return 1;
   }
-  const answers = await readSetupAnswers(args);
+  const answers = await readSetupAnswers(args, telemetryLocked(config));
   if (answers === null) return 2;
   const email = answers.email.toLowerCase();
   const created = workspaceKeys();
@@ -322,6 +336,8 @@ async function setupCommand(
   await db.transaction(async (tx) => {
     await enterWorkspace(tx, created.id);
     await insertWorkspace(tx, created, answers.workspace, [answers.origin]);
+    await tx.execute(sql`insert into telemetry (workspace_id, enabled)
+      values (${created.id}, ${answers.share}) on conflict do nothing`);
     const [user] = await tx
       .insert(schema.operator)
       .values({ email, name: answers.name, emailVerified: true })
@@ -331,6 +347,9 @@ async function setupCommand(
       .insert(schema.workspaceMember)
       .values({ workspaceId: created.id, operatorId: user.id, role: "owner" });
   });
+  console.log(
+    `Daily usage reports: ${answers.share ? "on" : "off"}. Review or change this in Settings > Workspace.`,
+  );
   console.log(`\nYour email: ${email}`);
   printLink(await signInLink(auth, email), email);
   console.log(`Workspace ID: ${created.id}`);

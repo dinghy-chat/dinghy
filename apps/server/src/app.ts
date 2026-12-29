@@ -80,6 +80,7 @@ import { type StaticFile, sendStatic } from "./static-files.ts";
 import { DEFAULT_STREAM, type StreamOptions } from "./stream.ts";
 import { type Role, registerTeamRoutes } from "./team.ts";
 import { registerTelegramRoutes } from "./telegram-routes.ts";
+import { registerReportIntake, registerTelemetrySettings } from "./telemetry.ts";
 import { createTestVisitors, registerTestVisitorRoutes } from "./test-visitors.ts";
 import { createTracking, registerTrackRoute } from "./track.ts";
 import { registerExportRoute } from "./transfer.ts";
@@ -136,6 +137,7 @@ export interface AppOptions {
   /** Notes when visitors leave. The server passes its own, to wait for the last writes at a stop. */
   lastSeen?: LastSeen;
   logger: Logger;
+  telemetryLocked?: boolean;
   metricsToken?: string | undefined;
   uploads?: Uploads | undefined;
   /** Visitors' replies by email. Without it, their routes are off. */
@@ -264,6 +266,7 @@ export function createApp({
   logger,
   lastSeen = createLastSeen(db, logger),
   metricsToken,
+  telemetryLocked = false,
   valkey = null,
   presenceTtlMs,
   trustedProxyHops = 0,
@@ -399,6 +402,7 @@ export function createApp({
     c.set("clientIp", clientIp(c, trustedProxyHops));
     await next();
   });
+  if (cloud !== undefined) registerReportIntake(app, db, rateLimit);
   const visitorPresence = createVisitorPresence(valkey, logger, presenceTtlMs);
   const liveVisitors = createLiveVisitors(valkey, logger);
   const ownOrigin = publicUrl === undefined ? undefined : new URL(publicUrl).origin;
@@ -614,7 +618,10 @@ export function createApp({
     registerEmailInboxRoutes(app, db, alerts?.emailAvailable ? inboundEmail?.domain : undefined);
     registerAuditRoute(app, db);
     // Dinghy Cloud updates itself.
-    if (cloudSettings === undefined) registerUpdateCheck(app, version, latestRelease);
+    if (cloudSettings === undefined) {
+      registerUpdateCheck(app, version, latestRelease);
+      registerTelemetrySettings(app, db, telemetryLocked);
+    }
     registerTeamRoutes(app, {
       auth,
       db,

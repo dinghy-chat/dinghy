@@ -2,6 +2,7 @@
 # Runs install.sh as a new owner would, on a copy of the release's files.
 # Usage: scripts/installer-check.sh <image>
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: installer-check.sh <image>}"
 root="$(cd "$(dirname "$0")/.." && pwd)"

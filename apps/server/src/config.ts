@@ -8,6 +8,14 @@ import type { PushKeys } from "./push.ts";
 import type { ShipmailInbound } from "./shipmail-inbound.ts";
 
 const schema = z.object({
+  DINGHY_TELEMETRY: z
+    .string()
+    .default("true")
+    .transform((v) => v === "true"),
+  DO_NOT_TRACK: z
+    .string()
+    .default("0")
+    .transform((v) => v !== "0" && v !== "false"),
   DATABASE_URL: z.url(),
   // The worker's own login, because only that role can find work across workspaces.
   WORKER_DATABASE_URL: z.url().optional(),
@@ -198,6 +206,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     throw new Error("Set UPLOADS_ORIGIN to another host than PUBLIC_URL, or leave it unset.");
   }
   return config;
+}
+
+export function telemetryLocked(config: Config): boolean {
+  return config.DO_NOT_TRACK || !config.DINGHY_TELEMETRY;
 }
 
 export function pushKeysFromConfig(config: Config): PushKeys | undefined {

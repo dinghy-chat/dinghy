@@ -1121,6 +1121,20 @@
       "when": 1798576918872,
       "tag": "0159_cloud_email_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1798581283008,
+      "tag": "0160_installation_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1798581295962,
+      "tag": "0161_report_access",
+      "breakpoints": true
     }
   ]
 }

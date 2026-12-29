@@ -2,6 +2,7 @@
 # Installs Dinghy from compose.yaml as a new owner would, sends a message, and checks that the install
 # keeps its promises. Usage: scripts/install-check.sh <image>
 set -euo pipefail
+export DO_NOT_TRACK=1
 
 image="${1:?Usage: install-check.sh <image>}"
 project="dinghy-install-$$"

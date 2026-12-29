@@ -28,9 +28,9 @@ export const USAGE = `Usage:
       Makes a new key pair for the remote copy, and prints the private key once.
   chat init
       For the install's init service: writes the secrets, and leaves existing ones alone.
-  chat setup [--email <email>] [--name <name>] [--workspace <name>] [--origin <https://site>]
+  chat setup [--telemetry on|off] [--email <email>] [--name <name>] [--workspace <name>] [--origin <https://site>]
       Creates the owner, the workspace and the web push keys, and prints the widget snippet. It asks
-      for anything you leave out. It runs once.
+      for anything you leave out. It runs once. Use --telemetry off to skip daily usage reports.
   chat signups
       For the cloud: prints CSV of the owners of workspaces that wait for the cloud to open, with
       email, name, workspace and signup time. An account that has not created its workspace yet is

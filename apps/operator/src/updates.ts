@@ -32,6 +32,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "self-hosted-usage-reports",
+    date: "2026-12-29",
+    kind: "feature",
+    title: "Preview and control daily usage reports",
+    text: "On self-hosted servers, owners of the first workspace can see what Dinghy receives and turn reports on or off. Reports start off after an upgrade and on for new installations.",
+    docs: "self-hosting#usage-reports",
+    opens: { settings: "workspace" },
+  },
+  {
     id: "confirm-edited-suggestion",
     date: "2026-12-29",
     kind: "fix",
