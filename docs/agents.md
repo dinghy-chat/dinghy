@@ -65,7 +65,7 @@ Connect with **Full access**, then ask your coding agent to add Dinghy to the si
 
 The server also gives these steps as the MCP prompt `install`, with the optional arguments `framework` and `site`. Claude Code shows it as `/mcp__dinghy__install`. A Chats connection does not list it.
 
-The **Install** page in the operator app has a "Set up with an agent" row with a prompt to copy, in the words of Claude Code, Cursor or another MCP client. It holds these steps. To keep the agent careful later, add the block in [Tell your agent about Dinghy](#tell-your-agent-about-dinghy) to your site's `AGENTS.md` yourself.
+The **Install** page in the operator app has a **Use a coding agent** tab with a prompt to copy, in the words of Claude Code, Cursor or another MCP client. It holds these steps. To keep the agent careful later, add the block in [Tell your agent about Dinghy](#tell-your-agent-about-dinghy) to your site's `AGENTS.md` yourself.
 
 ## Answer chats
 
@@ -204,7 +204,7 @@ Labels sort conversations, such as `billing` or `bug`, so the team can filter th
 
 ## Pause all bots
 
-An owner or admin can pause every bot of a workspace with one switch, in **Settings > API & webhooks** or in the workspace menu. While paused, every reply, draft and `set_typing` from a key answers `bots_paused`, and a banner on every operator page says so, with who paused them and when. Owners and admins resume them from the banner. Reads, notes and handoffs still work, so a bot can still pass a conversation to people. A bot cannot pause or resume itself.
+Owners and admins can pause all bots in the workspace under **Settings > Bots, API & webhooks**. While paused, every reply, draft and `set_typing` from a key answers `bots_paused`, and a banner on every operator page says so, with who paused them and when. Owners and admins resume them from the banner. Reads, notes and handoffs still work, so a bot can still pass a conversation to people. A bot cannot pause or resume itself.
 
 ## Test a bot
 

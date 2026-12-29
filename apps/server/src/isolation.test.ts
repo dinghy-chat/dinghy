@@ -1805,11 +1805,6 @@ const ATTACKS: Record<string, Attack> = {
     expect((await as(anna, "GET", inWorkspace(b.id, "/get-started"))).status).toBe(404);
     expect((await as(anna, "GET", inWorkspace(a.id, "/get-started"))).status).toBe(200);
   },
-  "GET /v1/operator/workspaces/:workspaceId/welcome-chat": async ({ operator: as, anna, a, b }) => {
-    expect((await as(anna, "GET", inWorkspace(b.id, "/welcome-chat"))).status).toBe(404);
-    const own = await as(anna, "GET", inWorkspace(a.id, "/welcome-chat"));
-    expect(await own.json()).toEqual({ chat: null });
-  },
   "POST /v1/operator/workspaces/:workspaceId/get-started/dismiss": async ({
     operator: as,
     anna,

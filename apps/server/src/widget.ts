@@ -114,6 +114,7 @@ import { ButtonIndex, ButtonSchema, ChosenButtonSchema } from "./outbound-schema
 import type { VisitorPresence } from "./presence.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { limitByIp, type RateLimit, type Slots, tooManyRequests } from "./rate-limit.ts";
+import { type CopyVisitorReply, finishCopy } from "./reply-copy.ts";
 import type { SiteSignals } from "./setup.ts";
 import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs } from "./stream.ts";
 import { canonicalTimeZone, isTimeZone, MINUTE_SECONDS } from "./time.ts";
@@ -814,13 +815,21 @@ const fromChatPage = (
   ownOrigin !== undefined &&
   (origin === undefined || origin === ownOrigin);
 
+/**
+ * The site a request comes from. A browser leaves Origin out of a GET to the page's own server, as
+ * from Dinghy Cloud's app, and says so in a header that no page can set.
+ */
+const siteOrigin = (c: Context, ownOrigin: string | undefined) =>
+  c.req.header("origin") ??
+  (c.req.header("sec-fetch-site") === "same-origin" ? ownOrigin : undefined);
+
 /** Finds the workspace, checks the Origin header exactly, and answers CORS for the allowed site. */
 function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSignals) {
   return createMiddleware<{
     Variables: { workspace: WidgetWorkspace; widgetToken: WidgetToken };
   }>(async (c, next) => {
     const key = c.req.param("key");
-    const origin = c.req.header("origin");
+    const origin = siteOrigin(c, ownOrigin);
     if (key === undefined || !PUBLIC_KEY.test(key)) return forbidden();
     const token = widgetToken(c.req.header("authorization"));
     c.set("widgetToken", token);
@@ -830,7 +839,7 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
       c.set("workspace", found);
       return next();
     }
-    // A browser sends Origin on these requests. An unknown key gets the same answer as a bad site.
+    // An unknown key gets the same answer as a bad site.
     if (origin === undefined || token.kind === "link") return forbidden();
     const found = await widgetWorkspace(db, key);
     if (found === null) return forbidden();
@@ -890,6 +899,8 @@ interface Identified {
   expiresAt?: Date;
   /** Came through a reply email's link, on this server's own page. */
   link?: true;
+  /** The host site's ID for a signed-in user. */
+  userId?: string;
 }
 
 /** A browser's own token, a reply email's chat link, or a token the host site signed. */
@@ -995,6 +1006,7 @@ async function authenticate(
         visitorId: await signedInVisitor(tx, found.id, token.identity),
         signedIn: true,
         expiresAt: token.identity.expiresAt,
+        userId: token.identity.userId,
       };
   }
 }
@@ -1389,6 +1401,8 @@ interface WidgetOptions {
   notice: NoticeCloud | undefined;
   /** Who can take a new chat now, when the workspace assigns in turn. */
   whoCanTake: WhoCanTake;
+  /** Dinghy Cloud only. */
+  copyVisitorReply: CopyVisitorReply | undefined;
 }
 
 /** A person with several tabs open. */
@@ -1423,6 +1437,7 @@ export function registerWidgetRoutes(
     sites,
     notice,
     whoCanTake,
+    copyVisitorReply,
   }: WidgetOptions,
 ): void {
   const view = (workspaceId: string, message: VisitorMessage, senders = NO_SENDERS) =>
@@ -1512,39 +1527,47 @@ export function registerWidgetRoutes(
     if (checked === null) return c.json(UNAUTHORIZED, 401);
     const ipHash = hashIp(ipSecret, found.id, c.get("clientIp"));
     const online = await whoCanTake(found.id);
+    const copy =
+      checked.kind === "host"
+        ? ((await copyVisitorReply?.(found.id, checked.identity.userId, undefined)) ?? null)
+        : null;
     // One transaction from the token to the message, so a send costs one round of begin and commit.
     const result = await catchInvalidQuote(
       catchClosed(
-        withWorkspace(db, found.id, async (tx) => {
-          const identified = await authenticate(tx, found, checked);
-          if (identified === null) return UNKNOWN_TOKEN;
-          if (await isBlocked(tx, found.id, identified, ipHash)) return null;
-          await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
-          const { page, outboundIds, button, pageCampaign, ...input } = c.req.valid("json");
-          const fromPage =
-            pageCampaign === undefined
-              ? null
-              : await answerPageCampaign(tx, found.id, pageCampaign.id, {
-                  visitorId: identified.visitorId,
-                  language: pageCampaign.language ?? null,
-                });
-          const pressed =
-            fromPage !== null && pageCampaign?.button !== undefined
-              ? { outboundMessageId: fromPage, index: pageCampaign.button }
-              : button;
-          const appended = await appendVisitorReply(
-            tx,
-            found.id,
-            { kind: "visitor", visitorId: identified.visitorId },
-            { ...input, page: identified.link ? null : sitePage(page, c.req.header("origin")) },
-            online,
-            {
-              outboundIds: fromPage === null ? outboundIds : [...outboundIds, fromPage],
-              button: pressed,
-            },
-          );
-          return { ...appended, visitorId: identified.visitorId };
-        }),
+        finishCopy(copy, () =>
+          withWorkspace(db, found.id, async (tx) => {
+            await copy?.lock(tx);
+            const identified = await authenticate(tx, found, checked);
+            if (identified === null) return UNKNOWN_TOKEN;
+            if (await isBlocked(tx, found.id, identified, ipHash)) return null;
+            await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
+            const { page, outboundIds, button, pageCampaign, ...input } = c.req.valid("json");
+            const fromPage =
+              pageCampaign === undefined
+                ? null
+                : await answerPageCampaign(tx, found.id, pageCampaign.id, {
+                    visitorId: identified.visitorId,
+                    language: pageCampaign.language ?? null,
+                  });
+            const pressed =
+              fromPage !== null && pageCampaign?.button !== undefined
+                ? { outboundMessageId: fromPage, index: pageCampaign.button }
+                : button;
+            const appended = await appendVisitorReply(
+              tx,
+              found.id,
+              { kind: "visitor", visitorId: identified.visitorId },
+              { ...input, page: identified.link ? null : sitePage(page, c.req.header("origin")) },
+              online,
+              {
+                outboundIds: fromPage === null ? outboundIds : [...outboundIds, fromPage],
+                button: pressed,
+              },
+            );
+            if (appended.created) await copy?.apply(tx, appended.message);
+            return { ...appended, visitorId: identified.visitorId };
+          }),
+        ),
       ),
     );
     if (result === UNKNOWN_TOKEN) return c.json(UNAUTHORIZED, 401);
@@ -1569,7 +1592,7 @@ export function registerWidgetRoutes(
     const found = c.get("workspace");
     const { key } = c.req.valid("param");
     const token = c.get("widgetToken");
-    const origin = c.req.header("origin") ?? "";
+    const origin = siteOrigin(c, ownOrigin) ?? "";
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);
     const { after, newest } = c.req.valid("query");
@@ -1725,21 +1748,30 @@ export function registerWidgetRoutes(
                   );
               // Not created, so the stored object goes.
               if (wait !== null) return { created: false as const, wait };
-              return withWorkspace(db, found.id, (tx) =>
-                appendVisitorReply(
-                  tx,
-                  found.id,
-                  { kind: "visitor", visitorId: identified.visitorId },
-                  {
-                    clientId,
-                    attachment,
-                    page: identified.link ? null : sitePage(page, c.req.header("origin")),
-                    replyToMessageId,
-                  },
-                  online,
-                  undefined,
-                  limits,
-                ),
+              const copy =
+                identified.userId === undefined
+                  ? null
+                  : ((await copyVisitorReply?.(found.id, identified.userId, attachment)) ?? null);
+              return finishCopy(copy, () =>
+                withWorkspace(db, found.id, async (tx) => {
+                  await copy?.lock(tx);
+                  const appended = await appendVisitorReply(
+                    tx,
+                    found.id,
+                    { kind: "visitor", visitorId: identified.visitorId },
+                    {
+                      clientId,
+                      attachment,
+                      page: identified.link ? null : sitePage(page, c.req.header("origin")),
+                      replyToMessageId,
+                    },
+                    online,
+                    undefined,
+                    limits,
+                  );
+                  if (appended.created) await copy?.apply(tx, appended.message);
+                  return appended;
+                }),
               );
             },
             c.get("clientIp"),

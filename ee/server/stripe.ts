@@ -52,6 +52,7 @@ export const stripeSubscription = z
     customer: z.string(),
     status: z.string(),
     pause_collection: pause,
+    schedule: z.string().nullish(),
     // Newer API versions keep the period on each item.
     current_period_end: z.number().optional(),
     cancel_at_period_end: z.boolean().optional(),

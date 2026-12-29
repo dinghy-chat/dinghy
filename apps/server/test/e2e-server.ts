@@ -88,7 +88,7 @@ export async function startE2EServer(
     /** The cloud's settings, or a function that makes them once the database exists. */
     cloud?:
       | CloudSettings
-      | ((databases: { db: Database; owner: Database }) => Promise<CloudSettings>);
+      | ((server: { db: Database; owner: Database; apiOrigin: string }) => Promise<CloudSettings>);
     /** Answers OAuth client metadata URLs, so a test needs no network. */
     fetchClientDocument?: FetchClientDocument;
     /** Receives email at addresses of this domain. */
@@ -192,7 +192,7 @@ export async function startE2EServer(
   // Moves forward, so every image URL handed out so far has expired.
   let imageClockMs = 0;
   app = createApp({
-    cloud: typeof cloud === "function" ? await cloud({ db, owner }) : cloud,
+    cloud: typeof cloud === "function" ? await cloud({ db, owner, apiOrigin }) : cloud,
     // Every browser here shares one address, and sends more than any person does.
     limitScale: 1000,
     alerts: { push, telegram, emailAvailable, secret: AUTH_SECRET },

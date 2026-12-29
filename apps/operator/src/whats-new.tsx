@@ -156,7 +156,7 @@ export function WhatsNew({ operatorId, ...places }: { operatorId: string } & Pla
       >
         <Icon name="gift" size={20} />
         <span className="help-text">{t("whatsNew")}</span>
-        {unseen > 0 && <i className="whats-new-dot" aria-hidden="true" />}
+        {unseen > 0 && <i className="unseen-dot" aria-hidden="true" />}
       </button>
       {freshCount !== null && (
         <UpdatesSheet freshCount={freshCount} places={places} onClose={() => setFreshCount(null)} />

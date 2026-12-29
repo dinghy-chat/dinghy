@@ -259,7 +259,7 @@ export function Thread({
     if (
       hasConversation &&
       clicked &&
-      (focused === document.body || focused?.matches('.row[aria-current="true"], .chat-with-us'))
+      (focused === document.body || focused?.matches('.row[aria-current="true"]'))
     ) {
       focusComposer();
     }

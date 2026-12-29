@@ -7,6 +7,27 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - In the mobile apps, a wave rises over the inbox when you switch workspaces. It shows the new workspace's logo and name for a moment, then falls to show its inbox. With Reduce Motion on, it only fades.
+- The workspace switcher no longer shows **Pause all bots**. Owners and admins can still pause bots in **Settings > Bots, API & webhooks**.
+- On Dinghy Cloud, owners can ask for one reminder if they leave checkout. Tips now follow what the team has tried, including Campaigns and Analytics. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.
+- The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
+- The pictures in the docs show the same coffee shop and the current app, and the [operator guide](docs/operator-guide.md#the-other-settings) describes the **Install** page as it is now.
+
+## [0.101.0] - 2026-12-29
+
+### Changed
+
+- On Dinghy Cloud, **Chat with us** in the sidebar opens Dinghy's own chat widget over the page you are on, in place of your inbox. The workspace's first owner goes on with the chat that Dinghy's founder started in the inbox, and each message shows in both places. A teammate gets a chat of their own, and a red dot on the button shows a new reply.
+- The founder's first message in a new Dinghy Cloud workspace says that visitors' messages arrive in the inbox, as the same message now also shows in the widget.
+- A workspace can add its Dinghy server's own address as an allowed site, and the widget then works on a page of that server. The browser sends no `Origin` header with some of those requests, so the widget API refused them.
+- Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
+
+### Removed
+
+- API: `GET /v1/operator/workspaces/{workspaceId}/welcome-chat`, which 0.100.0 added for the app's own use.
+
+### Fixed
+
+- Inbox links now open the same workspace even when no conversation is selected. After you switch workspaces, Back returns to the previous workspace and its open conversation.
 
 ## [0.100.0] - 2026-12-29
 
@@ -1582,7 +1603,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...HEAD
+[0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/dinghy-chat/dinghy/compare/v0.99.1...v0.100.0
 [0.99.1]: https://github.com/dinghy-chat/dinghy/compare/v0.99.0...v0.99.1
 [0.99.0]: https://github.com/dinghy-chat/dinghy/compare/v0.98.0...v0.99.0

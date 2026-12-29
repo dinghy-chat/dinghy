@@ -224,6 +224,9 @@ export const operator = pgTable("operator", {
   // without email. The first link that goes by email sets it, once, and signs out the earlier
   // sessions. Nothing ever sets it back.
   emailProven: boolean("email_proven").notNull().default(true),
+  // One checkout reminder per person. Space optional messages across all their workspaces.
+  lastTipAt: timestamp("last_tip_at", { withTimezone: true }),
+  checkoutRemindedAt: timestamp("checkout_reminded_at", { withTimezone: true }),
   image: text("image"),
   // Part of the picture's address, so a new upload gets a new address past every cache. Null with
   // no picture.
@@ -317,6 +320,8 @@ export const workspaceMember = pgTable(
     alertPauseAway: boolean("alert_pause_away").notNull().default(false),
     // Cloud only. The member followed the stop link in an onboarding email. Billing emails still go.
     onboardingStoppedAt: timestamp("onboarding_stopped_at", { withTimezone: true }),
+    productUpdates: boolean("product_updates").notNull().default(false),
+    tipTopics: text("tip_topics").array().notNull().default(sql`'{}'::text[]`),
     // The member hid the Get started steps.
     getStartedDismissedAt: timestamp("get_started_dismissed_at", { withTimezone: true }),
     // When a new chat last went to them in turn. The next one goes to the oldest turn.
@@ -1607,41 +1612,54 @@ export const webhookDelivery = pgTable(
 );
 
 /** Cloud only. A workspace's Stripe billing. Stripe holds the truth, and this copies it. */
-export const subscription = pgTable("subscription", {
-  workspaceId: workspaceId().primaryKey(),
-  stripeCustomerId: text("stripe_customer_id").notNull(),
-  stripeSubscriptionId: text("stripe_subscription_id"),
-  // Only a paid subscription changes the workspace's limits.
-  plan: text("plan", { enum: ["cloud", "plus", "business"] })
-    .notNull()
-    .default("cloud"),
-  // Stripe's own status, such as active or past_due.
-  status: text("status"),
-  currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
-  // The owner canceled, and service ends with the paid period.
-  cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
-  // The first time a payment cleared. A signup that never paid has no lifecycle to run.
-  paidAt: timestamp("paid_at", { withTimezone: true }),
-  // The first failed payment of a run of failures. A repeat keeps it, and a payment clears it.
-  paymentFailedAt: timestamp("payment_failed_at", { withTimezone: true }),
-  // The widget is off and operators cannot write from here on. Deletion follows after 90 days.
-  readOnlyAt: timestamp("read_only_at", { withTimezone: true }),
-  // A worker holds this row until then, so two workers do not act on it at once.
-  claimedUntil: timestamp("claimed_until", { withTimezone: true }),
-  // Part of the Checkout create's idempotency key, and tagged on each session it makes. Requests at
-  // the same moment share one key, so Stripe makes one session.
-  checkoutAttempt: integer("checkout_attempt").notNull().default(0),
-  // A create under the current attempt got a 5xx, whose session Stripe may still have made. The
-  // attempt moves on only once a session tagged with it turns up, or after 10 minutes without one.
-  checkoutFailedAt: timestamp("checkout_failed_at", { withTimezone: true }),
-  // The workspace is deleted and the worker has expired its Checkouts and canceled its
-  // subscriptions since, so the purge may remove this row.
-  billingClearedAt: timestamp("billing_cleared_at", { withTimezone: true }),
-  // Each write adds one, so a slow webhook cannot overwrite a newer state that it did not read.
-  revision: integer("revision").notNull().default(0),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const subscription = pgTable(
+  "subscription",
+  {
+    workspaceId: workspaceId().primaryKey(),
+    stripeCustomerId: text("stripe_customer_id").notNull(),
+    stripeSubscriptionId: text("stripe_subscription_id"),
+    // Only a paid subscription changes the workspace's limits.
+    plan: text("plan", { enum: ["cloud", "plus", "business"] })
+      .notNull()
+      .default("cloud"),
+    // Stripe's own status, such as active or past_due.
+    status: text("status"),
+    currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
+    // The owner canceled, and service ends with the paid period.
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    // The first time a payment cleared. A signup that never paid has no lifecycle to run.
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    // The first failed payment of a run of failures. A repeat keeps it, and a payment clears it.
+    paymentFailedAt: timestamp("payment_failed_at", { withTimezone: true }),
+    // The widget is off and operators cannot write from here on. Deletion follows after 90 days.
+    readOnlyAt: timestamp("read_only_at", { withTimezone: true }),
+    // A worker holds this row until then, so two workers do not act on it at once.
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    nextUsageCheck: timestamp("next_usage_check", { withTimezone: true }).notNull().defaultNow(),
+    storageWarning: boolean("storage_warning").notNull().default(false),
+    seatWarning: boolean("seat_warning").notNull().default(false),
+    // Part of the Checkout create's idempotency key, and tagged on each session it makes. Requests at
+    // the same moment share one key, so Stripe makes one session.
+    checkoutAttempt: integer("checkout_attempt").notNull().default(0),
+    // A create under the current attempt got a 5xx, whose session Stripe may still have made. The
+    // attempt moves on only once a session tagged with it turns up, or after 10 minutes without one.
+    checkoutFailedAt: timestamp("checkout_failed_at", { withTimezone: true }),
+    // The workspace is deleted and the worker has expired its Checkouts and canceled its
+    // subscriptions since, so the purge may remove this row.
+    billingClearedAt: timestamp("billing_cleared_at", { withTimezone: true }),
+    // Each write adds one, so a slow webhook cannot overwrite a newer state that it did not read.
+    revision: integer("revision").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("subscription_usage_idx")
+      .on(table.nextUsageCheck)
+      .where(
+        sql`${table.status} in ('active', 'trialing') and ${table.readOnlyAt} is null and not ${table.cancelAtPeriodEnd}`,
+      ),
+  ],
+);
 
 export const lifecycleEmailKind = pgEnum("lifecycle_email_kind", [
   "ready",
@@ -1660,6 +1678,20 @@ export const lifecycleEmailKind = pgEnum("lifecycle_email_kind", [
   "deletion_30",
   "deletion_7",
   "deleted",
+  "checkout",
+  "campaigns",
+  "analytics",
+  "week_six",
+  "week_eight",
+  "updates",
+  "quiet",
+  "lost",
+  "inviteexpiry",
+  "seats",
+  "storage",
+  "up",
+  "down",
+  "undo",
 ]);
 
 /**
@@ -1672,6 +1704,8 @@ export const lifecycleEmail = pgTable(
   {
     workspaceId: workspaceId(),
     kind: lifecycleEmailKind("kind").notNull(),
+    targetId: uuid("target_id"),
+    plan: text("plan", { enum: ["cloud", "plus", "business"] }),
     occurrenceAt: timestamp("occurrence_at", { withTimezone: true }).notNull(),
     dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
     // A worker holds this row until then, so two workers do not send it at once.

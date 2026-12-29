@@ -1148,8 +1148,11 @@ export const getMeta = () => call<Meta>("/v1/meta");
 export const signUp = (email: string, plan?: Plan) =>
   post<{ ok: true }>("/v1/signup", { email, plan });
 /** Cloud signup's second step. It also sets the operator's name. */
-export const createWorkspace = (name: string, workspaceName: string) =>
-  post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName });
+export const createWorkspace = (
+  name: string,
+  workspaceName: string,
+  emails?: { reminderPlan?: string; productUpdates: boolean },
+) => post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName, ...emails });
 export const startCheckout = (workspaceId: string, plan?: Plan) =>
   post<{ url: string }>(
     `/v1/operator/workspaces/${workspaceId}/checkout${plan ? `?plan=${plan}` : ""}`,
@@ -1240,6 +1243,11 @@ export function workspaceApi(workspaceId: string) {
     createInvite: (email: string, role: "admin" | "member") =>
       post<PendingInvite & { token: string | null }>(`${base}/invites`, { email, role }),
     revokeInvite: (id: string) => call<{ ok: true }>(`${base}/invites/${id}`, { method: "DELETE" }),
+    /** On Dinghy Cloud: Dinghy's own widget key and this operator's token for it, or null. */
+    supportChat: () =>
+      call<{ chat: { key: string; token: string; isInInbox: boolean } | null }>(
+        `${base}/support-chat`,
+      ),
     settings: () => call<WorkspaceSettings>(`${base}/settings`),
     setOrigins: (allowedOrigins: string[]) =>
       patch<WorkspaceSettings>(`${base}/settings`, { allowedOrigins }),
@@ -1263,9 +1271,6 @@ export function workspaceApi(workspaceId: string) {
         sites: { origin: string; lastSeenAt: string | null }[];
       }>(`${base}/install/check`),
     getStarted: () => call<GetStarted>(`${base}/get-started`),
-    /** The chat with Dinghy's founder, or null when a reply would reach nobody. */
-    welcomeChat: () =>
-      call<{ chat: { id: string; status: "open" | "closed" } | null }>(`${base}/welcome-chat`),
     dismissGetStarted: () => post<{ ok: true }>(`${base}/get-started/dismiss`, {}),
     /** Writes as a new test visitor, whose conversation reaches the Inbox like a real one. */
     sendTestMessage: (body: string) =>

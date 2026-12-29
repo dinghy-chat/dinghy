@@ -28,6 +28,7 @@ import {
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { verifyHostToken } from "../../apps/server/src/identity.ts";
 import { appendMessage } from "../../apps/server/src/messages.ts";
 import { createRateLimit } from "../../apps/server/src/rate-limit.ts";
 import { localStore, type ObjectStore, smallKey } from "../../apps/server/src/storage.ts";
@@ -47,8 +48,8 @@ import { cloudRequests } from "./test/requests.ts";
 import type { WelcomeSettings } from "./welcome.ts";
 
 const WELCOME =
-  "Hi, I'm Julien, the founder of Dinghy. This is where you'll read and answer messages from " +
-  "your website visitors. Reply here and it comes to my own Dinghy inbox. I read every reply, so " +
+  "Hi, I'm Julien, the founder of Dinghy. Messages from your website visitors will arrive in " +
+  "your inbox, like this one. Reply and it comes to my own Dinghy inbox. I read every reply, so " +
   "tell me what you need or what feels confusing.";
 /** Room for a small image and not much more, so the image limit can refuse a copy. */
 const MAX_STORED_BYTES = 10_000;
@@ -184,6 +185,7 @@ beforeAll(async () => {
     db,
     logger,
     valkey,
+    publicUrl: PUBLIC_URL,
     trustedProxyHops: 1,
     limitScale: 100,
     alerts: { emailAvailable: true, secret: AUTH_SECRET },
@@ -194,7 +196,7 @@ beforeAll(async () => {
       port: typeof address === "object" && address !== null ? address.port : 0,
     },
   };
-  dinghy = await createWorkspace(db, "Dinghy", []);
+  dinghy = await createWorkspace(db, "Dinghy", [PUBLIC_URL]);
   const bootstrap = createApp(shared);
   julien = await signedInOperator({
     app: bootstrap,
@@ -858,45 +860,6 @@ describe("alerts and analytics", () => {
   });
 });
 
-describe("the way back to a welcome chat", () => {
-  const find = async (one: Customer) => {
-    const response = await request(early, "GET", inWorkspace(one.workspaceId, "/welcome-chat"), {
-      cookie: one.cookie,
-    });
-    expect(response.status).toBe(200);
-    return (await response.json()) as { chat: { id: string; status: string } | null };
-  };
-
-  test("names the chat, open or closed, and only while a reply reaches the founder", async () => {
-    const acme = await signUp(early);
-    const { customerConversationId: id, founderConversationId } = await linkOf(acme.workspaceId);
-    expect(await find(acme)).toEqual({ chat: { id, status: "open" } });
-
-    const chat = inWorkspace(acme.workspaceId, `/conversations/${id}`);
-    const { cookie } = acme;
-    const closing = await request(early, "PATCH", chat, { cookie, body: { status: "closed" } });
-    expect(closing.status).toBe(200);
-    expect(await find(acme)).toEqual({ chat: { id, status: "closed" } });
-
-    const guest = and(
-      eq(visitor.workspaceId, acme.workspaceId),
-      eq(visitor.userId, "dinghy-welcome"),
-    );
-    await owner.update(visitor).set({ blockedAt: new Date() }).where(guest);
-    expect(await find(acme)).toEqual({ chat: null });
-    await owner.update(visitor).set({ blockedAt: null }).where(guest);
-
-    const deleting = inWorkspace(dinghy.id, `/conversations/${founderConversationId}`);
-    await owner
-      .update(workspaceMember)
-      .set({ role: "owner" })
-      .where(eq(workspaceMember.operatorId, julien.id));
-    const deleted = await request(early, "DELETE", deleting, { cookie: julien.cookie });
-    expect(deleted.status).toBe(200);
-    expect(await find(acme)).toEqual({ chat: null });
-  });
-});
-
 /** The subscription ended: the workspace is read-only. */
 const endSubscription = (workspaceId: string) =>
   owner
@@ -1057,5 +1020,223 @@ describe("when the new workspace stops taking messages", () => {
         .from(welcomeLink)
         .where(eq(welcomeLink.customerWorkspaceId, acme.workspaceId)),
     ).toEqual([]);
+  });
+});
+
+describe("the chat with Dinghy's team in the app", () => {
+  interface SupportChat {
+    chat: { key: string; token: string; isInInbox: boolean } | null;
+  }
+  const supportChat = async (server: App, cookie: string, workspaceId: string) => {
+    const response = await request(server, "GET", inWorkspace(workspaceId, "/support-chat"), {
+      cookie,
+    });
+    return { status: response.status, body: (await response.json()) as SupportChat };
+  };
+
+  /** The owner's token for Dinghy's widget, and calls to the widget API as the app makes them. */
+  const inWidget = async (acme: Customer) => {
+    const { body } = await supportChat(early, acme.cookie, acme.workspaceId);
+    const authorization = `Bearer ${body.chat?.token}`;
+    const base = `/v1/widget/${dinghy.publicKey}`;
+    return {
+      send: (text: string, clientId: string = randomUUID()) =>
+        early.request(`${base}/messages`, {
+          method: "POST",
+          headers: { origin: PUBLIC_URL, authorization, "content-type": "application/json" },
+          body: JSON.stringify({ clientId, body: text }),
+        }),
+      sendImage: () =>
+        early.request(`${base}/uploads?clientId=${randomUUID()}`, {
+          method: "POST",
+          headers: { origin: PUBLIC_URL, authorization, "content-type": "image/png" },
+          body: PNG as Uint8Array<ArrayBuffer>,
+        }),
+      read: async () => {
+        const response = await early.request(`${base}/messages`, {
+          headers: { "sec-fetch-site": "same-origin", authorization },
+        });
+        expect(response.status).toBe(200);
+        return (await response.json()) as { messages: { body: string | null }[] };
+      },
+    };
+  };
+  /** Each message's text, and whether a visitor wrote it. */
+  const linesOf = async (workspaceId: string, conversationId: string) =>
+    (await messagesIn(workspaceId, conversationId))
+      .filter((one) => one.kind !== "closed" && one.kind !== "reopened")
+      .map((one) => [one.body, one.authorVisitorId !== null]);
+
+  test("the owner goes on with the welcome chat, and both places show every message", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    await reply(
+      early,
+      acme.cookie,
+      acme.workspaceId,
+      link.customerConversationId,
+      "From the inbox",
+    );
+    const { body } = await supportChat(early, acme.cookie, acme.workspaceId);
+    expect(body.chat?.isInInbox).toBe(true);
+
+    const widget = await inWidget(acme);
+    expect((await widget.read()).messages.map((one) => one.body)).toEqual([
+      WELCOME,
+      "From the inbox",
+    ]);
+    const clientId = randomUUID();
+    expect((await widget.send("From the widget", clientId)).status).toBe(201);
+    // A retry writes nothing on either side.
+    expect((await widget.send("From the widget", clientId)).status).toBe(200);
+    await reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Got both");
+
+    expect(await linesOf(dinghy.id, link.founderConversationId)).toEqual([
+      [WELCOME, false],
+      ["From the inbox", true],
+      ["From the widget", true],
+      ["Got both", false],
+    ]);
+    expect(await linesOf(acme.workspaceId, link.customerConversationId)).toEqual([
+      [WELCOME, true],
+      ["From the inbox", false],
+      ["From the widget", false],
+      ["Got both", true],
+    ]);
+    // In the inbox it is the owner's own reply.
+    const inInbox = await messagesIn(acme.workspaceId, link.customerConversationId);
+    expect(inInbox.find((one) => one.body === "From the widget")?.authorOperatorId).toBe(
+      acme.operatorId,
+    );
+  });
+
+  test("the welcome chat keeps its contact, so no reply also goes by the widget's email", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    expect((await (await inWidget(acme)).send("Hello")).status).toBe(201);
+    const [guest] = await owner
+      .select({ name: visitor.name, email: visitor.email })
+      .from(conversation)
+      .innerJoin(visitor, eq(visitor.id, conversation.visitorId))
+      .where(eq(conversation.id, link.founderConversationId));
+    expect(guest).toEqual({ name: "Ana, Acme", email: null });
+  });
+
+  test("an image from the widget reaches the inbox as a file of that workspace", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    expect((await (await inWidget(acme)).sendImage()).status).toBe(201);
+    const image = (await messagesIn(acme.workspaceId, link.customerConversationId)).at(-1);
+    expect(image).toMatchObject({ kind: "image", authorOperatorId: acme.operatorId });
+    const [file] = await owner
+      .select({ storageKey: attachment.storageKey })
+      .from(attachment)
+      .where(eq(attachment.messageId, image?.id ?? ""));
+    expect(file?.storageKey.startsWith(`${acme.workspaceId}/`)).toBe(true);
+  });
+
+  test("a message from the widget reopens the chat that the owner closed", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    await owner
+      .update(conversation)
+      .set({ status: "closed" })
+      .where(eq(conversation.id, link.customerConversationId));
+    expect((await (await inWidget(acme)).send("One more thing")).status).toBe(201);
+    const [chat] = await owner
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, link.customerConversationId));
+    expect(chat?.status).toBe("open");
+  });
+
+  test("an edit or a delete in the inbox reaches what the owner wrote in the widget", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const widget = await inWidget(acme);
+    await widget.send("Helo");
+    const written = (await messagesIn(acme.workspaceId, link.customerConversationId)).at(-1);
+    const path = inWorkspace(
+      acme.workspaceId,
+      `/conversations/${link.customerConversationId}/messages/${written?.id}`,
+    );
+    const edited = await request(early, "PATCH", path, {
+      cookie: acme.cookie,
+      body: { body: "Hello" },
+    });
+    expect(edited.status).toBe(200);
+    expect((await messagesIn(dinghy.id, link.founderConversationId)).at(-1)?.body).toBe("Hello");
+    expect((await request(early, "DELETE", path, { cookie: acme.cookie })).status).toBe(200);
+    expect(
+      (await messagesIn(dinghy.id, link.founderConversationId)).at(-1)?.deletedAt,
+    ).not.toBeNull();
+  });
+
+  test("messages that cross from the widget and the founder all go and are all copied", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const widget = await inWidget(acme);
+    const sent = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => [
+        widget.send(`Ana ${i}`),
+        reply(early, julien.cookie, dinghy.id, link.founderConversationId, `Julien ${i}`),
+        reply(early, acme.cookie, acme.workspaceId, link.customerConversationId, `Inbox ${i}`),
+      ]).flat(),
+    );
+    expect(sent.map((one) => one.status)).toEqual(sent.map(() => 201));
+    expect(await linesOf(dinghy.id, link.founderConversationId)).toHaveLength(1 + 24);
+    expect(await linesOf(acme.workspaceId, link.customerConversationId)).toHaveLength(1 + 24);
+  });
+
+  test("a teammate gets a chat of their own", async () => {
+    const acme = await signUp(early, "Acme Support");
+    const bo = await signedInOperator({
+      app: early,
+      auth,
+      owner,
+      name: "Bo",
+      workspaceId: acme.workspaceId,
+    });
+    const { status, body } = await supportChat(early, bo.cookie, acme.workspaceId);
+    expect(status).toBe(200);
+    expect(body.chat).toMatchObject({ key: dinghy.publicKey, isInInbox: false });
+    expect(
+      await verifyHostToken(body.chat?.token ?? "", dinghy.signingSecret, dinghy.publicKey),
+    ).toMatchObject({
+      userId: bo.id,
+      name: "Bo",
+      email: bo.email,
+      attributes: { company: "Acme Support", role: "owner" },
+    });
+    // The answer never holds the secret that signs the token.
+    expect(JSON.stringify(body)).not.toContain(dinghy.signingSecret);
+  });
+
+  test("opens from the app, whose browser sends no Origin with a read", async () => {
+    const acme = await signUp(early);
+    const { body } = await supportChat(early, acme.cookie, acme.workspaceId);
+    const statusOf = async (headers: Record<string, string>) => {
+      const response = await early.request(`/v1/widget/${dinghy.publicKey}/me`, {
+        headers: { authorization: `Bearer ${body.chat?.token}`, ...headers },
+      });
+      return response.status;
+    };
+    expect(await statusOf({ "sec-fetch-site": "same-origin" })).toBe(200);
+    expect(await statusOf({ "sec-fetch-site": "cross-site" })).toBe(403);
+    expect(await statusOf({})).toBe(403);
+  });
+
+  test("is off until Dinghy's workspace allows the app as a site", async () => {
+    const acme = await signUp(early);
+    const allow = (allowedOrigins: string[]) =>
+      owner.update(workspace).set({ allowedOrigins }).where(eq(workspace.id, dinghy.id));
+    await allow(["https://dinghy.chat"]);
+    try {
+      const { status, body } = await supportChat(early, acme.cookie, acme.workspaceId);
+      expect(status).toBe(200);
+      expect(body).toEqual({ chat: null });
+    } finally {
+      await allow([PUBLIC_URL]);
+    }
   });
 });

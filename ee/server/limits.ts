@@ -14,7 +14,7 @@ import type { Limits, StreamKind } from "../../apps/server/src/limits.ts";
 import { createSlots } from "../../apps/server/src/rate-limit.ts";
 import { PLANS } from "../plans.ts";
 
-const BYTES_PER_GB = 1_000_000_000;
+export const BYTES_PER_GB = 1_000_000_000;
 
 export async function workspacePlan(tx: Transaction, workspaceId: string) {
   const [row] = await tx
@@ -59,7 +59,7 @@ export async function memberCount(tx: Transaction, workspaceId: string): Promise
 }
 
 /** Members, and the open invites that could still become members. */
-export async function seatsTaken(tx: Transaction, workspaceId: string): Promise<number> {
+export async function seatsTaken(tx: Transaction, workspaceId: string, at?: Date): Promise<number> {
   const [pending] = await tx
     .select({ n: count() })
     .from(invite)
@@ -68,14 +68,14 @@ export async function seatsTaken(tx: Transaction, workspaceId: string): Promise<
         eq(invite.workspaceId, workspaceId),
         isNull(invite.usedAt),
         isNull(invite.revokedAt),
-        gt(invite.expiresAt, sql`now()`),
+        gt(invite.expiresAt, at ?? sql`now()`),
       ),
     );
   return (await memberCount(tx, workspaceId)) + (pending?.n ?? 0);
 }
 
 /** The chat's images and files, and the ones an import brought from another tool. */
-async function storedBytes(tx: Transaction, workspaceId: string): Promise<number> {
+export async function storedBytes(tx: Transaction, workspaceId: string): Promise<number> {
   const [chat] = await tx
     .select({ bytes: sum(attachment.byteSize) })
     .from(attachment)

@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "../../../ee/operator/billing.tsx";
+import { useSupportChat } from "../../../ee/operator/support-chat.ts";
 import { AnalyticsPage } from "./analytics.tsx";
 import { type Me, workspaceApi } from "./api.ts";
 import { pauseBots } from "./bots.tsx";
@@ -10,7 +11,7 @@ import { ContactsPage } from "./contacts.tsx";
 import { DemoStrip } from "./demo-strip.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
-import { currentZone, mailtoHref } from "./format.ts";
+import { currentZone } from "./format.ts";
 import { GetStarted, isStepsSettled } from "./get-started.tsx";
 import { GullPane } from "./gull.tsx";
 import {
@@ -60,8 +61,7 @@ function viewInAddress(): { view: View; itemId: string | null } {
 
 /**
  * The address of a view other than Settings, so a reload or a copied link opens the same screen.
- * A page's names the workspace. The Inbox's names its filter, and an open conversation with its
- * workspace.
+ * The Inbox keeps its workspace and filters even when no conversation is open.
  */
 function viewAddress(
   view: Exclude<View, "settings">,
@@ -73,10 +73,8 @@ function viewAddress(
     return `${path}?workspace=${workspaceId}`;
   }
   const url = new URL("/", location.origin);
-  if (selected !== null) {
-    url.searchParams.set("workspace", workspaceId);
-    url.searchParams.set("conversation", selected);
-  }
+  url.searchParams.set("workspace", workspaceId);
+  if (selected !== null) url.searchParams.set("conversation", selected);
   return filterAddress(filter, url.href);
 }
 
@@ -161,6 +159,7 @@ export function Inbox({
   const composer = useComposerEditor("draft");
   const [leavingShift, setLeavingShift] = useState(false);
   const api = useMemo(() => workspaceApi(workspaceId), [workspaceId]);
+  const supportChat = useSupportChat(api, me);
   useDeviceSync();
   const [filter, setFilter] = useState(() => filterInAddress());
   const [query, setQuery] = useState("");
@@ -286,7 +285,15 @@ export function Inbox({
   // them and Back does not step through each one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a filter writes its own address.
   useEffect(() => {
-    if (view === "settings") return;
+    if (view === "settings") {
+      // Older bookmarks can omit the workspace. Keep page options such as Billing's plan comparison.
+      const url = new URL(location.href);
+      if (url.searchParams.get("workspace") !== workspaceId) {
+        url.searchParams.set("workspace", workspaceId);
+        replaceAddress(url.href);
+      }
+      return;
+    }
     const address = viewAddress(view, workspaceId, { selected, itemId, filter: shownFilter });
     if (address !== here()) replaceAddress(address);
   }, [view, workspaceId, selected, itemId]);
@@ -318,29 +325,6 @@ export function Inbox({
       setSelected(conversationId);
       showFilter({ ...shownFilter, status: conversationStatus });
     });
-
-  /**
-   * Opens the chat with Dinghy's founder, and reopens a closed one. An email takes its place when
-   * that chat cannot take a message.
-   */
-  const chatWithUs = async (address: string) => {
-    try {
-      const { chat } = await api.welcomeChat();
-      // A read-only workspace still replies there, but cannot reopen it.
-      if (chat === null || suspended || (chat.status === "closed" && readOnly)) {
-        location.href = mailtoHref(address);
-        return;
-      }
-      if (chat.status === "closed") await api.setStatus(chat.id, "open");
-      openConversation(chat.id, "open");
-      if (!matchMedia("(pointer: fine)").matches) return;
-      // The open chat does not load again, so its reply takes the caret now.
-      if (view === "inbox" && chat.id === selectedNow.current) focusComposer();
-      setClicked(chat.id);
-    } catch {
-      toast("actionFailed", false);
-    }
-  };
 
   /**
    * Opens a row's conversation as J, K and a close do. It selects the conversation itself, as a
@@ -442,15 +426,10 @@ export function Inbox({
           waiting={waiting}
           waitingBy={{ ...data.waitingElsewhere, [workspaceId]: waiting }}
           liveCount={data.liveCount}
-          botsPaused={botsPaused}
-          onBotsPaused={setBotsPaused}
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />
           }
-          welcomeShown={
-            view === "inbox" && data.conversations.some((row) => row.id === selected && row.welcome)
-          }
-          onChatWithUs={me.contact === null ? null : chatWithUs.bind(null, me.contact)}
+          supportChat={supportChat}
           onGoAway={data.isTeam && isWritable ? () => setLeavingShift(true) : null}
           onWaiting={showWaiting}
           onToggleNav={(collapse) => {

@@ -101,11 +101,11 @@ test("a write refused as read-only shows the banner, when the page missed the ch
 test("the owner's Billing page shows the plan, the card and the invoices, and opens Stripe's portal", async ({
   page,
 }) => {
-  await paidWorkspace(page, "Busy Shop");
+  const workspaceId = await paidWorkspace(page, "Busy Shop");
   // The site's signup button opens the app for an owner who has signed up already.
   await page.goto(`${server.apiOrigin}/signup`);
   await expect(page.getByRole("heading", { name: "Busy Shop" })).toBeVisible();
-  await expect(page).toHaveURL(`${server.apiOrigin}/`);
+  await expect(page).toHaveURL(`${server.apiOrigin}/?workspace=${workspaceId}`);
   await openSettings(page, "Billing");
   const plan = page.getByRole("region", { name: "Cloud", exact: true });
   await expect(plan).toContainText("$9");

@@ -41,6 +41,7 @@ interface FakeSubscription {
   customer: string;
   status: string;
   current_period_end: number;
+  schedule?: string;
   items: { data: [{ price: ReturnType<typeof priceFor> }] };
   cancel_at_period_end?: boolean;
   cancel_at?: number | null;
@@ -65,6 +66,7 @@ export async function startFakeStripe() {
   let next = 0;
   const customers: string[] = [];
   const sessions = new Map<string, FakeSession>();
+  const schedules = new Map<string, unknown>();
   const subscriptions = new Map<string, FakeSubscription>();
   const replies = new Map<string, { params: string; reply: [number, unknown] }>();
   const counts = { subscriptionFetches: 0, cancels: 0 };
@@ -178,7 +180,10 @@ export async function startFakeStripe() {
       return [200, { data }];
     }
     if (method === "GET" && path.startsWith("/v1/prices/")) {
-      return [200, PRICE];
+      return [200, priceFor(path.slice("/v1/prices/".length))];
+    }
+    if (method === "GET" && path.startsWith("/v1/subscription_schedules/")) {
+      return [200, schedules.get(path.slice("/v1/subscription_schedules/".length))];
     }
     if (method === "GET" && path === "/v1/invoices") {
       const data = invoices
@@ -341,6 +346,7 @@ export async function startFakeStripe() {
     customers,
     sessions,
     subscriptions,
+    schedules,
     counts,
     portals,
     paymentMethods,

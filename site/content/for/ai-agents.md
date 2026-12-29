@@ -60,7 +60,7 @@ After that a person owns the conversation, and a bot that sends directly can't r
 
 ## Pause every bot with one switch
 
-If a bot goes wrong, an owner or admin pauses every bot in the workspace from **Settings > API & webhooks** or the workspace menu. While they're paused, Dinghy refuses every reply, draft and typing signal from a bot. A banner on every page of the operator app says who paused them and when. Bots can still read, write notes and hand off, so a visitor can still reach a person. A bot can't pause or resume itself.
+Owners and admins can pause all bots in the workspace under **Settings > Bots, API & webhooks**. While they're paused, Dinghy refuses every reply, draft and typing signal from a bot. A banner on every page of the operator app says who paused them and when. Bots can still read, write notes and hand off, so a visitor can still reach a person. A bot can't pause or resume itself.
 
 ## Keep the agent in its lane
 

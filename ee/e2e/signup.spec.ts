@@ -99,7 +99,20 @@ test.describe("with billing on", () => {
     const contact = page.getByRole("link", { name: "Contact us" });
     await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
     await page.getByRole("radio", { name: /Cloud Business/ }).check();
+    const reminder = page.getByRole("checkbox", { name: /Email me tomorrow/ });
+    await expect(reminder).not.toBeChecked();
+    await expect(page.getByRole("checkbox", { name: /product digest/ })).not.toBeChecked();
+    await reminder.check();
+    const creation = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === "/v1/operator/workspaces",
+    );
     await onboard(page, "Big Shop");
+    expect((await creation).postDataJSON()).toMatchObject({
+      reminderPlan: "business",
+      productUpdates: false,
+    });
     const { sessionId, workspaceId } = await onCheckout(page, server);
     expect(server.stripe?.sessions.get(sessionId)?.params.get("line_items[0][price]")).toBe(
       LARGER_PRICES.business,
@@ -306,19 +319,31 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.getByText("Thanks, got it!").last()).toBeVisible();
 
-    // From another page, Chat with us pulses until a first click, and comes back to the closed chat.
+    // Chat with us pulses until a first click, and opens the same chat in Dinghy's own widget.
+    await page.getByRole("button", { name: "Contacts", exact: true }).click();
     const contact = page.getByRole("button", { name: "Chat with us" });
-    await expect(contact).not.toHaveClass(/pulsing/);
-    await page.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(page.getByText("Welcome chat with the founder")).toHaveCount(0);
-    await page.getByRole("button", { name: "Contacts", exact: true }).click();
+    const widget = page.locator("dinghy-chat");
+    const box = widget.getByRole("textbox");
     await expect(contact).toHaveClass(/pulsing/);
+    await expect(widget).toHaveCount(0);
     await contact.click();
-    await expect(page.getByText("Welcome chat with the founder")).toBeVisible();
-    await expect(reply).toBeFocused();
-    await expect(reply).toHaveText("");
-    await page.getByRole("button", { name: "Contacts", exact: true }).click();
     await expect(contact).not.toHaveClass(/pulsing/);
+    await expect(widget.getByText("Hi, I'm Julien, the founder of Dinghy.")).toBeVisible();
+    await expect(widget.getByText("Thanks, got it!")).toBeVisible();
+    await expect(box).toHaveValue("");
+    await expect(page).toHaveURL(/\/contacts/);
+    await box.fill("Can I import my old chats?");
+    await box.press("Enter");
+    await expect(widget.getByText("Can I import my old chats?")).toBeVisible();
+    await contact.click();
+    await expect(box).toHaveCount(0);
+
+    // What the owner wrote in the widget is their reply in the inbox.
+    await page.getByRole("button", { name: "Inbox", exact: true }).click();
+    await page.locator(".row", { hasText: "Julien from Dinghy" }).click();
+    await expect(
+      page.locator(".stage").getByText("Can I import my old chats?").last(),
+    ).toBeVisible();
 
     await openSettings(page, "Install");
     await expect(
@@ -327,6 +352,40 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.getByText("/widget/loader.js", { exact: false })).toHaveCount(0);
     // The banner is on every page.
     await expect(page.getByRole("status").locator(".long-text")).toBeVisible();
+  });
+
+  test("someone without a welcome chat gets a private one, with a dot for a new reply", async ({
+    page,
+  }) => {
+    const email = `omar-${Date.now()}@example.com`;
+    await server.createOperator(email);
+    await signIn(page, server, email);
+    const contact = page.getByRole("button", { name: "Chat with us", exact: true });
+    const widget = page.locator("dinghy-chat");
+    const box = widget.getByRole("textbox");
+    await contact.click();
+    await expect(box).toBeVisible();
+    await expect(widget.getByText("Hi, I'm Julien")).toHaveCount(0);
+    await box.fill("Can I import my old chats?");
+    await box.press("Enter");
+    await expect.poll(() => server.supportVisitors()).toEqual([{ name: email, email }]);
+    await contact.click();
+    await expect(box).toHaveCount(0);
+
+    // After a reload the widget comes with the app, so a reply shows on the button.
+    await page.reload();
+    await expect(widget).toHaveCount(1);
+    await expect(contact).not.toHaveClass(/pulsing/);
+    await server.answerSupport("Yes, from Crisp and Intercom.");
+    await page.getByRole("button", { name: "Chat with us, with a new reply" }).click();
+    await expect(widget.getByText("Yes, from Crisp and Intercom.")).toBeVisible();
+    await expect(contact).toBeVisible();
+
+    // Signing out takes the open chat away from the next person in this browser.
+    await page.getByRole("button", { name: "Your account" }).click();
+    await page.getByText("Sign out", { exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
+    await expect(box).toHaveCount(0);
   });
 
   test("an account that left after the first step finishes onboarding at its next sign-in", async ({
@@ -373,7 +432,10 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
     // On Dinghy Cloud the switcher starts another workspace, at the signup's second step.
     await picked.click();
-    await page.getByRole("menuitem", { name: "Create a workspace" }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText("Pause all bots")).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Create a workspace" }).click();
     // With a workspace already, the setup has Cancel, which goes back to it, and no sign-out.
     await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
     // The inbox writes its own address once more before the signup screen replaces it.

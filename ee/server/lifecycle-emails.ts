@@ -4,7 +4,6 @@ import { z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { STOP_PAGE_SECURITY, stopPage } from "../../apps/server/src/alert-routes.ts";
 import type { App } from "../../apps/server/src/app.ts";
-import type { lifecycleEmailKind } from "../../apps/server/src/db/schema.ts";
 import { workspaceMember } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { link, type Paragraph, plainLetterHtml } from "../../apps/server/src/letter.ts";
@@ -17,8 +16,6 @@ export const LIFECYCLE_SIGN_OFF = "Cheers,\nJulien from Dinghy";
 /** Where replies to every lifecycle email go. */
 const SUPPORT_ADDRESS = "support@dinghy.chat";
 const INSTALL_DOCS_URL = "https://dinghy.chat/docs/add-to-your-site";
-
-type Kind = (typeof lifecycleEmailKind.enumValues)[number];
 
 /** The Settings pages that the emails link to. */
 type SettingsPage = "install" | "team" | "notifications" | "billing" | "workspace";
@@ -203,7 +200,7 @@ interface Mail {
   body: Paragraph[];
 }
 
-const MAILS: Record<Kind, (c: MailContext) => Mail> = {
+const MAILS = {
   ready: (c) => ({ subject: text.readySubject(c.name), body: text.readyBody(c) }),
   install: (c) => ({ subject: text.installSubject, body: text.installBody(c) }),
   team: (c) => ({ subject: text.teamSubject, body: text.teamBody(c) }),
@@ -248,14 +245,14 @@ const MAILS: Record<Kind, (c: MailContext) => Mail> = {
     body: text.deletionBody(c),
   }),
   deleted: (c) => ({ subject: text.deletedSubject(c.name), body: text.deletedBody(c) }),
-};
+} satisfies Record<string, (c: MailContext) => Mail>;
 
 /**
  * One email's subject, its paragraphs, the footer and the headers. An onboarding email's footer
  * unsubscribes.
  */
-export function lifecycleMail(kind: Kind, context: MailContext) {
-  const { subject, body } = MAILS[kind](context);
+export function lifecycleMail(kind: keyof typeof MAILS | Mail, context: MailContext) {
+  const { subject, body } = typeof kind === "string" ? MAILS[kind](context) : kind;
   const { stopUrl } = context;
   return {
     subject,

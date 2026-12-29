@@ -180,6 +180,10 @@ Everything a self-hosted install uses is outside `ee/`. `ee/` holds what only Di
 
 Cloud uses `STRIPE_PRICE_ID` for the $9 monthly price. Set `STRIPE_PLUS_PRICE_ID` ($19), `STRIPE_BUSINESS_PRICE_ID` ($39) and `STRIPE_PLAN_PORTAL_ID` together. Without these three settings, signup offers only the original plan. Change plan opens this dedicated portal configuration. Manage billing keeps the default portal. Use a separate product for each monthly USD price. In the [Stripe customer portal](https://docs.stripe.com/customer-management/configure-portal), enable plan switching between these products, keep quantity fixed at one and invoice prorated upgrades immediately. Schedule downgrades at renewal with `schedule_at_period_end.conditions` set to `decreasing_item_amount`. This keeps the paid capacity available for the rest of the billing period. Test all three checkouts and a portal change before launch.
 
+Subscribe the Stripe webhook to `subscription_schedule.created` and `subscription_schedule.updated` as well as the checkout and subscription events. The worker checks the subscription, the next phase and the price again before it announces a scheduled downgrade.
+
+Dinghy Cloud sends at most one requested checkout reminder to each verified creator. Optional messages have a two-day gap per person across workspaces. The worker skips tips more than a day late and checks billing, unsubscribe choices and support conversations before sending. To pause tips on an email reply, route support mail into the configured welcome workspace. Messages that stay outside Dinghy cannot pause a tip.
+
 A signed webhook makes Dinghy fetch the current subscription from Stripe. Its paid price selects the workspace's limits. Checkout requests and unpaid changes cannot grant more capacity. Existing workspaces start on Cloud with 5 GB. A smaller plan blocks new writes above its limits without removing members or deleting files.
 
 The welcome chat needs two more cloud settings, and is off unless both are set. A self-hosted install leaves them unset.

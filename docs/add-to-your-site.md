@@ -29,7 +29,7 @@ Put the chat on your own site, not on a page served from the same address as Din
 
 If the button is missing or the message says **Not sent**, [check the widget](troubleshooting.md#the-chat-widget).
 
-![The chat widget, open on a website](media/widget.png)
+![The chat widget, open on a website](media/widget.webp)
 
 ## Optional steps
 

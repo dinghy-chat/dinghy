@@ -14,7 +14,7 @@ One script tag puts a chat button on your site. Visitors write to you, your team
 
 The loader is under 4 KB gzipped. The full chat downloads separately when needed. [Try both sides of a sample conversation](#demo).
 
-![The Dinghy chat widget, open on a website](/docs/media/widget.png)
+![The Dinghy chat widget, open on a website](/docs/media/widget.webp)
 
 Choose the visitor or team view below. This sample sends nothing to support.
 

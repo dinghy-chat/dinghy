@@ -1516,7 +1516,6 @@ const en = {
   botsRunningHelp:
     "Pause bots to stop replies and drafts from all API keys and connected apps. They can still read chats, write notes and hand chats to your team.",
   botsPauseToggle: "Pause bots",
-  botsPauseMenu: "Pause all bots",
   botsPausedBanner: "Bots are paused.",
   botsPausedBannerMore: "Only your team replies to visitors.",
   botsPausedByAt: "{name} paused them at {time}.",
@@ -1800,6 +1799,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   inviteKeep: "Keep invite",
   deleteLinkInvalid:
     "This confirmation link has expired or was already used. Sign in and request account deletion again from Profile.",
+  signupReminder: "Email me tomorrow if I don’t finish paying.",
+  signupUpdates: "Send me the occasional product digest.",
   onboardingPay: "Continue to payment",
   onboardingCreate: "Create workspace",
   payReturnTitle: "Confirming your payment",
@@ -1822,6 +1823,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   linkPlaceholder: "Paste or type a link",
   withShortcut: "{name} ({keys})",
   chatWithUs: "Chat with us",
+  chatWithUsUnread: "Chat with us, with a new reply",
   help: "Help",
   helpDocs: "Documentation",
   keysTitle: "Keyboard shortcuts",
