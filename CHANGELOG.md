@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- In the mobile apps, a wave rises over the inbox when you switch workspaces. It shows the new workspace's logo and name for a moment, then falls to show its inbox. With Reduce Motion on, it only fades.
+
 ## [0.100.0] - 2026-12-29
 
 ### Added

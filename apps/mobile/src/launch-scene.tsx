@@ -15,22 +15,28 @@ const LEAVE_MS = 520;
 /** With Reduce Motion on, the scene only fades. */
 const FADE_MS = 200;
 const BOB_MS = 1_100;
-const WAVE_MS = 2_600;
+/** How long the water takes to run along by one wave. */
+export const WAVE_MS = 2_600;
 
 /** The width of the mark on the native splash screen, in app.config.js, and its drawing's side. */
 const MARK_PT = 112;
 const MARK_UNITS = 52;
-const WAVE_PT = 132;
-const WAVE_HEIGHT_PT = 7;
+export const WAVE_PT = 132;
+export const WAVE_HEIGHT_PT = 7;
 /** How far below the middle of the screen the water stands, behind the boat and in front of it. */
 const BACK_WATER_PT = 27;
 const FRONT_WATER_PT = 37;
 
 // The sky and the mark are those of the native splash screen, so the change between them is unseen.
-const DAY = { sky: "#ffc917", wood: "#0b2239", back: "#3f9cc4", front: "#1c7aa8" };
-const NIGHT: typeof DAY = { sky: "#0b2239", wood: "#fff8df", back: "#1d4a6b", front: "#163a57" };
+export const DAY = { sky: "#ffc917", wood: "#0b2239", back: "#3f9cc4", front: "#1c7aa8" };
+export const NIGHT: typeof DAY = {
+  sky: "#0b2239",
+  wood: "#fff8df",
+  back: "#1d4a6b",
+  front: "#163a57",
+};
 
-const between = (progress: Animated.Value, from: number, to: number) =>
+export const between = (progress: Animated.Value, from: number, to: number) =>
   progress.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
 const turned = (progress: Animated.Value, from: number, to: number) =>
   progress.interpolate({ inputRange: [0, 1], outputRange: [`${from}deg`, `${to}deg`] });
@@ -49,7 +55,7 @@ function Mark({ children }: { children: ReactNode }) {
 }
 
 /** Water from its waves to the bottom of the screen, one wave wider than the screen so it can run. */
-function Water({ color, height, width }: { color: string; height: number; width: number }) {
+export function Water({ color, height, width }: { color: string; height: number; width: number }) {
   const waves = Math.ceil(width / WAVE_PT) + 1;
   const half = WAVE_PT / 2;
   const line = `M0 ${WAVE_HEIGHT_PT}q${half / 2} ${-2 * WAVE_HEIGHT_PT} ${half} 0${`t${half} 0`.repeat(waves * 2 - 1)}`;
