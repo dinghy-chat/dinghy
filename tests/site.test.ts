@@ -115,9 +115,9 @@ test("the demo's inbox can connect to nothing, as its page says", () => {
   expect(rule).toMatch(/^ {2}! Content-Security-Policy\n/);
   expect(rule).toContain("connect-src 'none'");
   // PostHog's replay of the page around it would record what the frame shows.
-  expect(readFileSync(join(PUBLIC, "js/analytics.js"), "utf8")).toContain(
-    'disable_session_recording: location.pathname.startsWith("/demo")',
-  );
+  const analytics = readFileSync(join(PUBLIC, "js/analytics.js"), "utf8");
+  expect(analytics).toContain('RECORDS_REPLAY = !location.pathname.startsWith("/demo")');
+  expect(analytics).toContain("disable_session_recording: !RECORDS_REPLAY");
 });
 
 const textFiles = filesUnder("site").filter(

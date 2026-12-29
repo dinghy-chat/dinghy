@@ -2,6 +2,8 @@
 // PostHog's cookie is on dinghy.chat and its subdomains, so the cloud app continues the same visit.
 // PostHog's own script reads this stub's `_i` list when it loads, so the site needs no inline snippet.
 const HOST = "https://eu.i.posthog.com";
+// A replay would include the demo's frame, and its page says that nothing typed there leaves the browser.
+const RECORDS_REPLAY = !location.pathname.startsWith("/demo");
 
 window.posthog = Object.assign([], {
   capture: (...args) => window.posthog.push(["capture", ...args]),
@@ -13,9 +15,7 @@ window.posthog = Object.assign([], {
         api_host: HOST,
         person_profiles: "identified_only",
         disable_surveys: true,
-        // A replay would include the demo's frame, and its page says that nothing typed there leaves
-        // the browser.
-        disable_session_recording: location.pathname.startsWith("/demo"),
+        disable_session_recording: !RECORDS_REPLAY,
       },
       "posthog",
     ],
@@ -26,6 +26,14 @@ script.src = `${HOST.replace(".i.posthog.com", "-assets.i.posthog.com")}/static/
 script.async = true;
 script.crossOrigin = "anonymous";
 document.head.append(script);
+
+// Back can show a page as the visitor left it, without a load. PostHog records no new copy of it, so
+// the replay would draw its changes on the page the visitor came from. A restart records a copy.
+addEventListener("pageshow", (event) => {
+  if (!event.persisted || !RECORDS_REPLAY) return;
+  window.posthog.stopSessionRecording?.();
+  window.posthog.startSessionRecording?.();
+});
 
 document.addEventListener("click", (event) => {
   const link = event.target instanceof Element && event.target.closest("a[href]");
