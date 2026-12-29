@@ -18,7 +18,7 @@ test("What's new shows a dot until the operator opens it", async ({ browser }) =
   const button = operator.getByRole("button", {
     name: "What's new, with changes you have not seen",
   });
-  await expect(button.locator(".whats-new-dot")).toBeVisible();
+  await expect(button.locator(".unseen-dot")).toBeVisible();
 
   await button.click();
   const dialog = operator.getByRole("dialog", { name: "What's new" });
@@ -28,8 +28,8 @@ test("What's new shows a dot until the operator opens it", async ({ browser }) =
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await expect(operator.getByRole("button", { name: "What's new", exact: true })).toBeVisible();
-  await expect(operator.locator(".whats-new-dot")).toHaveCount(0);
+  await expect(operator.locator(".unseen-dot")).toHaveCount(0);
   await operator.reload();
   await expect(operator.getByRole("button", { name: "What's new", exact: true })).toBeVisible();
-  await expect(operator.locator(".whats-new-dot")).toHaveCount(0);
+  await expect(operator.locator(".unseen-dot")).toHaveCount(0);
 });

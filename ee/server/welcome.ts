@@ -1,6 +1,6 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import {
   conversation,
@@ -21,17 +21,19 @@ import {
   writableFor,
 } from "../../apps/server/src/db/tenant.ts";
 import { safeErrorFields } from "../../apps/server/src/errors.ts";
-import type { CopyChange, CopyReply } from "../../apps/server/src/inbox.ts";
 import type { Limits } from "../../apps/server/src/limits.ts";
 import { type Live, wakeConversation } from "../../apps/server/src/live.ts";
 import { changeCopy } from "../../apps/server/src/message-changes.ts";
 import {
+  type Author,
   appendMessage,
   joinVisitor,
   type NewAttachment,
   type StoredMessage,
+  setConversationStatus,
 } from "../../apps/server/src/messages.ts";
 import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
+import type { CopyChange, CopyReply, CopyVisitorReply } from "../../apps/server/src/reply-copy.ts";
 import { type ObjectStore, smallKey } from "../../apps/server/src/storage.ts";
 import { DAY_MS, MINUTE_SECONDS } from "../../apps/server/src/time.ts";
 import { putWithSmall } from "../../apps/server/src/uploads.ts";
@@ -48,20 +50,22 @@ const text = {
   founderVisitor: "Julien from Dinghy",
   customerVisitor: (owner: string, workspace: string) => `${owner}, ${workspace}`,
   welcome:
-    "Hi, I'm Julien, the founder of Dinghy. This is where you'll read and answer messages from " +
-    "your website visitors. Reply here and it comes to my own Dinghy inbox. I read every reply, " +
+    "Hi, I'm Julien, the founder of Dinghy. Messages from your website visitors will arrive in " +
+    "your inbox, like this one. Reply and it comes to my own Dinghy inbox. I read every reply, " +
     "so tell me what you need or what feels confusing.",
 };
 
 /** The founder's visitor in a new workspace. A workspace has one welcome chat, so one is enough. */
 const FOUNDER_USER_ID = "dinghy-welcome";
 /** A new workspace's visitor in Dinghy's own workspace. */
-const customerUserId = (workspaceId: string) => `dinghy-welcome-${workspaceId}`;
+const CUSTOMER_USER_PREFIX = "dinghy-welcome-";
+const customerUserId = (workspaceId: string) => `${CUSTOMER_USER_PREFIX}${workspaceId}`;
 /** What one side of a welcome chat copies to the other, which cannot limit it as it does a visitor. */
 const COPIES_PER_MINUTE = 60;
 const COPIED_BYTES_PER_DAY = 100 * 1024 * 1024;
 /** A copy's own client ID, so a copy of one message can never go in twice. */
-const copyClientId = (messageId: string) => `copy-${messageId}`;
+const COPY_PREFIX = "copy-";
+const copyClientId = (messageId: string) => `${COPY_PREFIX}${messageId}`;
 
 /** The welcome operator's ID, while they are an active member of Dinghy's workspace. */
 async function welcomeOperatorId(tx: Transaction, settings: WelcomeSettings) {
@@ -78,6 +82,43 @@ async function welcomeOperatorId(tx: Transaction, settings: WelcomeSettings) {
       ),
     );
   return row?.id ?? null;
+}
+
+/**
+ * The customer who writes in a welcome chat from the widget: the owner who has been in the
+ * workspace longest, who is the one that signed up unless they left. In that workspace's context.
+ */
+async function welcomedOwnerId(tx: Transaction, workspaceId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ id: workspaceMember.operatorId })
+    .from(workspaceMember)
+    .where(
+      and(
+        eq(workspaceMember.workspaceId, workspaceId),
+        eq(workspaceMember.role, "owner"),
+        isNull(workspaceMember.removedAt),
+      ),
+    )
+    .orderBy(asc(workspaceMember.createdAt), asc(workspaceMember.operatorId))
+    .limit(1);
+  return row?.id ?? null;
+}
+
+/**
+ * The user ID that opens the workspace's welcome chat in Dinghy's own widget, when this operator is
+ * the owner it welcomed. Null for a teammate, and in a workspace whose chat is gone or never was.
+ */
+export async function welcomeUserId(
+  tx: Transaction,
+  workspaceId: string,
+  operatorId: string,
+): Promise<string | null> {
+  if ((await welcomedOwnerId(tx, workspaceId)) !== operatorId) return null;
+  const [link] = await tx
+    .select({ id: welcomeLink.founderConversationId })
+    .from(welcomeLink)
+    .where(eq(welcomeLink.customerWorkspaceId, workspaceId));
+  return link === undefined ? null : customerUserId(workspaceId);
 }
 
 /**
@@ -247,10 +288,11 @@ async function chatVisitor(tx: Transaction, side: Side) {
 }
 
 /**
- * Copies a reply as a visitor message on the other side, under both locks. Nothing goes when the
- * other side blocked its visitor or the other workspace is suspended or deleted. An image, a file
- * or a link card's thumbnail goes only when the other workspace has room for it, and a message with
- * nothing left to copy goes nowhere. Like any visitor message, the copy reopens a closed chat.
+ * Copies a reply to the other side, under both locks. An operator's reply becomes a visitor message
+ * there, and what the customer wrote in the widget becomes their own reply in their inbox. Nothing
+ * goes when the other side blocked its visitor or the other workspace is suspended or deleted. An
+ * image, a file or a link card's thumbnail goes only when the other workspace has room for it, and a
+ * message with nothing left to copy goes nowhere. The copy reopens a closed chat.
  */
 async function copyInto(
   tx: Transaction,
@@ -278,10 +320,17 @@ async function copyInto(
     title: reply.link.title,
     image: fitting?.type === "image" ? fitting : null,
   };
+  let author: Author = { kind: "visitor", visitorId: theirs.id };
+  if (reply.fromVisitor) {
+    const operatorId = await welcomedOwnerId(tx, other.workspaceId);
+    if (operatorId === null) return null;
+    author = { kind: "operator", operatorId, conversationId: other.conversationId };
+    await setConversationStatus(tx, other.workspaceId, other.conversationId, "open", author);
+  }
   await appendMessage(
     tx,
     other.workspaceId,
-    { kind: "visitor", visitorId: theirs.id },
+    author,
     {
       clientId: copyClientId(reply.id),
       ...(reply.body !== null && { body: reply.body }),
@@ -289,11 +338,13 @@ async function copyInto(
     },
     limits,
   );
-  // No widget reports for this visitor, so its reply is what makes it seen.
-  await tx
-    .update(visitor)
-    .set({ lastSeenAt: new Date() })
-    .where(and(eq(visitor.workspaceId, other.workspaceId), eq(visitor.id, theirs.id)));
+  // No widget may report for this visitor, so its reply is what makes it seen.
+  if (author.kind === "visitor") {
+    await tx
+      .update(visitor)
+      .set({ lastSeenAt: new Date() })
+      .where(and(eq(visitor.workspaceId, other.workspaceId), eq(visitor.id, theirs.id)));
+  }
   return { visitorId: theirs.id, usedAttachment: fitting !== undefined };
 }
 
@@ -325,18 +376,15 @@ interface CopyDeps {
 }
 
 /**
- * Copies each operator or API key reply in a welcome chat to the other side, as a visitor message,
- * in the reply's own transaction. Visitor messages are never copied, so a copy never makes another.
+ * Copies each operator or API key reply in a welcome chat to the other side, and each message that
+ * the customer writes there in Dinghy's widget, in the message's own transaction. A copy goes in
+ * without the routes that call this, so a copy never makes another.
  */
-export function createCopyReply({
-  db,
-  limits,
-  live,
-  logger,
-  rateLimit,
-  store,
-}: CopyDeps): CopyReply {
-  return async (workspaceId, conversationId, upload) => {
+export function createReplyCopies(
+  settings: WelcomeSettings,
+  { db, limits, live, logger, rateLimit, store }: CopyDeps,
+): { copyReply: CopyReply; copyVisitorReply: CopyVisitorReply } {
+  const copyReply: CopyReply = async (workspaceId, conversationId, upload) => {
     const own = { workspaceId, conversationId };
     const other = await withWorkspace(db, workspaceId, (tx) => otherSide(tx, own));
     if (other === null) return null;
@@ -369,16 +417,13 @@ export function createCopyReply({
           });
     let copied: { visitorId: string; usedAttachment: boolean } | null = null;
     return {
-      async write(tx, append) {
-        await lockBoth(tx, workspaceId, other.workspaceId);
-        const appended = await append();
-        if (!appended.created) return appended;
+      lock: (tx) => lockBoth(tx, workspaceId, other.workspaceId),
+      async apply(tx, reply) {
         const mine = await chatVisitor(tx, own);
-        if (mine === null || mine.blockedAt !== null) return appended;
+        if (mine === null || mine.blockedAt !== null) return;
         await enterWorkspace(tx, other.workspaceId);
-        copied = await copyInto(tx, other, appended.message, attachment, limits);
+        copied = await copyInto(tx, other, reply, attachment, limits);
         await enterWorkspace(tx, workspaceId);
-        return appended;
       },
       async finish(outcome) {
         const committed = outcome === "committed";
@@ -393,11 +438,35 @@ export function createCopyReply({
       },
     };
   };
+
+  /** Every message in Dinghy's own widget asks, and only a welcome chat's user ID reads the chat. */
+  const copyVisitorReply: CopyVisitorReply = async (workspaceId, userId, upload) => {
+    if (workspaceId !== settings.workspaceId || !userId.startsWith(CUSTOMER_USER_PREFIX)) {
+      return null;
+    }
+    const [chat] = await withWorkspace(db, workspaceId, (tx) =>
+      tx
+        .select({ id: conversation.id })
+        .from(conversation)
+        .innerJoin(visitor, joinVisitor())
+        .where(
+          and(
+            eq(conversation.workspaceId, workspaceId),
+            eq(visitor.userId, userId),
+            eq(conversation.welcome, true),
+          ),
+        ),
+    );
+    return chat === undefined ? null : copyReply(workspaceId, chat.id, upload);
+  };
+
+  return { copyReply, copyVisitorReply };
 }
 
 /**
- * Gives the copy of a reply on the other side of a welcome chat the reply's edit or delete, in the
- * change's own transaction. A note has no copy, so its change goes nowhere.
+ * Gives a reply's edit or delete to the same message on the other side of a welcome chat, in the
+ * change's own transaction: to the reply's copy, or for a reply that the customer wrote in the
+ * widget, to the original. A note has no copy, so its change goes nowhere.
  */
 export function createCopyChange({ db, live }: Pick<CopyDeps, "db" | "live">): CopyChange {
   return async (workspaceId, conversationId) => {
@@ -408,6 +477,14 @@ export function createCopyChange({ db, live }: Pick<CopyDeps, "db" | "live">): C
     return {
       lock: (tx) => lockBoth(tx, workspaceId, other.workspaceId),
       async apply(tx, messageId, body) {
+        const [changedReply] = await tx
+          .select({ clientId: message.clientId })
+          .from(message)
+          .where(and(eq(message.workspaceId, workspaceId), eq(message.id, messageId)));
+        const clientId = changedReply?.clientId ?? "";
+        const originalId = clientId.startsWith(COPY_PREFIX)
+          ? clientId.slice(COPY_PREFIX.length)
+          : null;
         await enterWorkspace(tx, other.workspaceId);
         const theirs = await chatVisitor(tx, other);
         if (theirs !== null) {
@@ -418,7 +495,10 @@ export function createCopyChange({ db, live }: Pick<CopyDeps, "db" | "live">): C
               and(
                 eq(message.workspaceId, other.workspaceId),
                 eq(message.authorVisitorId, theirs.id),
-                eq(message.clientId, copyClientId(messageId)),
+                or(
+                  eq(message.clientId, copyClientId(messageId)),
+                  originalId === null ? undefined : sql`${message.id}::text = ${originalId}`,
+                ),
               ),
             );
           const changed =

@@ -44,7 +44,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-29",
     kind: "feature",
     title: "Chat with us from the sidebar",
-    text: "On Dinghy Cloud, Chat with us opens your chat with Julien, Dinghy’s founder. Your whole team can read that chat.",
+    text: "On Dinghy Cloud, Chat with us opens a chat with Julien, Dinghy’s founder, over the page you are on. If you own the workspace, it is the chat he started in your inbox.",
   },
   {
     id: "reply-link-spacing",

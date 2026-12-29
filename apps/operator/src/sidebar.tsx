@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
-import { type ReactNode, useState } from "react";
-
+import type { ReactNode } from "react";
+import type { useSupportChat } from "../../../ee/operator/support-chat.ts";
 import { type Me, type Role, setAway } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { useBeat } from "./motion.ts";
@@ -12,12 +12,13 @@ import { Logo } from "./scene.tsx";
 import { signOut } from "./session.ts";
 import { type SettingsPage, settingsPagesFor } from "./settings.tsx";
 import { Keys, NAV } from "./shortcuts.tsx";
-import { readStored, store } from "./stored.ts";
 import { t } from "./text.ts";
 import { setTheme, type Theme, useTheme } from "./theme.ts";
 import { toast } from "./toast.tsx";
 import { Avatar, DOCS_URL, initials, ROLE_TEXT, reasonText } from "./ui.tsx";
 import { WhatsNew } from "./whats-new.tsx";
+
+type SupportChat = NonNullable<ReturnType<typeof useSupportChat>>;
 
 /** What the panel shows: the Inbox, or a page. */
 export type View = "inbox" | "contacts" | "visitors" | "analytics" | "campaigns" | "settings";
@@ -131,36 +132,22 @@ function WorkspaceSwitcher({
 }
 
 /**
- * On Dinghy Cloud: opens the chat with Dinghy's founder. Until this operator clicks it once in this
+ * On Dinghy Cloud: opens the chat with Dinghy's team. Until this operator clicks it once in this
  * browser, its icon pulses, so people find it.
  */
-function ChatWithUs({
-  operatorId,
-  shown,
-  onOpen,
-}: {
-  operatorId: string;
-  /** That chat is on screen, so the button does not call for attention. */
-  shown: boolean;
-  onOpen(): void;
-}) {
-  const key = `dinghy.chat-with-us-used.${operatorId}`;
-  const [isUsed, setUsed] = useState(() => readStored(key) !== null);
+function ChatWithUs({ isUsed, unread, open }: SupportChat) {
   return (
     <button
       type="button"
-      className={isUsed || shown ? "help chat-with-us" : "help chat-with-us pulsing"}
-      aria-label={t("chatWithUs")}
-      onClick={() => {
-        store(key, "1");
-        setUsed(true);
-        onOpen();
-      }}
+      className={isUsed ? "help chat-with-us" : "help chat-with-us pulsing"}
+      aria-label={t(unread ? "chatWithUsUnread" : "chatWithUs")}
+      onClick={open}
     >
       <span className="chat-with-us-icon">
         <Icon name="chat" size={20} />
       </span>
       <span className="help-text">{t("chatWithUs")}</span>
+      {unread && <i className="unseen-dot" aria-hidden="true" />}
     </button>
   );
 }
@@ -335,8 +322,7 @@ export function Sidebar({
   botsPaused,
   onBotsPaused,
   steps,
-  welcomeShown,
-  onChatWithUs,
+  supportChat,
   onWaiting,
   onToggleNav,
   onView,
@@ -368,10 +354,8 @@ export function Sidebar({
   onBotsPaused: ((paused: boolean) => void) | null;
   /** Above the user menu: the Get started steps, while they show. */
   steps: ReactNode;
-  /** The chat with Dinghy's founder is on screen. */
-  welcomeShown: boolean;
-  /** Opens that chat. Null on a self-hosted server, which has none. */
-  onChatWithUs: (() => void) | null;
+  /** The chat with Dinghy's team. Null on a self-hosted server, which has none. */
+  supportChat: SupportChat | null;
   onWaiting(): void;
   onToggleNav(collapse: boolean): void;
   onView(view: View): void;
@@ -471,9 +455,7 @@ export function Sidebar({
         settingsPages={settingsPagesFor(me, role)}
         onOpen={(place) => ("settings" in place ? onSettings(place.settings) : onView(place.view))}
       />
-      {onChatWithUs !== null && (
-        <ChatWithUs operatorId={me.id} shown={welcomeShown} onOpen={onChatWithUs} />
-      )}
+      {supportChat !== null && <ChatWithUs {...supportChat} />}
       <HelpMenu onShortcuts={onShortcuts} />
       {steps}
       <UserMenu
