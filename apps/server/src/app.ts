@@ -430,6 +430,7 @@ export function createApp({
     sites: setup,
     notice: cloud?.notice,
     whoCanTake,
+    copyVisitorReply: cloud?.copyVisitorReply,
   });
   registerWidgetPresence(app, db, presence, alerts?.emailAvailable ?? false);
   if (ownOrigin !== undefined) {

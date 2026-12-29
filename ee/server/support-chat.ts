@@ -9,7 +9,7 @@ import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts
 import { jsonAnswer, MEMBER_ERRORS } from "../../apps/server/src/errors.ts";
 import { signHostToken } from "../../apps/server/src/identity.ts";
 import { workspaceParams } from "../../apps/server/src/member.ts";
-import type { WelcomeSettings } from "./welcome.ts";
+import { type WelcomeSettings, welcomeUserId } from "./welcome.ts";
 
 const supportChatRoute = createRoute({
   method: "get",
@@ -21,7 +21,14 @@ const supportChatRoute = createRoute({
       "Dinghy's public key, and a token that signs the operator in to its widget",
       z.object({
         // Null when Dinghy's workspace is not set, or does not allow the app as one of its sites.
-        chat: z.object({ key: z.string(), token: z.string() }).nullable(),
+        chat: z
+          .object({
+            key: z.string(),
+            token: z.string(),
+            // It is the workspace's welcome chat, so its replies also reach the inbox.
+            isInInbox: z.boolean(),
+          })
+          .nullable(),
       }),
     ),
     ...MEMBER_ERRORS,
@@ -34,7 +41,10 @@ interface SupportChatOptions {
   welcome: WelcomeSettings | undefined;
 }
 
-/** "Chat with us" in the app: Dinghy's own widget, where an operator is a signed-in visitor. */
+/**
+ * "Chat with us" in the app: Dinghy's own widget, where an operator is a signed-in visitor. The
+ * owner whom the founder welcomed goes on with that chat, and a teammate gets one of their own.
+ */
 export function registerSupportChat(app: App, { auth, db, welcome }: SupportChatOptions): void {
   const appOrigin = new URL(String(auth.options.baseURL)).origin;
   app.openapi(supportChatRoute, async (c) => {
@@ -53,19 +63,29 @@ export function registerSupportChat(app: App, { auth, db, welcome }: SupportChat
     if (dinghy === undefined || !dinghy.allowedOrigins.includes(appOrigin)) {
       return c.json({ chat: null }, 200);
     }
-    const [customer] = await withWorkspace(db, id, (tx) =>
-      tx.select({ name: workspace.name }).from(workspace).where(eq(workspace.id, id)),
-    );
+    const { name, welcomed } = await withWorkspace(db, id, async (tx) => {
+      const [row] = await tx
+        .select({ name: workspace.name })
+        .from(workspace)
+        .where(eq(workspace.id, id));
+      return { name: row?.name ?? "", welcomed: await welcomeUserId(tx, id, c.get("operatorId")) };
+    });
+    // The welcome chat has its contact already. An email there would send each reply twice: as the
+    // inbox's alert, and as the widget's reply email.
+    const claims =
+      welcomed === null
+        ? {
+            name: c.get("operatorName"),
+            email: c.get("operatorEmail"),
+            attributes: { company: name, role: c.get("memberRole") },
+          }
+        : {};
     const token = await signHostToken(
-      c.get("operatorId"),
-      {
-        name: c.get("operatorName"),
-        email: c.get("operatorEmail"),
-        attributes: { company: customer?.name ?? "", role: c.get("memberRole") },
-      },
+      welcomed ?? c.get("operatorId"),
+      claims,
       dinghy.secret,
       dinghy.key,
     );
-    return c.json({ chat: { key: dinghy.key, token } }, 200);
+    return c.json({ chat: { key: dinghy.key, token, isInInbox: welcomed !== null } }, 200);
   });
 }

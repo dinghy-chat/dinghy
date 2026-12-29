@@ -8,11 +8,12 @@ import type { NoticeCloud } from "../../apps/server/src/cloud-notice.ts";
 import type { Config } from "../../apps/server/src/config.ts";
 import { subscription } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
-import type { CopyChange, CopyReply, WelcomeFace } from "../../apps/server/src/inbox.ts";
+import type { WelcomeFace } from "../../apps/server/src/inbox.ts";
 import type { Limits } from "../../apps/server/src/limits.ts";
 import type { Live, Signals } from "../../apps/server/src/live.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
+import type { CopyChange, CopyReply, CopyVisitorReply } from "../../apps/server/src/reply-copy.ts";
 import type { ObjectStore } from "../../apps/server/src/storage.ts";
 import { CLOUD_CONTACT } from "../plans.ts";
 import { captureWidgetInstall } from "./analytics.ts";
@@ -28,7 +29,7 @@ import { registerSupportChat } from "./support-chat.ts";
 import { createTelegram, type TelegramSettings, telegramFromConfig } from "./telegram.ts";
 import {
   createCopyChange,
-  createCopyReply,
+  createReplyCopies,
   type WelcomeSettings,
   welcomeFace,
   welcomeProblem,
@@ -122,6 +123,8 @@ export interface Cloud {
   contact: string;
   /** Copies a reply in a welcome chat to its other side. */
   copyReply: CopyReply | undefined;
+  /** Copies what the customer writes to that chat in the widget. */
+  copyVisitorReply: CopyVisitorReply | undefined;
   /** Gives that copy the reply's edit or delete. */
   copyChange: CopyChange | undefined;
   /** The founder's operator, whose picture the new workspace's welcome chat shows. */
@@ -159,6 +162,8 @@ export function createCloud(
   const welcome = settings?.welcome;
   const notify = createTelegram(settings?.telegram, logger);
   const analytics = settings?.analytics;
+  const copies =
+    welcome && createReplyCopies(welcome, { db, limits, live, logger, rateLimit, store });
   const telegramNotice = notify && createCloudNotice({ db, logger, notify });
   return {
     billing: client !== undefined,
@@ -168,10 +173,8 @@ export function createCloud(
     now: client?.now ?? (() => new Date()),
     limits,
     contact: CLOUD_CONTACT,
-    copyReply:
-      welcome === undefined
-        ? undefined
-        : createCopyReply({ db, limits, live, logger, rateLimit, store }),
+    copyReply: copies?.copyReply,
+    copyVisitorReply: copies?.copyVisitorReply,
     copyChange: welcome === undefined ? undefined : createCopyChange({ db, live }),
     welcomeFace: welcome === undefined ? undefined : welcomeFace(welcome),
     notice:

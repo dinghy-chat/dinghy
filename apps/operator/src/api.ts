@@ -1242,7 +1242,9 @@ export function workspaceApi(workspaceId: string) {
     revokeInvite: (id: string) => call<{ ok: true }>(`${base}/invites/${id}`, { method: "DELETE" }),
     /** On Dinghy Cloud: Dinghy's own widget key and this operator's token for it, or null. */
     supportChat: () =>
-      call<{ chat: { key: string; token: string } | null }>(`${base}/support-chat`),
+      call<{ chat: { key: string; token: string; isInInbox: boolean } | null }>(
+        `${base}/support-chat`,
+      ),
     settings: () => call<WorkspaceSettings>(`${base}/settings`),
     setOrigins: (allowedOrigins: string[]) =>
       patch<WorkspaceSettings>(`${base}/settings`, { allowedOrigins }),

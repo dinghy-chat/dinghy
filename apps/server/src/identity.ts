@@ -65,7 +65,7 @@ export async function verifyHostToken(
 /** Signs a host token as a customer's own server does, for an hour. */
 export function signHostToken(
   userId: string,
-  claims: { name: string; email: string; attributes: Record<string, string> },
+  claims: { name?: string; email?: string; attributes?: Record<string, string> },
   signingSecret: string,
   audience: string,
 ): Promise<string> {
