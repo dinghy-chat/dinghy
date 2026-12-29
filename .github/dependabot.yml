@@ -18,6 +18,10 @@ updates:
       # Node moves to a new major version on purpose, with the image's base. See the docker entry.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # Each Expo SDK supports one React Native minor version, so the two move together by hand.
+      # Patches still arrive.
+      - dependency-name: react-native
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: docker
     directory: /
