@@ -62,13 +62,13 @@ The {company} team
 
 ## Chat away messages
 
-[Check your after-hours setup](/blog/after-hours-live-chat) so visitors can close the tab and still get your answer.
-
 ```template
 We're off for {holiday} and back on {back on} at {opening time} {time zone}. Leave a message and your email, and we'll reply then.
 ```
 
 Use these in your chat widget while nobody's online. Keep them to one or two sentences, because the widget is small and people skim. Say when you're back, and ask for an email so the reply can find them after they close the tab.
+
+[Check your after-hours setup](/blog/after-hours-live-chat) so visitors can close the tab and still get your answer.
 
 ```template
 Nobody's here right now. We're back on {back on} at {opening time} {time zone}. Leave your question and your email address, and we'll write back.

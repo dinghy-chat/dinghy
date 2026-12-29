@@ -656,8 +656,14 @@ describe("the mailbox sweep", () => {
     await expect(tick(running)).rejects.toThrow("Shipmail answered 500");
     expect(listCalls()).toBe(1);
     shipmail.failing.clear();
-    await tick(running);
-    expect(listCalls()).toBe(2);
+    // Postgres frees the failed sweep's lock a moment after its connection closes, so a tick at once
+    // can find it still taken.
+    await expect
+      .poll(async () => {
+        await tick(running);
+        return listCalls();
+      })
+      .toBe(2);
   });
 
   test("stops between messages once the worker stops", async () => {
