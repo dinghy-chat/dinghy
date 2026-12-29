@@ -7,7 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
-- The README's animation shows a chat at a coffee shop, from the customer's question to the reply that Claude suggested, and then the Campaigns page. It links to the [live demo](https://dinghy.chat/demo).
+- The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
 
 ### Fixed
 

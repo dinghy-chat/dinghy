@@ -17,7 +17,7 @@ import { openLink } from "./links.ts";
 import { input, launcher } from "./widget.ts";
 
 // Records the frames behind docs/media/demo.gif: one chat at Harbor Coffee, from the shop's page to
-// the inbox and back, then the Campaigns page of the public demo. It is not a test, so it runs only
+// the inbox and back, then the public demo's Visitors, Analytics and Campaigns. It is not a test, so it runs only
 // by hand, then scripts/demo-gif.sh turns the frames into the GIF:
 //   RECORD_DEMO=<directory> bun x playwright test readme-demo --project=chromium
 //   scripts/demo-gif.sh <directory>
@@ -34,16 +34,20 @@ const DEMO_SITE = "https://demo.example";
 /** The time between sending and arriving, so the inbox is on screen when the message comes in. */
 const ARRIVES_AFTER_MS = 1100;
 
+/** The question about the V60, by its place in the story. */
+const SKIPPED_CHAT = 4;
+
 const ELENA = {
   userId: "c_1702",
   name: "Elena Rossi",
   email: "elena.rossi@limonaia.example",
   attributes: { plan: "Subscriber", orders: 8, favorite: "Harbor House Espresso" },
 };
-const QUESTION = "Ciao! Which grind should I pick for a moka pot?";
+const QUESTION = "Hi! My parcel arrived like this";
+const PHOTO = "demo-files/damaged-parcel.webp";
 const DRAFT =
-  "Ciao Elena! Choose **Moka** under Grind. It's fine, but a little coarser than espresso. Fill the basket without pressing the coffee down.";
-const THANKS = "Perfect, just ordered a bag. Thank you!";
+  "I'm so sorry, Elena! **A new bag ships today**, free of charge. Keep what's left of this one.";
+const THANKS = "Wow, that was fast. Thank you!";
 
 const file = (path: string) => readFile(new URL(`../../apps/operator/${path}`, import.meta.url));
 
@@ -145,6 +149,9 @@ function pointer(page: Page, x: number, y: number) {
   };
 }
 
+const section = (page: Page, name: string) =>
+  page.getByRole("button", { name: new RegExp(name) }).first();
+
 /** Types with a person's uneven rhythm, the same in each recording. */
 async function type(page: Page, text: string) {
   for (const [index, letter] of [...text].entries()) {
@@ -205,7 +212,10 @@ async function openShop({ owner, workspace }: Awaited<ReturnType<typeof startE2E
     role,
   }));
   await withWorkspace(owner, workspace.id, (tx) => addMembers(tx, workspace.id, members));
-  await fillWorkspace(owner, { workspaceId: workspace.id, data: harbor, team });
+  // One waiting chat less than the public demo, so with Elena's the counts match.
+  const CONVERSATIONS = harbor.CONVERSATIONS.filter((_, index) => index !== SKIPPED_CHAT);
+  const data = { ...harbor, CONVERSATIONS };
+  await fillWorkspace(owner, { workspaceId: workspace.id, data, team });
   const { userId, ...fields } = ELENA;
   const { visitorId } = await withWorkspace(owner, workspace.id, (tx) =>
     upsertContact(tx, workspace.id, userId, fields, Date.now()),
@@ -234,10 +244,10 @@ test("record", async () => {
   if (directory === undefined) return test.skip(true, "Set RECORD_DEMO to record");
   test.setTimeout(180_000);
   const frames = join(directory, "frames");
-  const demo = join(directory, "demo");
+  const demoFiles = join(directory, "demo");
   await mkdir(frames, { recursive: true });
-  await mkdir(demo, { recursive: true });
-  await buildDemo(demo);
+  await mkdir(demoFiles, { recursive: true });
+  await buildDemo(demoFiles);
   const server = await startE2EServer({ "/": { html: shopPage } });
   await openShop(server);
   await server.openTabs(
@@ -314,16 +324,16 @@ test("record", async () => {
   );
   await visitor.waitForTimeout(1500);
 
-  const campaigns = await newPage(INBOX, "America/Los_Angeles");
-  await campaigns.route(`${DEMO_SITE}/**`, async (route) => {
+  const demo = await newPage(INBOX, "America/Los_Angeles");
+  await demo.route(`${DEMO_SITE}/**`, async (route) => {
     const { pathname } = new URL(route.request().url());
     const name = pathname.startsWith("/assets/") ? pathname.slice("/assets/".length) : "";
-    await route.fulfill({ path: join(demo, name || "index.html") });
+    await route.fulfill({ path: join(demoFiles, name || "index.html") });
   });
-  await campaigns.goto(`${DEMO_SITE}/`);
-  await campaigns.addStyleTag({ content: ".demo-strip { display: none !important }" });
-  await campaigns.getByRole("button", { name: /Campaigns/ }).click();
-  await expect(campaigns.getByText("The Holiday Blend is back")).toBeVisible();
+  await demo.goto(`${DEMO_SITE}/`);
+  await demo.addStyleTag({ content: ".demo-strip { display: none !important }" });
+  await section(demo, "Visitors").click();
+  await expect(demo.getByRole("heading", { name: "Visitors" })).toBeVisible();
 
   const elena = pointer(visitor, 560, 330);
   const nora = pointer(operator, 560, 420);
@@ -332,26 +342,39 @@ test("record", async () => {
   await operator.mouse.move(560, 420);
 
   const camera = await startCamera(visitor, frames);
-  await visitor.waitForTimeout(700);
+  await visitor.waitForTimeout(500);
   await elena.click(launcher(visitor));
-  await visitor.waitForTimeout(900);
+  await visitor.waitForTimeout(600);
+  const chooser = visitor.waitForEvent("filechooser");
+  await elena.click(visitor.getByRole("button", { name: /Attach/ }));
+  await (await chooser).setFiles({
+    name: "parcel.webp",
+    mimeType: "image/webp",
+    buffer: await file(PHOTO),
+  });
+  await visitor.waitForTimeout(500);
   await elena.click(input(visitor));
   await type(visitor, QUESTION);
-  await visitor.waitForTimeout(350);
-  await visitor.route("**/messages", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, ARRIVES_AFTER_MS));
-    await route.continue();
-  });
+  await visitor.waitForTimeout(400);
+  // Only the first message waits.
+  await visitor.route(
+    "**/messages",
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, ARRIVES_AFTER_MS));
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await visitor.keyboard.press("Enter");
-  await visitor.waitForTimeout(500);
+  await visitor.waitForTimeout(700);
 
   await camera.cutTo(operator);
   const row = operator.locator("[data-conversation]", { hasText: ELENA.name });
   await row.waitFor();
   const conversation = await row.getAttribute("data-conversation");
-  await operator.waitForTimeout(700);
+  await operator.waitForTimeout(500);
   await nora.click(row);
-  await operator.waitForTimeout(700);
+  await operator.waitForTimeout(1200);
   const drafted = await operator.request.post(`${space}/conversations/${conversation}/messages`, {
     data: { clientId: "draft", body: DRAFT },
     headers: { authorization: `Bearer ${token}` },
@@ -359,23 +382,25 @@ test("record", async () => {
   expect(drafted.ok()).toBe(true);
   const card = operator.locator(".sugg");
   await card.waitFor();
-  await operator.waitForTimeout(2200);
+  await operator.waitForTimeout(1700);
   await nora.click(card.getByRole("button", { name: "Send" }));
-  await expect(visitor.getByText("Fill the basket")).toBeVisible();
-  await operator.waitForTimeout(900);
+  await expect(visitor.getByText("A new bag ships today")).toBeVisible();
+  await operator.waitForTimeout(500);
   await type(visitor, THANKS);
   await visitor.keyboard.press("Enter");
   await expect(operator.locator(".bubble-row", { hasText: THANKS })).toBeVisible();
-  await operator.waitForTimeout(1000);
-  await nora.click(operator.getByRole("button", { name: "Close", exact: true }));
   await operator.waitForTimeout(900);
-  const section = operator.getByRole("button", { name: /Campaigns/ });
-  await nora.moveTo(section);
-  await campaigns.mouse.move(nora.place.x, nora.place.y);
-  await operator.waitForTimeout(200);
+  await nora.moveTo(section(operator, "Visitors"));
+  await operator.waitForTimeout(150);
 
-  await camera.cutTo(campaigns);
-  await campaigns.waitForTimeout(3000);
+  const tour = pointer(demo, nora.place.x, nora.place.y);
+  await demo.mouse.move(nora.place.x, nora.place.y);
+  await camera.cutTo(demo);
+  await demo.waitForTimeout(2600);
+  await tour.click(section(demo, "Analytics"));
+  await demo.waitForTimeout(2600);
+  await tour.click(section(demo, "Campaigns"));
+  await demo.waitForTimeout(2600);
   await camera.stop();
 
   await browser.close();
