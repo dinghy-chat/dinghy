@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "chat-with-us",
+    date: "2026-12-29",
+    kind: "feature",
+    title: "Chat with us from the sidebar",
+    text: "On Dinghy Cloud, Chat with us opens your chat with Julien, Dinghy’s founder. Your whole team can read that chat.",
+  },
+  {
     id: "inbox-count-for-you",
     date: "2026-12-29",
     kind: "improvement",

@@ -1821,6 +1821,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   cancelLink: "Cancel link",
   linkPlaceholder: "Paste or type a link",
   withShortcut: "{name} ({keys})",
+  chatWithUs: "Chat with us",
   help: "Help",
   helpDocs: "Documentation",
   keysTitle: "Keyboard shortcuts",

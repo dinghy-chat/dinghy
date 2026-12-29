@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- On Dinghy Cloud, **Chat with us** in the sidebar opens your chat with Dinghy's founder, and reopens it if it was closed. It pulses until your first click. If the chat was deleted, it starts an email instead. A self-hosted server does not show it. API: `GET /v1/operator/workspaces/{workspaceId}/welcome-chat` answers that chat's `id` and `status`.
+
 ### Changed
 
 - The [homepage](https://dinghy.chat/#questions) and [pricing page](https://dinghy.chat/pricing) now explain that every plan covers multiple websites.

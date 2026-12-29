@@ -858,6 +858,45 @@ describe("alerts and analytics", () => {
   });
 });
 
+describe("the way back to a welcome chat", () => {
+  const find = async (one: Customer) => {
+    const response = await request(early, "GET", inWorkspace(one.workspaceId, "/welcome-chat"), {
+      cookie: one.cookie,
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as { chat: { id: string; status: string } | null };
+  };
+
+  test("names the chat, open or closed, and only while a reply reaches the founder", async () => {
+    const acme = await signUp(early);
+    const { customerConversationId: id, founderConversationId } = await linkOf(acme.workspaceId);
+    expect(await find(acme)).toEqual({ chat: { id, status: "open" } });
+
+    const chat = inWorkspace(acme.workspaceId, `/conversations/${id}`);
+    const { cookie } = acme;
+    const closing = await request(early, "PATCH", chat, { cookie, body: { status: "closed" } });
+    expect(closing.status).toBe(200);
+    expect(await find(acme)).toEqual({ chat: { id, status: "closed" } });
+
+    const guest = and(
+      eq(visitor.workspaceId, acme.workspaceId),
+      eq(visitor.userId, "dinghy-welcome"),
+    );
+    await owner.update(visitor).set({ blockedAt: new Date() }).where(guest);
+    expect(await find(acme)).toEqual({ chat: null });
+    await owner.update(visitor).set({ blockedAt: null }).where(guest);
+
+    const deleting = inWorkspace(dinghy.id, `/conversations/${founderConversationId}`);
+    await owner
+      .update(workspaceMember)
+      .set({ role: "owner" })
+      .where(eq(workspaceMember.operatorId, julien.id));
+    const deleted = await request(early, "DELETE", deleting, { cookie: julien.cookie });
+    expect(deleted.status).toBe(200);
+    expect(await find(acme)).toEqual({ chat: null });
+  });
+});
+
 /** The subscription ended: the workspace is read-only. */
 const endSubscription = (workspaceId: string) =>
   owner
