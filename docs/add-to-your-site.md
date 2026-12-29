@@ -12,7 +12,9 @@ The installer prints your tag. You can also copy it from **Install by hand** in 
 
 Put it before the closing `</body>` tag, on every page that should have the chat.
 
-Then add your website under **Allowed sites** in **Settings > Install**, with one origin on each line. An origin has the scheme and the host and no path, such as `https://www.example.com`. The chat does not work on a site that is not on this list. This includes `www` and the bare domain, which are two different origins.
+Then add your website under **Allowed sites** in **Settings > Install**, with one origin on each line. An origin has the scheme and the host and no path, such as `https://www.example.com`. The chat works only on sites in this list.
+
+To answer chats from several websites in one inbox, use the same tag on each website and add each one to **Allowed sites**. You can list up to 20 origins per workspace. If you use both `https://example.com` and `https://www.example.com`, add both. They count as two origins.
 
 The tag's key is public and identifies your workspace. The loader is under 4 KB. The full chat loads when a visitor opens it, returns to a chat, has an [outbound message](outbound-messages.md) waiting or your page identifies them.
 

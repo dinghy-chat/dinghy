@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The [homepage](https://dinghy.chat/#questions) and [pricing page](https://dinghy.chat/pricing) now explain that every plan covers multiple websites.
+
 ## [0.99.1] - 2026-12-29
 
 ### Fixed
