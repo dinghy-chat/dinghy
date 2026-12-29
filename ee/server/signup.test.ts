@@ -664,11 +664,11 @@ describe("the admins' Telegram notices", () => {
 
   test("a new workspace, its widget's first site and a new operator each post once to signups", async () => {
     const created = await signup(noticed, "Notice <Co>");
-    await expect.poll(() => titled("Signup started")).toHaveLength(1);
-    expect(titled("Signup started")[0]).toEqual({
+    await expect.poll(() => titled("⏳ Signup started")).toHaveLength(1);
+    expect(titled("⏳ Signup started")[0]).toEqual({
       thread: SIGNUPS_TOPIC,
       text:
-        "<b>Signup started, waiting for the cloud to open</b>\n\n" +
+        "<b>⏳ Signup started, waiting for the cloud to open</b>\n\n" +
         `<b>Workspace:</b> Notice &lt;Co&gt; (<code>${created.workspaceId}</code>)\n` +
         `<b>Owner:</b> ${created.email}`,
     });
@@ -686,9 +686,9 @@ describe("the admins' Telegram notices", () => {
       });
       expect(beat.status).toBe(200);
     }
-    await expect.poll(() => titled("Widget installed")).toHaveLength(1);
-    expect(titled("Widget installed")[0]?.text).toContain(`<b>Site:</b> ${SITE}\n`);
-    expect(titled("Widget installed")[0]?.text).toMatch(/<b>Installed:<\/b> \d+m after signup$/);
+    await expect.poll(() => titled("🧩 Widget installed")).toHaveLength(1);
+    expect(titled("🧩 Widget installed")[0]?.text).toContain(`<b>Site:</b> ${SITE}\n`);
+    expect(titled("🧩 Widget installed")[0]?.text).toMatch(/<b>Installed:<\/b> \d+m after signup$/);
 
     const [founder] = await owner.select().from(operator).where(eq(operator.email, created.email));
     const token = `${created.workspaceId}.${randomUUID()}`;
@@ -706,8 +706,8 @@ describe("the admins' Telegram notices", () => {
       body: { token, name: "Joiner" },
     });
     expect(joined.status).toBe(200);
-    await expect.poll(() => titled("Operator joined")).toHaveLength(1);
-    expect(titled("Operator joined")[0]?.text).toContain(
+    await expect.poll(() => titled("👋 Operator joined")).toHaveLength(1);
+    expect(titled("👋 Operator joined")[0]?.text).toContain(
       `<b>Operator:</b> ${email}\n<b>Role:</b> member\n<b>Operators:</b> 2 of 5`,
     );
     expect(telegram).toHaveLength(3);

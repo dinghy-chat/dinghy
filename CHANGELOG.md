@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
+
 ## [0.100.0] - 2026-12-29
 
 ### Added
