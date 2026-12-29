@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, desc, eq, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import { REPLY_EMAIL_DELAYS_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type Senders, sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
@@ -64,9 +64,15 @@ const pauseAway = z
   .boolean()
   .openapi({ description: "While you are away, only a teammate's mention alerts you." });
 
+const productUpdates = z.boolean().openapi({
+  description:
+    "Extra tips by email for this workspace. Available to Cloud owners who have not unsubscribed from tips.",
+});
+
 const Settings = z
   .object({
     email: z.boolean(),
+    productUpdates: productUpdates.optional(),
     scope,
     pauseAway,
     replyEmailDelayMinutes,
@@ -100,6 +106,7 @@ const patchSettings = createRoute({
     body: jsonBody(
       z.union([
         z.strictObject({ email: z.boolean() }),
+        z.strictObject({ productUpdates }),
         z.strictObject({ scope }),
         z.strictObject({ pauseAway }),
         z.strictObject({ replyEmailDelayMinutes }),
@@ -214,18 +221,27 @@ interface AlertRouteOptions {
   db: Database;
   senders: Senders;
   emailAvailable: boolean;
+  billing: boolean;
 }
 
 export function registerAlertRoutes(
   app: App,
-  { db, senders, emailAvailable }: AlertRouteOptions,
+  { db, senders, emailAvailable, billing }: AlertRouteOptions,
 ): void {
   const { push, nativePush, telegram } = senders;
+  const canChooseTips = and(
+    eq(workspaceMember.role, "owner"),
+    isNull(workspaceMember.removedAt),
+    isNull(workspaceMember.onboardingStoppedAt),
+  );
   const read = async (workspaceId: string, operatorId: string) => {
     const [row] = await withWorkspace(db, workspaceId, (tx) =>
       tx
         .select({
           email: workspaceMember.alertEmail,
+          tips: sql<
+            boolean | null
+          >`case when ${canChooseTips} then ${workspaceMember.productUpdates} end`,
           scope: workspaceMember.alertScope,
           pauseAway: workspaceMember.alertPauseAway,
           replyEmailDelayMinutes: workspace.replyEmailDelayMinutes,
@@ -240,8 +256,10 @@ export function registerAlertRoutes(
         ),
     );
     if (row === undefined) return null;
+    const { tips, ...settings } = row;
     return {
-      ...row,
+      ...settings,
+      ...(billing && tips !== null && { productUpdates: tips }),
       pushKey: push?.publicKey ?? null,
       nativePushProviders: [...(nativePush?.providers ?? [])],
       telegramAvailable: telegram !== undefined,
@@ -258,7 +276,23 @@ export function registerAlertRoutes(
     const workspaceId = c.get("memberWorkspaceId");
     const operatorId = c.get("operatorId");
     const change = c.req.valid("json");
-    if ("replyEmailDelayMinutes" in change) {
+    if ("productUpdates" in change) {
+      if (!billing) return c.json(FORBIDDEN, 403);
+      const [updated] = await withWorkspace(db, workspaceId, (tx) =>
+        tx
+          .update(workspaceMember)
+          .set(change)
+          .where(
+            and(
+              eq(workspaceMember.workspaceId, workspaceId),
+              eq(workspaceMember.operatorId, operatorId),
+              canChooseTips,
+            ),
+          )
+          .returning({ id: workspaceMember.operatorId }),
+      );
+      if (!updated) return c.json(FORBIDDEN, 403);
+    } else if ("replyEmailDelayMinutes" in change) {
       if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
       await withWorkspace(db, workspaceId, (tx) =>
         tx.update(workspace).set(change).where(eq(workspace.id, workspaceId)),

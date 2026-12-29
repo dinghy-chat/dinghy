@@ -110,6 +110,28 @@ describe("chat migrate", { timeout: 30_000 }, () => {
     ]);
   });
 
+  test("only existing owners skip the signup question and no source is inferred", async () => {
+    await run(await migrationsBefore("0162_"));
+    const workspace = "00000000-0000-4000-8000-000000000001";
+    await seedWorkspace(workspace, "Old", "wk_before");
+    await query(
+      `insert into operator (name, email, email_verified) values
+       ('Owner', 'owner@example.com', true), ('Member', 'member@example.com', true)`,
+    );
+    await query(
+      `insert into workspace_member (workspace_id, operator_id, role)
+       select '${workspace}', id, lower(name)::member_role from operator`,
+    );
+    await run();
+    expect(await query("select name, has_created_workspace from operator order by name")).toEqual([
+      { name: "Member", has_created_workspace: false },
+      { name: "Owner", has_created_workspace: true },
+    ]);
+    expect(
+      await query("select signup_source, reported_source, source_detail from workspace"),
+    ).toEqual([{ signup_source: null, reported_source: null, source_detail: null }]);
+  });
+
   test("accounts and visitor tokens from before verification and expiry keep working", async () => {
     await run(await migrationsBefore("0038_"));
     await query(

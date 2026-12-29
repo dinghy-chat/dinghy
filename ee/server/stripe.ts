@@ -53,6 +53,24 @@ export const stripeSubscription = z
     status: z.string(),
     pause_collection: pause,
     schedule: z.string().nullish(),
+    // An unfamiliar survey answer must never prevent billing reconciliation.
+    cancellation_details: z
+      .object({
+        feedback: z
+          .enum([
+            "customer_service",
+            "low_quality",
+            "missing_features",
+            "other",
+            "switched_service",
+            "too_complex",
+            "too_expensive",
+            "unused",
+          ])
+          .nullable(),
+      })
+      .nullish()
+      .catch(null),
     // Newer API versions keep the period on each item.
     current_period_end: z.number().optional(),
     cancel_at_period_end: z.boolean().optional(),

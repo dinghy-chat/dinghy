@@ -18,7 +18,7 @@ COPY --from=install /repo ./
 COPY apps/operator apps/operator
 COPY packages/widget packages/widget
 COPY ee/operator ee/operator
-COPY ee/plans.ts ee/
+COPY ee/plans.ts ee/discovery.ts ee/
 COPY apps/server/src/campaign-parts.ts apps/server/src/static-files.ts apps/server/src/
 # Compressed here, because it takes seconds of CPU, and the server would do it again at each start.
 RUN node --input-type=module -e " \
@@ -85,7 +85,7 @@ COPY packages/widget/src packages/widget/src
 # The server checks a widget.js URL's version with the build's hash.
 COPY packages/widget/content-hash.ts packages/widget/
 # Dinghy Cloud's code, under ee/LICENSE. It stays inactive unless the cloud's settings are set.
-COPY ee/package.json ee/LICENSE ee/plans.ts ee/
+COPY ee/package.json ee/LICENSE ee/plans.ts ee/discovery.ts ee/
 COPY ee/server ee/server
 # Admin notices format amounts as the billing page does.
 COPY ee/operator/money.ts ee/operator/

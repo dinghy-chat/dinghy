@@ -71,7 +71,7 @@ async function signup(email = `owner-${randomUUID()}@example.com`) {
   const cookie = await openSignInLink(app, await mail.linkTo(email, before));
   const response = await request(app, "POST", "/v1/operator/workspaces", {
     cookie,
-    body: { name: "Owner", workspaceName: "Acme" },
+    body: { name: "Owner", workspaceName: "Acme", discovery: { source: "friend" } },
   });
   const body = (await response.json()) as { workspaceId: string };
   return { response, email, workspaceId: body.workspaceId, cookie };
@@ -829,7 +829,9 @@ describe("the billing page", () => {
     expect(portal?.get("configuration")).toBe("bpc_plans");
     expect(portal?.has("flow_data[type]")).toBe(false);
     paid.cancel_at_period_end = true;
+    paid.cancellation_details = { feedback: "unused", comment: "Not for analytics" };
     expect((await deliver(app, updated(workspaceId, paid.id, paid.status))).status).toBe(200);
+    expect((await billingRow(workspaceId))?.cancellationFeedback).toBe("unused");
     expect((await change()).status).toBe(409);
   });
 

@@ -122,7 +122,7 @@ async function signup(
   const cookie = await linkSignup(server, email, known);
   const response = await request(server, "POST", "/v1/operator/workspaces", {
     cookie,
-    body: { name: "Nora", workspaceName },
+    body: { name: "Nora", workspaceName, discovery: { source: "friend" } },
   });
   const body = (await response.json()) as { workspaceId: string };
   return { response, email, workspaceId: body.workspaceId, cookie };
@@ -314,7 +314,7 @@ describe("early signup", () => {
     // Signing in later finds the same account, which can still finish its onboarding.
     const later = await request(early, "POST", "/v1/operator/workspaces", {
       cookie: await signIn(early, auth, email),
-      body: { name: "Nora", workspaceName: "Later" },
+      body: { name: "Nora", workspaceName: "Later", discovery: { source: "search" } },
     });
     expect(later.status).toBe(200);
     expect(welcomes().map((mail) => mail.to)).toEqual([email]);
@@ -400,11 +400,18 @@ describe("early signup", () => {
       ["One", "Two"].map((workspaceName) =>
         request(early, "POST", "/v1/operator/workspaces", {
           cookie,
-          body: { name: "Nora", workspaceName },
+          body: { name: "Nora", workspaceName, discovery: { source: "friend" } },
         }),
       ),
     );
     expect(both.map((one) => one.status)).toEqual([200, 200]);
+    const created = await Promise.all(
+      both.map(async (response) => {
+        const { workspaceId } = (await response.json()) as { workspaceId: string };
+        return workspaceRow(workspaceId);
+      }),
+    );
+    expect(created.filter((row) => row.reportedSource === "friend")).toHaveLength(1);
     expect(welcomes().map((mail) => mail.to)).toEqual([email]);
   });
 
@@ -428,7 +435,7 @@ describe("early signup", () => {
       const response = await request(strict, "POST", "/v1/operator/workspaces", {
         from,
         cookie,
-        body: { name: "Nora", workspaceName: `Shop ${i}` },
+        body: { name: "Nora", workspaceName: `Shop ${i}`, discovery: { source: "search" } },
       });
       statuses.push(response.status);
     }
@@ -494,6 +501,65 @@ describe("signup by link", () => {
     expect(await operatorRow(fresh)).toBeUndefined();
   });
 
+  test("a new Cloud owner must answer once and the follow-up must match the source", async () => {
+    const email = `found-${randomUUID()}@example.com`;
+    const cookie = await linkSignup(early, email);
+    const create = (discovery?: unknown) =>
+      request(early, "POST", "/v1/operator/workspaces", {
+        cookie,
+        body: { name: "Nora", workspaceName: "River", discovery },
+      });
+    for (const invalid of [
+      undefined,
+      { source: "fake" },
+      { source: "ai", detail: "r/SaaS" },
+      { source: "friend", detail: "Alex" },
+      { source: "other", detail: "x".repeat(201) },
+    ]) {
+      expect((await create(invalid)).status).toBe(400);
+    }
+    const before = await request(early, "GET", "/v1/operator/me", { cookie });
+    expect(await before.json()).toMatchObject({ name: "", workspaces: [] });
+    const first = await create({ source: "other", detail: "  Local meetup  " });
+    expect(first.status).toBe(200);
+    const { workspaceId } = (await first.json()) as { workspaceId: string };
+    expect(await workspaceRow(workspaceId)).toMatchObject({
+      reportedSource: "other",
+      sourceDetail: "Local meetup",
+    });
+    const after = await request(early, "GET", "/v1/operator/me", { cookie });
+    expect(await after.json()).toHaveProperty("hasCreatedWorkspace", true);
+    expect((await create()).status).toBe(200);
+  });
+
+  test("only a known source category follows the signup link to the new workspace", async () => {
+    const email = `source-${randomUUID()}@example.com`;
+    const ask = (signupSource: string) =>
+      request(early, "POST", "/v1/signup", { body: { email, signupSource }, from: newIp() });
+    expect((await ask("https://private.example")).status).toBe(400);
+    expect((await ask("docs")).status).toBe(200);
+    const link = await linkFor(email, "Finish signing up for Dinghy");
+    const signupSource = new URL(link).searchParams.get("from");
+    expect(signupSource).toBe("docs");
+    const cookie = await openSignInLink(early, link);
+    const created = await request(early, "POST", "/v1/operator/workspaces", {
+      cookie,
+      body: {
+        name: "Nora",
+        workspaceName: "From docs",
+        signupSource,
+        discovery: { source: "ai", detail: "Claude" },
+      },
+    });
+    const { workspaceId } = (await created.json()) as { workspaceId: string };
+    const [row] = await owner.select().from(workspace).where(eq(workspace.id, workspaceId));
+    expect(row).toMatchObject({
+      signupSource: "docs",
+      reportedSource: "ai",
+      sourceDetail: "Claude",
+    });
+  });
+
   test("a new email's link creates a proven account with no name, signs in, and onboarding follows", async () => {
     const email = `new-${randomUUID()}@example.com`;
     await askSignup(early, email);
@@ -507,7 +573,7 @@ describe("signup by link", () => {
     expect(await operatorRow(email)).toMatchObject({ name: "", emailVerified: true });
     const created = await request(early, "POST", "/v1/operator/workspaces", {
       cookie,
-      body: { name: "Nora", workspaceName: "Proven" },
+      body: { name: "Nora", workspaceName: "Proven", discovery: { source: "search" } },
     });
     expect(created.status).toBe(200);
   });

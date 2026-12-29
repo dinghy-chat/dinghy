@@ -145,6 +145,11 @@ export const workspace = pgTable(
     name: text("name").notNull(),
     // Public: it goes in the widget snippet, and identifies the workspace to the widget routes.
     publicKey: text("public_key").notNull().unique(),
+    // Cloud only. A fixed category, never a referring URL or campaign string.
+    signupSource: text("signup_source"),
+    // The first owner's answer is independent of the page that linked to signup.
+    reportedSource: text("reported_source"),
+    sourceDetail: text("source_detail"),
     // The host backend signs identity tokens with this. Only the operator app may show it.
     signingSecret: text("signing_secret").notNull(),
     // Exact origins, such as https://app.example.com. An empty list allows no site.
@@ -244,6 +249,8 @@ export const operator = pgTable("operator", {
   asksTwoFactorAgain: boolean("asks_two_factor_again").notNull().default(false),
   // Cloud only. When the cloud's welcome email went out, so an account gets it once, whatever it does after.
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+  // A Cloud owner answers the signup question once, even if they later delete that workspace.
+  hasCreatedWorkspace: boolean("has_created_workspace").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -1617,6 +1624,8 @@ export const subscription = pgTable(
   {
     workspaceId: workspaceId().primaryKey(),
     stripeCustomerId: text("stripe_customer_id").notNull(),
+    // Only the fixed cancellation choice. Never keep a free-form comment.
+    cancellationFeedback: text("cancellation_feedback"),
     stripeSubscriptionId: text("stripe_subscription_id"),
     // Only a paid subscription changes the workspace's limits.
     plan: text("plan", { enum: ["cloud", "plus", "business"] })
@@ -2849,6 +2858,22 @@ export const importStagedFile = pgTable(
     index("import_staged_file_created_idx").on(table.createdAt),
   ],
 );
+
+// Cloud only. Totals at the last successful sample of a UTC day. No workspace identifiers.
+export const cloudDay = pgTable("cloud_day", {
+  day: date("day").primaryKey(),
+  sampledAt: timestamp("sampled_at", { withTimezone: true }).notNull(),
+  subscriptions: integer("subscriptions").notNull(),
+  listUsd: integer("list_usd").notNull(),
+  atRiskUsd: integer("at_risk_usd").notNull(),
+  endingUsd: integer("ending_usd").notNull(),
+  installed: integer("installed").notNull(),
+  chatting: integer("chatting").notNull(),
+  replying: integer("replying").notNull(),
+  chats: integer("chats").notNull(),
+  waiting: integer("waiting").notNull(),
+  lostWidgets: integer("lost_widgets").notNull(),
+});
 
 /** One installation. Only the first workspace can share its activity or change the choice. */
 export const telemetry = pgTable(

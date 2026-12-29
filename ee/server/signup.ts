@@ -19,7 +19,7 @@ import {
   type Transaction,
   withWorkspace,
 } from "../../apps/server/src/db/tenant.ts";
-import { errorAnswer, failure, WRONG_ORIGIN } from "../../apps/server/src/errors.ts";
+import { errorAnswer, failure, INVALID, WRONG_ORIGIN } from "../../apps/server/src/errors.ts";
 import {
   letter,
   link,
@@ -42,7 +42,8 @@ import {
   type NewWorkspace,
   workspaceKeys,
 } from "../../apps/server/src/workspaces.ts";
-import { CLOUD_CONTACT, PLAN_IDS, type Plan } from "../plans.ts";
+import { type Discovery, FOLLOW_UPS, NOTE_LIMIT, SOURCES } from "../discovery.ts";
+import { CLOUD_CONTACT, PLAN_IDS, type Plan, SIGNUP_SOURCES } from "../plans.ts";
 import type { Notify } from "./telegram.ts";
 import { startWelcomeChat, type WelcomeSettings } from "./welcome.ts";
 
@@ -82,7 +83,11 @@ const signupRoute = createRoute({
       required: true,
       content: {
         "application/json": {
-          schema: z.object({ email: z.email().max(254), plan: z.enum(PLAN_IDS).optional() }),
+          schema: z.object({
+            email: z.email().max(254),
+            plan: z.enum(PLAN_IDS).optional(),
+            signupSource: z.enum(SIGNUP_SOURCES).optional(),
+          }),
         },
       },
     },
@@ -101,6 +106,18 @@ const signupRoute = createRoute({
   },
 });
 
+const discovery = z
+  .object({
+    source: z.enum(SOURCES),
+    detail: z.string().trim().min(1).max(NOTE_LIMIT).optional(),
+  })
+  .refine(
+    ({ source, detail }) => !detail || source === "other" || FOLLOW_UPS[source]?.includes(detail),
+    {
+      message: "Choose a detail for the selected source.",
+    },
+  );
+
 const createWorkspaceRoute = createRoute({
   method: "post",
   path: "/v1/operator/workspaces",
@@ -113,8 +130,9 @@ const createWorkspaceRoute = createRoute({
           schema: z.object({
             name: z.string().trim().min(1).max(100),
             workspaceName: z.string().trim().min(1).max(100),
+            signupSource: z.enum(SIGNUP_SOURCES).optional(),
+            discovery: discovery.optional(),
             reminderPlan: z.enum(PLAN_IDS).optional(),
-            productUpdates: z.boolean().optional(),
           }),
         },
       },
@@ -125,6 +143,7 @@ const createWorkspaceRoute = createRoute({
       description: "A new workspace that waits for payment, or for the cloud to open",
       content: { "application/json": { schema: z.object({ workspaceId: z.string() }) } },
     },
+    ...INVALID,
     401: errorAnswer("No valid session"),
     403: errorAnswer("Another site sent this"),
     429: errorAnswer("Too many workspaces or attempts"),
@@ -149,12 +168,11 @@ async function insertSignupWorkspace(
   operatorId: string,
   mode: SignupMode,
   welcome: WelcomeSettings | undefined,
-  productUpdates: boolean,
+  signupSource: string | undefined,
+  answer: Discovery | undefined,
 ): Promise<boolean> {
   await insertWorkspace(tx, keys, names.workspace, []);
-  await tx
-    .insert(workspaceMember)
-    .values({ workspaceId: keys.id, operatorId, role: "owner", productUpdates });
+  await tx.insert(workspaceMember).values({ workspaceId: keys.id, operatorId, role: "owner" });
   const started =
     welcome !== undefined &&
     (await startWelcomeChat(tx, welcome, {
@@ -164,7 +182,13 @@ async function insertSignupWorkspace(
     }));
   await tx
     .update(workspace)
-    .set({ active: false, ...(mode === "early" && { waitingSince: new Date() }) })
+    .set({
+      active: false,
+      signupSource,
+      reportedSource: answer?.source,
+      sourceDetail: answer?.detail,
+      ...(mode === "early" && { waitingSince: new Date() }),
+    })
     .where(eq(workspace.id, keys.id));
   return started;
 }
@@ -226,7 +250,7 @@ export function registerSignup(
    * A new email gets the signup link. One with an account gets the sign-in page's own link, which
    * opens its inbox, so signing up again is the same as signing in.
    */
-  const sendLink = async (sender: Mailer, email: string, plan?: Plan) => {
+  const sendLink = async (sender: Mailer, email: string, plan?: Plan, source?: string) => {
     const [known] = await db
       .select({ proven: operator.emailProven })
       .from(operator)
@@ -236,6 +260,7 @@ export function registerSignup(
     const url = await signInLink(auth, email, taken ? "sign-in" : "signup", "email");
     const link = new URL(url);
     if (!taken && plan !== undefined) link.searchParams.set("plan", plan);
+    if (!taken && source) link.searchParams.set("from", source);
     const mail = taken ? signInMail(url) : signupMail(link.href);
     await sender.send(email, mail.subject, mail.body, { html: mail.html });
   };
@@ -252,9 +277,11 @@ export function registerSignup(
     const email = c.req.valid("json").email.toLowerCase();
     if (!(await links.attempt(email, c.get("clientIp")))) return tooManyAttempts(c, links);
     // After the answer, so its timing never tells whether the email has an account.
-    sendLink(mailer, email, c.req.valid("json").plan).catch((err: unknown) => {
-      logSendFailure(logger, err, "could not send a signup link");
-    });
+    sendLink(mailer, email, c.req.valid("json").plan, c.req.valid("json").signupSource).catch(
+      (err: unknown) => {
+        logSendFailure(logger, err, "could not send a signup link");
+      },
+    );
     return c.json({ ok: true as const }, 200);
   });
 
@@ -272,9 +299,14 @@ export function registerSignup(
     );
     if (wait !== null) return tooManyRequests(c, wait);
     const keys = workspaceKeys();
-    const { welcomed, chatStarted } = await withWorkspace(db, keys.id, async (tx) => {
-      await lockLiveOperator(tx, operatorId);
-      await tx.update(operator).set({ name: body.name }).where(eq(operator.id, operatorId));
+    const created = await withWorkspace(db, keys.id, async (tx) => {
+      // Two tabs may both submit the first form. Only the first workspace gets the answer.
+      const { hasCreatedWorkspace } = await lockLiveOperator(tx, operatorId);
+      if (!hasCreatedWorkspace && !body.discovery) return null;
+      await tx
+        .update(operator)
+        .set({ name: body.name, hasCreatedWorkspace: true })
+        .where(eq(operator.id, operatorId));
       const names = { workspace: body.workspaceName, owner: body.name };
       const started = await insertSignupWorkspace(
         tx,
@@ -283,7 +315,8 @@ export function registerSignup(
         operatorId,
         mode,
         welcomeChat,
-        mode === "payment" && body.productUpdates === true,
+        body.signupSource,
+        hasCreatedWorkspace ? undefined : body.discovery,
       );
       if (mode === "payment" && body.reminderPlan !== undefined) {
         const created = now();
@@ -306,6 +339,8 @@ export function registerSignup(
         .returning({ id: operator.id });
       return { welcomed: marked.length > 0, chatStarted: started };
     });
+    if (!created) return c.json(failure("invalid_request", "Choose how you found Dinghy."), 400);
+    const { welcomed, chatStarted } = created;
     if (welcomed) welcome(c.get("operatorEmail"), body.name, body.workspaceName);
     // At most once, after the commit, out of the request's way.
     void notify?.("signups", {

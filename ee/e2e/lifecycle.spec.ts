@@ -37,6 +37,8 @@ async function paidWorkspace(page: Page, name: string) {
   await openLink(page, await server.linkTo(email), "Get started");
   await page.getByLabel("Your name").fill("Nora");
   await page.getByLabel("Workspace name").fill(name);
+  await page.getByRole("button", { name: /How did you find Dinghy/ }).click();
+  await page.getByRole("option", { name: "Friend or colleague" }).click();
   await page.getByRole("button", { name: "Continue to payment" }).click();
   const { sessionId, workspaceId } = await onCheckout(page);
   await server.completeCheckout(sessionId);

@@ -733,6 +733,7 @@ describe("a self-hosted install", () => {
     // The worker keeps uploads for good, because the cloud's step does not exist here.
     expect(
       cloudWorkerStep(undefined, {
+        appDb: db,
         db: workerDb,
         logger,
         publicUrl: PUBLIC_URL,

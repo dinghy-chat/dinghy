@@ -249,6 +249,7 @@ export function startWorker({
   const bounded =
     mailer === undefined ? undefined : boundedMailer(mailer, stopping.signal, mailTimeoutMs);
   const cloudStep = cloudWorkerStep(cloud, {
+    appDb,
     db,
     logger,
     publicUrl,

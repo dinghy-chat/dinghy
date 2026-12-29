@@ -203,7 +203,7 @@ Cloud uses `STRIPE_PRICE_ID` for the $9 monthly price. Set `STRIPE_PLUS_PRICE_ID
 
 Subscribe the Stripe webhook to `subscription_schedule.created` and `subscription_schedule.updated` as well as the checkout and subscription events. The worker checks the subscription, the next phase and the price again before it announces a scheduled downgrade.
 
-Dinghy Cloud sends at most one requested checkout reminder to each verified creator. Optional messages have a two-day gap per person across workspaces. The worker skips tips more than a day late and checks billing, unsubscribe choices and support conversations before sending. To pause tips on an email reply, route support mail into the configured welcome workspace. Messages that stay outside Dinghy cannot pause a tip.
+Dinghy Cloud schedules one reminder 24 hours after a workspace is created on a paid plan. Each verified creator gets at most one across workspaces. The worker skips completed payments and waits for open Stripe sessions to expire. Owners can enable extra tips in **Settings > Notifications** for their workspace. The switch starts off. Unsubscribing stops all onboarding tips for that workspace. Optional messages have a two-day gap per person across workspaces. The worker skips tips more than a day late and checks billing, unsubscribe choices and support conversations before sending. To pause tips on an email reply, route support mail into the configured welcome workspace. Messages that stay outside Dinghy cannot pause a tip.
 
 A signed webhook makes Dinghy fetch the current subscription from Stripe. Its paid price selects the workspace's limits. Checkout requests and unpaid changes cannot grant more capacity. Existing workspaces start on Cloud with 5 GB. A smaller plan blocks new writes above its limits without removing members or deleting files.
 
@@ -213,6 +213,22 @@ The welcome chat needs two more cloud settings, and is off unless both are set. 
 - `CLOUD_WELCOME_OPERATOR_EMAIL`: the operator there who sends the welcome. The web role refuses to start when this operator is not an active member of that workspace.
 
 Each new cloud workspace then starts with one open conversation from that operator, and Dinghy's workspace gets the other side, assigned to them. The two conversations are linked in `welcome_link`, which both workspaces' row-level security lets them read. An operator's or an API key's reply on one side is copied, in the reply's own transaction, as a visitor message on the other side. Visitor messages are never copied, so a copy never makes another. A reply takes both workspace row locks in one order, so two replies that cross cannot deadlock. Nothing is copied when either side blocked its visitor or the other workspace is suspended or deleted, and the reply still goes. The welcome chat is the one exception to the payment states: it takes messages while its workspace waits for its first payment or is read-only, so a copy waits in that inbox, and an operator of a read-only workspace can still reply there in text. An image or a file is copied under the receiving workspace's own key, within its storage limit. Analytics leave welcome chats out, an export leaves the link out, and a deleted workspace's links go with its conversations.
+
+### Private Cloud dashboard
+
+The dashboard code is public. Each server reads only its own database. A self-hosted installation has no dashboard route, and changing its settings cannot grant access to Dinghy Cloud.
+
+Set `CLOUD_ADMIN_OPERATOR_ID` on the web and worker roles to the UUID of one Cloud operator. Verify the account from the signed-in operator's `id` in `GET /v1/operator/me`. Use a permanent account with two-step sign-in. Leave the setting unset to disable the dashboard and sampling. The setting alone cannot enable Cloud.
+
+After the second step, open **Your account > Cloud dashboard**. The server checks the account and session on every request to `/v1/operator/cloud-admin`. Workspace roles never grant access. The page has no session replay, external scripts, customer messages, visitor details or write controls. Stripe and inbox links require their own access.
+
+The database lookup returns workspace IDs only. The app enters each workspace separately for a read-only summary. The list excludes deleted workspaces, free accounts and the configured support workspace. A pending signup counts in conversion, and the payment grace period counts as subscribed. Prices exclude discounts. The cash flow calculator uses amounts you enter and does not send or store them.
+
+The Cloud worker saves the last successful hourly totals for each UTC day. The rows have no workspace identifiers. In **Overview**, select 7, 30 or 90 days. Gaps in the charts mean no measurement was recorded. Select a workspace under **Needs attention** to open its details in **Customers**. The live signup and retention counts cover workspaces still present. A signup link can carry a fixed source category through email, without a referring URL. The first time a Cloud operator creates a workspace, they must answer “How did you find Dinghy?” before continuing. This answer stays separate from the signup link. AI assistants, Reddit and ads have optional lists of details. Other allows a note of up to 200 characters. Only the first workspace stores the answer, even if the owner submits twice. Existing owners skip the question. The dashboard groups the answers and shows the share of first workspaces that paid at least once. Cancellation feedback is the fixed Stripe choice when supplied. We do not backfill sources or feedback.
+
+For optional aggregate Telegram reports, set `CLOUD_ADMIN_DIGEST=weekly` on the worker with the admin bot below. The signup topic gets a summary on Monday UTC and a notice when the overdue chat or quiet widget count increases. Check who can read the group before enabling this. Delivery follows the same best-effort rules as the other admin notices.
+
+### Cloud notices and review accounts
 
 Dinghy Cloud's admins hear about signups and billing in a Telegram group with topics. Four more cloud settings turn this on, and it is off unless the first two are set. A self-hosted install leaves them unset, and setting them alone does not turn the cloud on.
 

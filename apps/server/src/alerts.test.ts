@@ -2141,6 +2141,7 @@ describe("the routes", () => {
       telegramAvailable: false,
       emailAvailable: true,
     });
+    expect((await request("PATCH", path, { productUpdates: true })).status).toBe(403);
     expect((await request("PATCH", path, { replyEmailDelayMinutes: 0 })).status).toBe(403);
     const changed = await request("PATCH", path, { email: true });
     expect(((await changed.json()) as { email: boolean }).email).toBe(true);

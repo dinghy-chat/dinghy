@@ -803,6 +803,7 @@ const en = {
   themeSystem: "Use device setting",
   themeLight: "Light",
   themeDark: "Dark",
+  cloudAdmin: "Cloud dashboard",
   pageProfile: "Profile",
   userMenu: "Your account",
   statusAvailable: "Available",
@@ -1361,11 +1362,18 @@ const en = {
   signupHelp:
     "This workspace costs $9 per month. Next, enter your payment details on Stripe to activate it.",
   signupWorkspace: "Workspace name",
+  signupDiscovery: "How did you find Dinghy?",
+  signupSelect: "Select an answer",
+  signupSourceRequired: "Choose how you found Dinghy.",
+  signupAi: "Which AI assistant? (optional)",
+  signupCommunity: "Which subreddit? (optional)",
+  signupAd: "Where did you see the ad? (optional)",
+  signupOther: "Tell us more (optional)",
+  signupNoDetail: "Skip this question",
   onboardingTitle: "Set up your workspace",
   signupSubmit: "Email me a sign-up link",
   signupEarly:
     "A live chat for your website. Your visitors write, and your team answers from one inbox.",
-  signupWorkspaceHint: "Usually your company or product name.",
   haveAccount: "I already have an account",
   payTitle: "Activate your workspace",
   payHelp:
@@ -1807,8 +1815,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   inviteKeep: "Keep invite",
   deleteLinkInvalid:
     "This confirmation link has expired or was already used. Sign in and request account deletion again from Profile.",
-  signupReminder: "Email me tomorrow if I don’t finish paying.",
-  signupUpdates: "Send me the occasional product digest.",
+  extraTips: "Extra Dinghy tips",
+  extraTipsHelp: "Email me tips about features I use in this workspace.",
   onboardingPay: "Continue to payment",
   onboardingCreate: "Create workspace",
   payReturnTitle: "Confirming your payment",

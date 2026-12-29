@@ -26,10 +26,21 @@ async function createAccount(
   await openLink(page, await server.linkTo(email, index), button);
 }
 
-async function onboard(page: Page, workspaceName: string) {
+async function choose(page: Page, question: RegExp, answer: string) {
+  await page.getByRole("button", { name: question }).click();
+  await page.getByRole("option", { name: answer, exact: true }).click();
+}
+
+async function onboard(page: Page, workspaceName: string, first = true) {
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
   await page.getByLabel("Your name").fill("Nora");
   await page.getByLabel("Workspace name").fill(workspaceName);
+  if (first) {
+    await choose(page, /How did you find Dinghy/, "AI assistant");
+    await choose(page, /Which AI assistant/, "Claude");
+  } else {
+    await expect(page.getByRole("button", { name: /How did you find Dinghy/ })).toHaveCount(0);
+  }
   // Early signup creates the workspace at once, and paid signup goes on to Stripe.
   await page.getByRole("button", { name: /^(Create workspace|Continue to payment)$/ }).click();
 }
@@ -90,7 +101,7 @@ test.describe("with billing on", () => {
 
   test("a pricing link carries the plan through email, checkout and billing", async ({ page }) => {
     const email = `plus-${Date.now()}@example.com`;
-    await page.goto(`${server.apiOrigin}/signup?plan=plus`);
+    await page.goto(`${server.apiOrigin}/signup?plan=plus&from=pricing`);
     await page.getByLabel("Email").fill(email);
     await page.getByRole("button", { name: "Email me a sign-up link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
@@ -99,19 +110,63 @@ test.describe("with billing on", () => {
     const contact = page.getByRole("link", { name: "Contact us" });
     await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
     await page.getByRole("radio", { name: /Cloud Business/ }).check();
-    const reminder = page.getByRole("checkbox", { name: /Email me tomorrow/ });
-    await expect(reminder).not.toBeChecked();
-    await expect(page.getByRole("checkbox", { name: /product digest/ })).not.toBeChecked();
-    await reminder.check();
+    await expect(page.getByRole("checkbox", { name: /Email me tomorrow/ })).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    const question = /How did you find Dinghy/;
+    const source = page.getByRole("button", { name: question });
+    await expect(source).toHaveText("Select an answer");
+    await page.getByLabel("Your name").fill("Nora");
+    await page.getByLabel("Workspace name").fill("Big Shop");
+    const submit = page.getByRole("button", { name: "Continue to payment" });
+    await submit.click();
+    await expect(page.getByRole("alert")).toHaveText("Choose how you found Dinghy.");
+    await expect(source).toBeFocused();
+    await source.press("ArrowDown");
+    await expect(page.getByRole("option")).toHaveCount(9);
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await choose(page, /Which subreddit/, "r/selfhosted");
+    await choose(page, question, "Ad");
+    await expect(page.getByRole("button", { name: /Where did you see the ad/ })).toHaveText(
+      "Skip this question",
+    );
+    await choose(page, question, "Other");
+    await page.getByLabel("Tell us more").fill("A meetup");
+    await choose(page, question, "Friend or colleague");
+    await expect(page.getByLabel("Tell us more")).toHaveCount(0);
+    await choose(page, question, "AI assistant");
+    await expect(page.getByRole("button", { name: /Which AI assistant/ })).toHaveText(
+      "Skip this question",
+    );
+    for (const viewport of [
+      { width: 1280, height: 720 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expect(submit).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+      await source.click();
+      await expect(page.getByRole("listbox")).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("option", { name: "Other", exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      await page.keyboard.press("Escape");
+    }
     const creation = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
         new URL(request.url()).pathname === "/v1/operator/workspaces",
     );
-    await onboard(page, "Big Shop");
-    expect((await creation).postDataJSON()).toMatchObject({
+    await choose(page, /Which AI assistant/, "Claude");
+    await submit.click();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const signup = (await creation).postDataJSON();
+    expect(signup).not.toHaveProperty("productUpdates");
+    expect(signup).toMatchObject({
+      signupSource: "pricing",
+      discovery: { source: "ai", detail: "Claude" },
       reminderPlan: "business",
-      productUpdates: false,
     });
     const { sessionId, workspaceId } = await onCheckout(page, server);
     expect(server.stripe?.sessions.get(sessionId)?.params.get("line_items[0][price]")).toBe(
@@ -128,6 +183,16 @@ test.describe("with billing on", () => {
     await expect(page.getByText("0 MB of 100 GB")).toBeVisible();
     await plan.getByText("Compare Cloud plans").click();
     await expect(plan.getByText("15 teammates · 25 GB of files")).toBeVisible();
+    await page.getByRole("link", { name: "Notifications", exact: true }).click();
+    const tips = page.getByRole("checkbox", { name: "Extra Dinghy tips" });
+    await expect(tips).toBeVisible();
+    await expect(tips).not.toBeChecked();
+    await tips.click();
+    await expect(tips).toBeChecked();
+    await page.reload();
+    await expect(tips).toBeChecked();
+    await tips.click();
+    await expect(tips).not.toBeChecked();
   });
 
   test("a full team shows the owner the next price before asking for another invite", async ({
@@ -445,7 +510,7 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
     await picked.click();
     await page.getByRole("menuitem", { name: "Create a workspace" }).click();
-    await onboard(page, "Second Shop");
+    await onboard(page, "Second Shop", false);
     await expect(page.getByRole("button", { name: /^Workspace: Second Shop/ })).toBeVisible();
   });
 });

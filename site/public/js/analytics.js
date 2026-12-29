@@ -40,6 +40,19 @@ document.addEventListener("click", (event) => {
   if (!(link instanceof HTMLAnchorElement)) return;
   const target = new URL(link.href);
   if (target.origin === "https://app.dinghy.chat" && target.pathname === "/signup") {
+    // Carry only a category through the email link, even when it opens on another device.
+    const host = document.referrer ? new URL(document.referrer).hostname : "";
+    const section = location.pathname.split("/")[1];
+    let source = section ? "site" : "home";
+    if (["docs", "blog", "demo", "pricing"].includes(section)) source = section;
+    if (section === "compare") source = "comparison";
+    if (host && !["dinghy.chat", "app.dinghy.chat"].includes(host)) {
+      if (host === "github.com") source = "github";
+      else if (/(^|\.)(google|bing|duckduckgo)\./.test(host)) source = "search";
+      else source = "external";
+    }
+    target.searchParams.set("from", source);
+    link.href = target.href;
     window.posthog.capture("cloud signup clicked", { page_path: location.pathname });
   }
   if (

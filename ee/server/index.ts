@@ -14,8 +14,11 @@ import type { Live, Signals } from "../../apps/server/src/live.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
 import type { CopyChange, CopyReply, CopyVisitorReply } from "../../apps/server/src/reply-copy.ts";
+import type { Setup } from "../../apps/server/src/setup.ts";
 import type { ObjectStore } from "../../apps/server/src/storage.ts";
 import { CLOUD_CONTACT } from "../plans.ts";
+import { registerAdmin } from "./admin.ts";
+import { sampleCloud } from "./admin-data.ts";
 import { captureWidgetInstall } from "./analytics.ts";
 import { type BillingOptions, billingFromConfig, createBilling } from "./billing.ts";
 import { registerBillingRoutes } from "./billing-routes.ts";
@@ -47,6 +50,8 @@ export { freeWorkspace, signupsCsv } from "./signup.ts";
  * server without the cloud's settings, so a self-hosted install never turns this folder on.
  */
 export interface CloudSettings {
+  adminId?: string | undefined;
+  weeklyDigest?: boolean | undefined;
   /** The cloud plan's billing. Signup then asks for payment, and Checkout and the webhook exist. */
   billing?: BillingOptions | undefined;
   /** `early` opens signup with no billing, before the cloud takes payments. Billing overrides it. */
@@ -81,6 +86,8 @@ export function cloudFromConfig(config: Config): CloudSettings | undefined {
   const analytics = key === undefined ? undefined : { key, host: config.CLOUD_POSTHOG_HOST };
   return {
     billing,
+    adminId: config.CLOUD_ADMIN_OPERATOR_ID,
+    weeklyDigest: config.CLOUD_ADMIN_DIGEST === "weekly",
     signup: config.CLOUD_SIGNUP,
     welcome,
     telegram: telegramFromConfig(config),
@@ -111,6 +118,7 @@ export interface CloudDeps {
 
 /** What the app needs from the cloud: its flags, the delete hook and its routes. */
 export interface Cloud {
+  adminId: string | undefined;
   billing: boolean;
   largerPlans: boolean;
   signup: SignupMode;
@@ -134,7 +142,7 @@ export interface Cloud {
   /** Tells the cloud's admins about a widget's first site and a new operator. */
   notice: NoticeCloud | undefined;
   /** Checkout, the portal, the webhook and signup. */
-  registerRoutes(app: App): void;
+  registerRoutes(app: App, setup: Setup): void;
 }
 
 /** How signup works, or null when the cloud is off. */
@@ -168,6 +176,7 @@ export function createCloud(
     welcome && createReplyCopies(welcome, { db, limits, live, logger, rateLimit, store });
   const telegramNotice = notify && createCloudNotice({ db, logger, notify });
   return {
+    adminId: settings?.adminId,
     billing: client !== undefined,
     largerPlans: billing?.planChanges !== undefined,
     signup,
@@ -200,7 +209,8 @@ export function createCloud(
         );
         if (found !== undefined) await client.settleSubscriptions(found.customerId, "cancel_all");
       }),
-    registerRoutes(app) {
+    registerRoutes(app, setup) {
+      if (settings?.adminId) registerAdmin(app, db, setup, settings.adminId, welcome?.workspaceId);
       if (billing !== undefined && client !== undefined) {
         registerBillingRoutes(app, { auth, billing, client, db, rateLimit });
         registerOnboardingStop(app, { db, secret: auth.options.secret, rateLimit });
@@ -224,6 +234,7 @@ export function createCloud(
 }
 
 export interface CloudWorkerDeps {
+  appDb: Database;
   inboundDomain?: string | undefined;
   db: Database;
   logger: Logger;
@@ -242,7 +253,7 @@ export type CloudWorkerStep = (pass: { mailer: Mailer | undefined }) => Promise<
  */
 export function cloudWorkerStep(
   settings: CloudSettings | undefined,
-  { db, logger, publicUrl, secret, signals, inboundDomain }: CloudWorkerDeps,
+  { appDb, db, logger, publicUrl, secret, signals, inboundDomain }: CloudWorkerDeps,
 ): CloudWorkerStep | undefined {
   if (settings === undefined) return undefined;
   const billing =
@@ -250,6 +261,14 @@ export function cloudWorkerStep(
       ? undefined
       : createBilling(settings.billing, db, logger, signals);
   const notify = createTelegram(settings.telegram, logger);
+  const sample =
+    settings.adminId &&
+    sampleCloud(
+      db,
+      appDb,
+      settings.welcome?.workspaceId,
+      settings.weeklyDigest ? notify : undefined,
+    );
   return async ({ mailer }) => {
     const removed = await removeOldUploads(db);
     if (removed > 0) logger.info({ removed }, "removed images and files older than 12 months");
@@ -266,5 +285,6 @@ export function cloudWorkerStep(
         notify,
       });
     }
+    if (sample) await sample();
   };
 }

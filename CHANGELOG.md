@@ -4,12 +4,17 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Dinghy Cloud can give one designated operator a read-only dashboard after two-step sign-in. The overview links overdue chats, setup problems and failed payments to the affected workspaces. Charts show 7, 30 or 90 days of activity. Separate views cover growth, revenue, support and service health. Signup links carry a source category. The dashboard keeps daily totals without customer names.
+- New Dinghy Cloud owners choose how they found Dinghy when they create their first workspace. Follow-up questions are optional. Owners can opt into extra email tips in **Settings > Notifications**. The shorter form uses the app’s dropdowns and fits two columns on wider screens.
+
 ### Changed
 
 - New self-hosted installs share [daily usage reports](docs/self-hosting.md#usage-reports) by default. Upgrades from earlier versions keep reports off. Use `--no-telemetry` with the installer or set `DINGHY_TELEMETRY=false`. Owners of the first workspace can preview reports and change the choice in **Settings > Workspace**.
 - In the mobile apps, a wave rises over the inbox when you switch workspaces. It shows the new workspace's logo and name for a moment, then falls to show its inbox. With Reduce Motion on, it only fades.
 - The workspace switcher no longer shows **Pause all bots**. Owners and admins can still pause bots in **Settings > Bots, API & webhooks**.
-- On Dinghy Cloud, owners can ask for one reminder if they leave checkout. Tips now follow what the team has tried, including Campaigns and Analytics. Replies go to Dinghy support and pause tips while the team helps. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.
+- On Dinghy Cloud, owners who leave checkout unfinished get one automatic reminder the next day. Tips now follow what the team has tried, including Campaigns and Analytics. Replies go to Dinghy support and pause tips while the team helps. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.
 - The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
 - The pictures in the docs show the same coffee shop and the current app, and the [operator guide](docs/operator-guide.md#the-other-settings) describes the **Install** page as it is now.
 - On a phone, the site's header opens its other links from a menu icon. It showed the word "Menu". The **Host it yourself** button beside the Cloud plans is navy, like theirs.

@@ -254,6 +254,7 @@ export function Select<V extends string>({
   label,
   value,
   choices,
+  placeholder,
   onChange,
   disabled = false,
   side = "start",
@@ -266,21 +267,20 @@ export function Select<V extends string>({
   shortcut?: string;
   value: V;
   choices: Choice<V>[];
+  /** Shown until a choice matches the value. */
+  placeholder?: string;
   onChange(value: V): void;
   disabled?: boolean;
   /** The edge of the button that the popup lines up with. */
   side?: Side;
   className?: string;
 }) {
-  const chosen = Math.max(
-    0,
-    choices.findIndex((choice) => choice.value === value),
-  );
+  const chosen = choices.findIndex((choice) => choice.value === value);
   const popup = usePopup(
     choices.map((choice) => choice.label),
-    chosen,
+    Math.max(0, chosen),
   );
-  const current = choices[chosen];
+  const current = choices[chosen] ?? (placeholder === undefined ? choices[0] : undefined);
   const keysOn = useShortcutsOn();
   const choose = (index: number) => {
     const next = choices[index];
@@ -309,7 +309,7 @@ export function Select<V extends string>({
       >
         {current?.lead}
         <span id={valueId} className="select-value">
-          {current?.label}
+          {current?.label ?? placeholder}
         </span>
         {current?.note !== undefined && <small className="select-note">{current.note}</small>}
         {/* A locked choice shows a lock: the page says why next to it. */}

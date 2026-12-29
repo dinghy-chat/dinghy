@@ -224,8 +224,13 @@ export function LinkPage({ purpose, token }: { purpose: string; token: string })
       // Read in every case, since reading also clears it. A new account sets up its workspace
       // first, even when it asked for the link from a page that would return elsewhere.
       const back = takeReturn();
-      const plan = new URLSearchParams(location.search).get("plan");
-      const setup = plan ? `/?plan=${encodeURIComponent(plan)}` : "/";
+      const query = new URLSearchParams(location.search);
+      const destination = new URL("/", location.origin);
+      for (const field of ["plan", "from"]) {
+        const value = query.get(field);
+        if (value) destination.searchParams.set(field, value);
+      }
+      const setup = destination.pathname + destination.search;
       navigate(kind === "signup" ? setup : (back ?? "/"));
     } catch (failure) {
       setBusy(false);

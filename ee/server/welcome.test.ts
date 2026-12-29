@@ -88,7 +88,7 @@ async function signUp(server: App, workspaceName = "Acme"): Promise<Customer> {
   const ana = await signedInOperator({ app: server, auth, owner, name: "Ana" });
   const response = await request(server, "POST", "/v1/operator/workspaces", {
     cookie: ana.cookie,
-    body: { name: "Ana", workspaceName },
+    body: { name: "Ana", workspaceName, discovery: { source: "friend" } },
   });
   expect(response.status).toBe(200);
   const { workspaceId } = (await response.json()) as { workspaceId: string };
