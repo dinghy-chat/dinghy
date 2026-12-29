@@ -221,6 +221,13 @@ fi
 created=0
 operators="$(docker compose exec -T postgres psql -U postgres -d dinghy -tAc 'select count(*) from operator')"
 if [ "$operators" = 0 ]; then
+  # Read the effective settings inside Compose, including .env and any shell overrides.
+  if [ -z "$telemetry" ] && ! docker compose exec -T app node --input-type=module -e '
+    import { loadConfig, telemetryLocked } from "./apps/server/src/config.ts";
+    process.exit(telemetryLocked(loadConfig(process.env)) ? 1 : 0);
+  '; then
+    telemetry=off
+  fi
   if [ -z "$telemetry" ]; then
     telemetry=on
     echo "New installs share daily usage reports unless disabled. They include a random installation ID, version, usage ranges and features. No chat content."

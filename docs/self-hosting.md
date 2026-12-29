@@ -83,7 +83,7 @@ Keep `.env` next to `compose.yaml`, because every later command reads it. It hol
 
 ## Usage reports
 
-When you run `chat setup` on a new server, daily reports start on by default. The interactive installer asks you first. To skip reporting in a script, use `./install.sh --no-telemetry` or `docker compose exec app chat setup --telemetry off`. If you upgrade from a version without reports, they stay off. Later upgrades keep your choice.
+When you run `chat setup` on a new server, daily reports are on by default. The interactive installer asks you first. To skip reporting in a script, use `./install.sh --no-telemetry` or `docker compose exec app chat setup --telemetry off`. If you upgrade from a version without reports, they stay off. Later upgrades keep your choice.
 
 An owner of the first workspace can open **Settings > Workspace > Usage reports** in the web app. **Preview report** shows the current values locally, even with reporting off. Clear **Share daily usage reports with Dinghy** to stop future sends. A request already in progress can finish. You can also disable reports on the whole server in [Settings](#settings).
 
@@ -105,7 +105,7 @@ This example shows every field.
 }
 ```
 
-The random installation ID persists in the database across restarts, upgrades and restores. It lets us measure repeat use. Only the first workspace contributes activity. On upgrade, that is the oldest workspace that has not been deleted.
+The database keeps the random ID across restarts and upgrades. A full restore brings back the ID and the reporting choice from the backup. It lets us measure repeat use. Only the first workspace contributes activity. If you delete it, reporting stops. On upgrade, that is the oldest workspace that has not been deleted.
 
 - `activated` means a visitor started at least one conversation that still exists. `conversationsLast7Days` counts those started in the past 168 hours. Both exclude test visitors and welcome chats.
 - `operators` counts current members. Both counts use the ranges `0`, `1`, `2-9`, `10-49`, `50-99` and `100+`.
@@ -139,7 +139,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `GEOIP_COUNTRY_FILE` | The country database for the live view, set by the Docker image to the copy of DB-IP's IP to Country Lite it downloads when it is built. Leave it as it is. Without the file, the live view shows no countries |
 | `METRICS_TOKEN` | Turns on Prometheus metrics at `/metrics`, with this token as the bearer token. At least 16 characters |
 | `WEBHOOK_ALLOW_PRIVATE` | `true` lets [webhooks](webhooks.md#webhooks) go over `http` and to private addresses, such as a service on your own network. Off by default: a webhook then goes only to an `https` address that is on the public internet, checked each time it sends |
-| `SENTRY_DSN` | Sends errors to your own [Sentry](https://sentry.io) project: what the server logs as an error, and crashes. It sends no request data, no logs and no traces. Optional. Without it, nothing is sent anywhere |
+| `SENTRY_DSN` | Sends errors to your own [Sentry](https://sentry.io) project: what the server logs as an error, and crashes. It sends no request data, no logs and no traces. Optional. Without it, no errors go to Sentry |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on with the `tls` profile, 80 and 443 by default. Certificates need those two ports from the internet, so change these only when something in front forwards them here |
 
 To check your mail settings, send yourself a test email. This command reads `.env` as it is now, so you can run it before you restart. If the mail server refuses the email, it prints the reason:

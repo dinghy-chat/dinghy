@@ -16,6 +16,7 @@ import {
   RESTRICTED_READ,
 } from "./errors.ts";
 import { OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
+import { countedConversation } from "./messages.ts";
 import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { HOUR_SECONDS } from "./time.ts";
 
@@ -49,9 +50,8 @@ function band(count: number): z.infer<typeof Band> {
 /** The preview and sender use the same allowlist. No chat text or user IDs enter the result. */
 async function reportFor(db: Database, id: string) {
   return withWorkspace(db, id, async (tx) => {
-    const chats = sql`from conversation c join visitor v
-      on v.workspace_id = c.workspace_id and v.id = c.visitor_id
-      where c.workspace_id = ${id} and not v.is_test and not c.welcome and c.started_by = 'visitor'`;
+    const chats = sql`from conversation c
+      where c.workspace_id = ${id} and ${countedConversation(sql`c`)} and c.started_by = 'visitor'`;
     const {
       rows: [row],
     } = await tx.execute<{

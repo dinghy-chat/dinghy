@@ -49,7 +49,7 @@ Compose adds two one-shot services from the same image: `init` writes the secret
 
 ## Tenant isolation
 
-A workspace is a tenant. `operator`, its picture, its two-step sign-in and its session tables are global and hold no workspace data. An export leaves the two-step sign-in out, because it belongs to the account. Its TOTP secret is encrypted with AES-256-GCM, with a key derived from `AUTH_SECRET` by HKDF, and its recovery codes are stored as keyed hashes. The operator's `two_factor_on` column says whether it is on, so BetterAuth's one session query also gives the second step's state. A request to remove two-step sign-in is global as well: `two_factor_removal`, with one waiting request per account. Every other table has a `workspace_id`.
+A workspace is a tenant. `operator`, its picture, its two-step sign-in and its session tables are global and hold no workspace data. An export leaves the two-step sign-in out, because it belongs to the account. Its TOTP secret is encrypted with AES-256-GCM, with a key derived from `AUTH_SECRET` by HKDF, and its recovery codes are stored as keyed hashes. The operator's `two_factor_on` column says whether it is on, so BetterAuth's one session query also gives the second step's state. A request to remove two-step sign-in is global as well: `two_factor_removal`, with one waiting request per account. Global tables also hold server settings, the worker heartbeat and incoming usage reports. Tenant tables have a `workspace_id` or use the workspace ID as their key.
 
 Two layers keep workspaces apart:
 
@@ -133,7 +133,7 @@ One loop sends alerts by web push, native push and Telegram, another sends email
 
 Each worker sends up to 40 webhook requests at once. A webhook holds one request until it answers. If it answers within two seconds, it may hold up to 20. A slower one stays slow for five minutes after its last slow answer, and all slow webhooks divide 20 requests, at least one each. So webhooks that hang until the 10-second timeout cannot hold back the others. The last slot stays free for a second workspace, as with alerts. Each worker counts and times only its own requests, so two workers send a webhook up to twice as many. Retries and attempts do not depend on any of this.
 
-Maintenance runs in a loop of its own, so it never delays an alert. The steps that wait on another service run beside that loop, at most one run of each at a time: the file deletions, the two-step sign-in removals and, on Dinghy Cloud, the subscription lifecycle. So a file store, a mail server or a billing provider that hangs does not delay scheduled messages, campaigns or wait alerts.
+Maintenance runs in a loop of its own, so it never delays an alert. The steps that wait on another service run beside that loop, at most one run of each at a time: file deletions, two-step sign-in removals, self-hosted usage reports and the Cloud subscription lifecycle. So a file store, a mail server or a billing provider that hangs does not delay scheduled messages, campaigns or wait alerts.
 
 1. Delete stored images and files that are queued for deletion.
 2. Send the warnings of requests to remove two-step sign-in, and complete the requests whose wait ended.
@@ -173,6 +173,27 @@ Pairing works like this:
 The worker sends an alert with `sendMessage` and `parse_mode: "HTML"`. The first line names the visitor, or the bot handoff or the teammate's mention, and the workspace. The words come next, as a quote, up to 1000 characters, because a phone's preview shows only the first lines. The last line says what is known of the visitor: email, country and page path. Push payloads carry these facts in `details`, which only Telegram reads. Web push and native push strip it. `telegram-message.ts` escapes every value that is not a fixed string, so a visitor's words never become a tag. Telegram still makes a bare address or email in them a link. A button opens the conversation. The button's link starts with `/open`, a path that only the Dinghy Chat app claims, through `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. So other links to the root page, such as Stripe's way back, stay in the browser. On Dinghy Cloud, with the app installed, the link opens the conversation in the app. Without the app, or on another server, `/open` redirects to the same page of the web app. A 403, or a 400 that says the chat is gone, deletes that chat's row. A new link lives in the other table, so it stays. A 429, a 5xx or a timeout fails the send. The delivery retries with the usual backoff only when no browser, phone or chat of the operator got the alert, because a retry would alert the others again.
 
 The Telegram row's test reaches only the chat, and the browser row's test reaches only devices, so each row reports what it reached. Both tests share one rate limit, registered once in `operator.ts`.
+
+## Self-hosted usage reports
+
+Only `chat setup` starts reporting by default. The migration gives the oldest remaining workspace an opt-in control. The worker can see only the ID of a workspace with a report due. It reads the [report fields](self-hosting.md#usage-reports) through the app role in that workspace and reserves the next 24 hours before sending. A racing worker or an opt-out stops the reservation. A failed request waits until the next day.
+
+Only Cloud accepts reports. Its web role can insert a validated report but cannot read the table. The worker removes reports older than the last 180 UTC dates. To see the daily trend, run this query with read access to `installation_report` on Cloud.
+
+```text
+WITH reports AS (
+  SELECT day, min(day) OVER (PARTITION BY installation_id) AS first_seen, usage
+  FROM installation_report
+)
+SELECT day, count(*) AS reporting,
+       count(*) FILTER (WHERE day = first_seen) AS first_seen,
+       count(*) FILTER (WHERE usage->>'activated' = 'true') AS activated,
+       count(*) FILTER (WHERE usage->>'conversationsLast7Days' <> '0') AS received_chats
+FROM reports
+GROUP BY day ORDER BY day DESC LIMIT 30;
+```
+
+These counts cover participating installations. The first report can follow an opt-in, a gap in reporting or the expiry of older data. The public endpoint accepts unverified reports. Use the counts for trends only.
 
 ## Core and `ee/`
 

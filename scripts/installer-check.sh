@@ -62,11 +62,12 @@ else
   grep -q 'Nothing was created' "$work/bad.log" && pass "an answer that the setup refuses stops it" || fail "wrong error: $(tail -1 "$work/bad.log")"
 fi
 
-output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin www.example.com 2>&1)" || {
+output="$(DO_NOT_TRACK='' install_with --local --no-backup-cron --no-telemetry --email owner@example.com --name Owner --workspace Acme --origin www.example.com 2>&1)" || {
   printf '%s\n' "$output" | tail -30
   fail "the install failed"
   exit 1
 }
+grep -q '^Daily usage reports: off' <<<"$output" && pass "the installer confirms the opt-out" || fail "missing opt-out confirmation"
 link="$(link_in <<<"$output")"
 [ -n "$link" ] && pass "it prints a sign-in link" || fail "it printed no sign-in link"
 grep -qi 'password' <<<"$output" && fail "it still mentions a password" || pass "it mentions no password"
