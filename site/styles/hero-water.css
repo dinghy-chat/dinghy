@@ -37,6 +37,19 @@
   margin-top: 22px;
 }
 
+/* The logos of the "AI agents and bots" panel, at the size of this line. */
+.hero-agent-copy .ai-logos i {
+  width: 24px;
+  height: 24px;
+  margin-left: -5px;
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+
+.hero-agent-copy .ai-logos img {
+  width: 14px;
+  height: 14px;
+}
+
 .hero-agent-icon {
   display: grid;
 }
