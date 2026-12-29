@@ -8,12 +8,9 @@ import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { addOperator } from "../../apps/server/test/operators.ts";
 import { signInOn } from "../../tests/e2e/links.ts";
 
-test("the designated operator can filter the Cloud dashboard after the second step", async ({
-  page,
-}) => {
+test("the operator who runs Dinghy Cloud lands on its page, inside the app", async ({ page }) => {
   const email = "founder@example.com";
   let adminId = "";
-  let customerId = "";
   const server = await startE2EServer(
     {},
     {
@@ -21,7 +18,6 @@ test("the designated operator can filter the Cloud dashboard after the second st
         const team = await createWorkspace(db, "Dinghy", []);
         adminId = (await addOperator({ owner, email, workspaceId: team.id })).id;
         const customer = await createWorkspace(db, `East Pier ${"x".repeat(90)}`, []);
-        customerId = customer.id;
         await createWorkspace(db, "Harbor Coffee", [], { active: false });
         await owner.insert(subscription).values({
           workspaceId: customer.id,
@@ -54,77 +50,74 @@ test("the designated operator can filter the Cloud dashboard after the second st
     },
   );
   try {
+    const menu = page.getByRole("navigation", { name: "Main menu" });
+    const cloud = menu.getByRole("button", { name: "Cloud", exact: true });
+    const inbox = menu.getByRole("button", { name: "Inbox", exact: true });
+    // Before the second step there is no page, and its address opens the Inbox.
     await signInOn(page, server, email);
-    await page.getByRole("button", { name: "Your account" }).click();
-    const dashboard = page.getByRole("menuitem", { name: "Cloud dashboard" });
-    await expect(dashboard).toHaveCount(0);
+    await expect(inbox).toHaveAttribute("aria-current", "page");
+    await expect(cloud).toHaveCount(0);
+    await page.goto(`${server.apiOrigin}/cloud`);
+    await expect(inbox).toHaveAttribute("aria-current", "page");
+
     await server.owner.update(operator).set({ twoFactorOn: true }).where(eq(operator.id, adminId));
     await server.owner
       .update(session)
       .set({ twoFactorAt: new Date() })
       .where(eq(session.userId, adminId));
-    await page.reload();
-    await page.getByRole("button", { name: "Your account" }).click();
-    await dashboard.click();
+    await page.goto(server.apiOrigin);
     await expect(page.getByRole("heading", { name: "Dinghy Cloud" })).toBeVisible();
-    const nav = page.getByRole("navigation", { name: "Dashboard" });
-    const checkWidth = async () => {
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-    };
-    await checkWidth();
-    await page.setViewportSize({ width: 390, height: 844 });
-    await checkWidth();
-    const price = page.getByRole("slider", { name: "Monthly list price by day" });
-    await expect(price).toHaveAttribute("aria-valuetext", "Now: $19");
-    await page.getByText("Daily values", { exact: true }).click();
-    const samples = page.getByRole("table").getByRole("rowheader");
-    await expect(samples).toHaveCount(2);
-    await price.press("Home");
-    await expect(price).toHaveAttribute("aria-valuetext", /: \$19$/);
-    await price.press("ArrowRight");
-    await expect(price).toHaveAttribute("aria-valuetext", /No sample/);
-    await price.press("Escape");
+    await expect(cloud).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveURL(/\/cloud\?workspace=/);
+
+    // The other pages are one click away, and the Inbox keeps its own address on a reload.
+    await inbox.click();
+    await expect(inbox).toHaveAttribute("aria-current", "page");
+    await page.reload();
+    await expect(inbox).toHaveAttribute("aria-current", "page");
+    await cloud.click();
+
+    const stat = (name: string) =>
+      page.getByRole("article").filter({ has: page.getByRole("heading", { name }) });
+    await expect(stat("Monthly revenue")).toContainText("$19");
+    await expect(stat("Monthly revenue")).toContainText("No change since");
+    await page.getByText("Show daily counts").click();
+    const days = page.getByRole("table", { name: "Daily counts" }).getByRole("rowheader");
+    await expect(days).toHaveCount(2);
     await page.getByRole("radio", { name: "7 days" }).check();
-    await expect(page.getByRole("radio", { name: "7 days" })).toBeChecked();
-    await expect(price.locator('[data-value="$19"]')).toHaveCount(2);
-    await expect(samples).toHaveCount(1);
-    const eastPier = page.getByRole("link", { name: /East Pier/ });
-    await expect(eastPier).toHaveAttribute("href", `#workspace-${customerId}`);
-    await eastPier.click();
-    await expect(nav.getByRole("link", { name: /Customers/ })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.getByRole("link", { name: /Stripe customer/ })).toHaveAttribute(
+    await expect(days).toHaveCount(1);
+
+    const eastPier = page.getByRole("group").filter({ hasText: "East Pier" });
+    await expect(eastPier).toContainText("Widget not installed");
+    await eastPier.getByText("East Pier").click();
+    await expect(eastPier.getByRole("link", { name: "Open in Stripe" })).toHaveAttribute(
       "href",
       "https://dashboard.stripe.com/customers/cus_pier",
     );
-    await checkWidth();
-    const customers = page.locator("#customers");
-    await expect(customers.getByText("Harbor Coffee")).toBeVisible();
-    await page.getByRole("button", { name: /Needs attention/ }).click();
-    await expect(customers.getByText("Harbor Coffee")).toBeHidden();
-    const status = customers.locator("summary").getByText("Setup incomplete");
-    await expect(status).toBeVisible();
-    expect(await status.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.getByRole("searchbox").fill("absent");
-    await expect(customers.getByText("East Pier")).toBeHidden();
-    await page.goBack();
-    await expect(price).toBeVisible();
-    await page.getByRole("link", { name: /East Pier/ }).click();
-    await expect(page.getByRole("searchbox")).toHaveValue("");
-    await expect(customers.getByText("East Pier")).toBeVisible();
-    for (const section of ["Growth", "Support", "Service", "Revenue"]) {
-      await nav.getByRole("link", { name: new RegExp(section) }).click();
-      await expect(page.getByRole("heading", { name: section, exact: true })).toBeVisible();
-      await checkWidth();
+
+    await page.getByRole("button", { name: "1 signup has not paid" }).click();
+    await expect(page).toHaveURL(/\/cloud\/customers\?/);
+    await expect(page.getByText("Harbor Coffee")).toBeVisible();
+    await expect(page.getByText("East Pier")).toBeHidden();
+    await page.getByRole("radio", { name: /^All/ }).check();
+    await expect(page.getByText("East Pier")).toBeVisible();
+    await page.getByRole("searchbox", { name: "Find a customer" }).fill("harbor");
+    await expect(page.getByText("East Pier")).toBeHidden();
+
+    await page.getByRole("radio", { name: "Revenue" }).check();
+    const plans = page.getByRole("table", { name: "Monthly revenue" });
+    await expect(plans.getByRole("row", { name: "Plus $19/month 1 $19" })).toBeVisible();
+    await expect(plans.getByRole("row", { name: "Total 1 $19" })).toBeVisible();
+    await page.reload();
+    await expect(plans).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const tab of ["Overview", "Customers", "Growth", "Revenue", "Support", "Service health"]) {
+      await page.getByRole("radio", { name: tab }).check();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
     }
-    await page.getByLabel("Net payout").fill("87.50");
-    await page.getByLabel("Hosting and other expenses").fill("15");
-    await expect(page.getByText("Net cash flow · $72.50")).toBeVisible();
-    await checkWidth();
   } finally {
     await server.stop();
   }

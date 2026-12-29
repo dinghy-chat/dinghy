@@ -49,11 +49,11 @@ async function pass(id: string) {
   await owner.update(operator).set({ twoFactorOn: true }).where(eq(operator.id, id));
   await owner.update(session).set({ twoFactorAt: new Date() }).where(eq(session.userId, id));
 }
-test("only the configured Cloud account after two-step sign-in can open the private document", async () => {
+test("only the configured Cloud account after two-step sign-in can read the Dinghy Cloud report", async () => {
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const app = (cloud?: CloudSettings) =>
     createApp({ auth, db, logger, cloud, checks: { postgres: ok, valkey: ok } });
-  const { id: workspaceId } = await createWorkspace(db, "<script>customer()</script>", []);
+  const { id: workspaceId } = await createWorkspace(db, "East Pier", []);
   onTestFinished(async () => {
     await owner
       .update(workspace)
@@ -95,21 +95,30 @@ test("only the configured Cloud account after two-step sign-in can open the priv
   const page = await get(cookie);
   expect(page.status).toBe(200);
   expect(page.headers.get("cache-control")).toBe("no-store");
-  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   const text = await page.text();
-  expect(text).toContain("AI assistant · 1 of 1 · 100%");
-  expect(text).toContain("Claude");
-  expect(text).toContain("pricing");
-  expect(text).toContain("Renews");
-  expect(text).not.toContain("Service ends");
+  expect(JSON.parse(text)).toMatchObject({
+    teams: [
+      {
+        id: workspaceId,
+        billing: { state: "active" },
+        signupSource: "pricing",
+        reportedSource: "ai",
+        sourceDetail: "Claude",
+        price: 19,
+        issues: [],
+      },
+    ],
+    now: { subscriptions: 1, listUsd: 19 },
+  });
+  expect(text).not.toContain(other.email);
   await owner
     .update(subscription)
     .set({ cancelAtPeriodEnd: true })
     .where(eq(subscription.workspaceId, workspaceId));
-  expect(await (await get(cookie)).text()).toContain("Service ends");
-  expect(text).toContain("&lt;script&gt;customer()&lt;/script&gt;");
-  expect(text).not.toContain(other.email);
-  expect(text).not.toContain("posthog");
+  expect(await (await get(cookie)).json()).toMatchObject({
+    teams: [{ billing: { state: "ending" }, issues: ["ending"] }],
+    now: { endingUsd: 19 },
+  });
   expect(
     (await cloud.request(path, { headers: { cookie, authorization: "Bearer bogus" } })).ok,
   ).toBe(false);

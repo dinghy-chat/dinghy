@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
 import { useBilling } from "../../../ee/operator/billing.tsx";
+import { CloudPage } from "../../../ee/operator/cloud.tsx";
 import { useSupportChat } from "../../../ee/operator/support-chat.ts";
 import { AnalyticsPage } from "./analytics.tsx";
 import { type Me, workspaceApi } from "./api.ts";
@@ -46,14 +47,20 @@ import { VisitorsPage } from "./visitors.tsx";
 const NO_FILES: StagedFile[] = [];
 /** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
 const PAGES = ["contacts", "visitors", "analytics", "campaigns"] as const;
-/** The views that show one item at `/<view>/<id>`: a contact, or a campaign. */
-const ITEM_PAGES: ReadonlySet<View> = new Set(["contacts", "campaigns"]);
+/** The views that show one item at `/<view>/<id>`: a contact, a campaign, or a Dinghy Cloud tab. */
+const ITEM_PAGES: ReadonlySet<View> = new Set(["contacts", "campaigns", "cloud"]);
 
-/** The view in the address, and the item for `/contacts/<id>`. Settings reads its own page. */
-function viewInAddress(): { view: View; itemId: string | null } {
+/**
+ * The view in the address, and the item for `/contacts/<id>`. Settings reads its own page. The bare
+ * address opens Dinghy Cloud for the operator who runs it, and the Inbox for everyone else.
+ */
+function viewInAddress(isCloudAdmin: boolean): { view: View; itemId: string | null } {
   const [first, second, ...rest] = location.pathname.split("/").filter((part) => part !== "");
   if (first === "settings") return { view: "settings", itemId: null };
-  const page = PAGES.find((one) => one === first);
+  if (isCloudAdmin && first === undefined && location.search === "") {
+    return { view: "cloud", itemId: null };
+  }
+  const page = isCloudAdmin && first === "cloud" ? first : PAGES.find((one) => one === first);
   if (page === undefined) return { view: "inbox", itemId: null };
   const item = ITEM_PAGES.has(page) && rest.length === 0 ? (second ?? null) : null;
   return { view: page, itemId: item };
@@ -84,8 +91,8 @@ const here = () => `${location.pathname}${location.search}`;
  * The view, Settings page and contact shown, which the address can open, as a reload or a link
  * does. Back and Forward move between them, and a link in the app can open one.
  */
-function useViews(setFilter: Dispatch<SetStateAction<Filter>>) {
-  const [initial] = useState(() => ({ ...viewInAddress(), page: settingsInAddress() }));
+function useViews(setFilter: Dispatch<SetStateAction<Filter>>, isCloudAdmin: boolean) {
+  const [initial] = useState(() => ({ ...viewInAddress(isCloudAdmin), page: settingsInAddress() }));
   const [view, setView] = useState<View>(initial.view);
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(initial.page ?? null);
   // The contact or campaign the view shows, or null for its list.
@@ -94,7 +101,7 @@ function useViews(setFilter: Dispatch<SetStateAction<Filter>>) {
     const moved = () => {
       const page = settingsInAddress();
       if (page === undefined) {
-        const shown = viewInAddress();
+        const shown = viewInAddress(isCloudAdmin);
         setView(shown.view);
         setItemId(shown.itemId);
         const next = filterInAddress();
@@ -106,7 +113,7 @@ function useViews(setFilter: Dispatch<SetStateAction<Filter>>) {
     };
     addEventListener(NAVIGATE_EVENT, moved);
     return () => removeEventListener(NAVIGATE_EVENT, moved);
-  }, [setFilter]);
+  }, [setFilter, isCloudAdmin]);
   return { view, setView, settingsPage, setSettingsPage, itemId, setItemId };
 }
 
@@ -179,7 +186,10 @@ export function Inbox({
   const [staged, setStaged] = useState<Record<string, StagedFile[]>>({});
   // A notification opens the app on its conversation.
   const [selected, setSelected] = useState(() => linkedConversation(workspaceId));
-  const { view, setView, settingsPage, setSettingsPage, itemId, setItemId } = useViews(setFilter);
+  const { view, setView, settingsPage, setSettingsPage, itemId, setItemId } = useViews(
+    setFilter,
+    me.cloudAdmin === true,
+  );
   // The conversation a click on its row opened, whose reply takes the caret. J and K, a
   // notification and a phone leave it out.
   const [clicked, setClicked] = useState<string | null>(null);
@@ -493,6 +503,7 @@ export function Inbox({
                 onAccountDeleted={onAccountDeleted}
               />
             )}
+            {view === "cloud" && <CloudPage me={me} tab={itemId} onTab={setItemId} />}
             {view === "analytics" && (
               <AnalyticsPage api={api} day={`${new Date().toDateString()} ${currentZone()}`} />
             )}

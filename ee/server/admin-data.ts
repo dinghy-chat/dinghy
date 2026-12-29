@@ -1,76 +1,26 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { z } from "@hono/zod-openapi";
 import { desc, sql } from "drizzle-orm";
 import { cloudDay } from "../../apps/server/src/db/schema.ts";
 import { type Database, readSlowly } from "../../apps/server/src/db/tenant.ts";
 import { firstReplies } from "../../apps/server/src/first-replies.ts";
 import type { Setup } from "../../apps/server/src/setup.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../apps/server/src/time.ts";
-import { SOURCES } from "../discovery.ts";
-import { PLAN_IDS, PLANS } from "../plans.ts";
+import { PLANS } from "../plans.ts";
+import { type Customer, CustomerRow, type Day, type Issue } from "./admin-report.ts";
 import { billingState } from "./lifecycle.ts";
 import { BYTES_PER_GB } from "./limits.ts";
 import type { Notify } from "./telegram.ts";
-
-const timestamp = z.coerce.date().nullable();
-const CustomerRow = z.object({
-  paidAt: timestamp,
-  readOnlyAt: timestamp,
-  paymentFailedAt: timestamp,
-  currentPeriodEnd: timestamp,
-  cancelAtPeriodEnd: z.boolean(),
-  status: z.string().nullable(),
-  name: z.string(),
-  created: z.coerce.date(),
-  active: z.boolean(),
-  suspended: z.boolean(),
-  plan: z.enum(PLAN_IDS).nullable(),
-  stripe: z.string().nullable(),
-  founder: z.string().nullable(),
-  conversation: z.string().nullable(),
-  hasSite: z.boolean(),
-  installed: timestamp,
-  lastLoad: timestamp,
-  regular: z.boolean(),
-  waiting: z.number(),
-  oldest: timestamp,
-  chats: z.number(),
-  answered: z.number(),
-  automated: z.number(),
-  eligible: z.number(),
-  fast: z.number(),
-  weeks: z.number(),
-  lastReply: timestamp,
-  firstChat: timestamp,
-  firstReply: timestamp,
-  returned: z.boolean(),
-  repeatVisitors: z.boolean(),
-  members: z.number(),
-  invites: z.number(),
-  bytes: z.number(),
-  campaigns: z.boolean(),
-  articles: z.boolean(),
-  saved: z.boolean(),
-  hooks: z.boolean(),
-  mobile: z.boolean(),
-  signupSource: z.string().nullable(),
-  reportedSource: z.enum(SOURCES).nullable(),
-  sourceDetail: z.string().nullable(),
-  feedback: z.string().nullable(),
-  recovered: z.boolean(),
-  upgraded: z.boolean(),
-  source: z.string().nullable(),
-  lastMail: z.string().nullable(),
-  mailed: timestamp,
-  installMail: timestamp,
-  stopped: z.number(),
-});
 
 const INSTALL_DELAY_MS = 2 * DAY_MS;
 const SILENT_MS = 2 * DAY_MS;
 const CAPACITY_WARNING = 0.9;
 
-async function customer(db: Database, id: string, now: Date, setup?: Setup) {
+async function customer(
+  db: Database,
+  id: string,
+  now: Date,
+  setup?: Setup,
+): Promise<Customer | undefined> {
   const at = sql`${now.toISOString()}::timestamptz`;
   const since = sql`${at} - interval '28 days'`;
   // Bound both windows by the conversation creation index. Older open chats still enter the
@@ -176,15 +126,15 @@ async function customer(db: Database, id: string, now: Date, setup?: Setup) {
   const full =
     paying &&
     (storage >= plan.storageGB * CAPACITY_WARNING || row.members + row.invites >= plan.operators);
-  const issues = [
-    billing.state === "payment_failed" && "Payment failed",
-    paying && row.waiting > 0 && "Waiting over 48h",
-    silent && "Widget went quiet",
-    late && "Setup incomplete",
-    paying && row.suspended && "Suspended",
-    paying && row.cancelAtPeriodEnd && "Ending",
-    full && "Near plan limit",
-  ].filter((value): value is string => typeof value === "string");
+  const problems: (Issue | false)[] = [
+    billing.state === "payment_failed" && "payment_failed",
+    paying && row.waiting > 0 && "waiting",
+    silent && "quiet",
+    late && "setup",
+    paying && row.suspended && "suspended",
+    paying && row.cancelAtPeriodEnd && "ending",
+    full && "limit",
+  ];
   return {
     ...row,
     id,
@@ -195,13 +145,10 @@ async function customer(db: Database, id: string, now: Date, setup?: Setup) {
     silent,
     full,
     storage,
-    issues,
+    issues: problems.filter((issue) => issue !== false),
     price: paying ? plan.monthlyUsd : 0,
   };
 }
-
-export type Customer = NonNullable<Awaited<ReturnType<typeof customer>>>;
-export type Day = typeof cloudDay.$inferSelect;
 
 // A tenant transaction cannot be shared. Leave connections for the inbox even on a large install.
 const WEB_READS = 2;

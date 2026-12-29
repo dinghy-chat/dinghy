@@ -11,9 +11,9 @@ import { registerOperatorApp } from "./operator-app.ts";
 const PUBLIC = fileURLToPath(new URL("../../operator/public/", import.meta.url));
 const FONT = "fonts/gabarito-latin-wght-normal.woff2";
 
-function operatorApp(analyticsHost?: string): App {
+function operatorApp(analyticsHost?: string, signup = false): App {
   const app: App = new OpenAPIHono();
-  registerOperatorApp(app, PUBLIC, { analyticsHost });
+  registerOperatorApp(app, PUBLIC, { analyticsHost, signup });
   return app;
 }
 
@@ -46,6 +46,13 @@ test("the page sends to PostHog, and takes no script from it, only when the serv
     "connect-src 'self' https://eu.i.posthog.com https://eu-assets.i.posthog.com;",
   );
   expect(on).toContain("worker-src 'self' blob:;");
+});
+
+test("the Dinghy Cloud page has an address on the cloud only", async () => {
+  for (const path of ["/cloud", "/cloud/revenue"]) {
+    expect((await operatorApp(undefined, true).request(path)).status).toBe(200);
+    expect((await operatorApp().request(path)).status).toBe(404);
+  }
 });
 
 test.each([
