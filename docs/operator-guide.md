@@ -10,7 +10,7 @@ To sign in on the web, open your Dinghy address and enter your email. Select **E
 2. Select a conversation and check that **Reply** is selected. **Note** sends text only to your team.
 3. Write your answer and select the send button. On a computer, Enter also sends. On a phone, Return starts a new line.
 
-![The operator app with a conversation open](media/inbox.png)
+![The operator app with a conversation open](media/inbox.webp)
 
 The web inbox and the mobile apps open a long conversation at its newest 100 messages. Scroll up to load older messages. **Find** searches the whole conversation. In the web inbox, select a quote to go to the original message, even if it is on an older page.
 
@@ -377,13 +377,14 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 
 ## The other settings
 
-**Settings > Install** has four sections. Owners and admins see it.
+**Settings > Install** has 5 parts. Owners and admins see it.
 
-![The Install page in Settings](media/settings.png)
+![The Install page in Settings](media/settings.webp)
 
-- **Set up with an agent** has a prompt for Claude Code, Cursor or another coding agent, with **Copy prompt**. The agent installs the chat through [MCP](agents.md#set-up-the-chat-on-a-site) once you approve it in the browser.
-- **Install by hand** has the tag for your site, with a **Copy** button.
+- **Site connection** says which site last loaded the widget and when, and whether a visitor has sent a first message. **Check again** looks once more.
 - **Allowed sites** lists the sites that can load the chat, one per row. **Add a site** adds a row, and each row says if its address is not a site such as `https://example.com`.
+- **Use a coding agent** has a prompt for Claude Code, Cursor or another coding agent, with **Copy prompt**. The agent installs the chat through [MCP](agents.md#set-up-the-chat-on-a-site) once you approve it in the browser.
+- **Install by hand** has the tag for your site, with a **Copy** button.
 - **Identify signed-in users (optional)** holds the identity signing secret, for [signed-in users](add-to-your-site.md#show-who-is-chatting). Ordinary chat does not need it. It stays hidden until you select the eye. **Replace the secret** asks first, because the old one stops working at once.
 
 **Settings > API & webhooks** has the workspace's [API keys](api.md#api-keys), for your own scripts and AI assistants, and its [webhooks](webhooks.md#webhooks), which tell another app about new conversations and messages. Both are optional. A key's token and a webhook's secret show once, so copy them then. A key's replies show its name, and **Revoke** stops it at once. Apps that you connected in the browser, such as Claude Code, show there too, with **Disconnect**, and [Use Dinghy with AI agents](agents.md) explains them. The card at the top counts them, and its switch pauses every bot. Owners and admins see this page.

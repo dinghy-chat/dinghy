@@ -65,7 +65,7 @@ Connect with **Full access**, then ask your coding agent to add Dinghy to the si
 
 The server also gives these steps as the MCP prompt `install`, with the optional arguments `framework` and `site`. Claude Code shows it as `/mcp__dinghy__install`. A Chats connection does not list it.
 
-The **Install** page in the operator app has a "Set up with an agent" row with a prompt to copy, in the words of Claude Code, Cursor or another MCP client. It holds these steps. To keep the agent careful later, add the block in [Tell your agent about Dinghy](#tell-your-agent-about-dinghy) to your site's `AGENTS.md` yourself.
+The **Install** page in the operator app has a **Use a coding agent** tab with a prompt to copy, in the words of Claude Code, Cursor or another MCP client. It holds these steps. To keep the agent careful later, add the block in [Tell your agent about Dinghy](#tell-your-agent-about-dinghy) to your site's `AGENTS.md` yourself.
 
 ## Answer chats
 
