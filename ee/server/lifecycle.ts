@@ -27,6 +27,7 @@ import {
   lifecycleHtml,
   lifecycleMail,
   onboardingStopUrl,
+  supportInbox,
 } from "./lifecycle-emails.ts";
 import type { Notice, Notify } from "./telegram.ts";
 
@@ -263,7 +264,7 @@ interface LifecycleOptions {
   /** Tells the cloud's admins about payments, cancellations and deletions. */
   notify?: Notify | undefined;
   batch?: number;
-  inbound?: boolean;
+  inboundDomain?: string | undefined;
   supportId?: string | undefined;
 }
 
@@ -665,7 +666,7 @@ async function sendLifecycleEmails({
   secret,
   notify,
   batch = 20,
-  inbound = false,
+  inboundDomain,
   supportId,
   now,
 }: LifecycleOptions & { now: Date }): Promise<void> {
@@ -821,7 +822,7 @@ async function sendLifecycleEmails({
           message = kind;
       }
     }
-    // Replies forwarded to Dinghy's own inbox and separate "Chat with us" conversations
+    // Replies to Dinghy's own inbox and separate "Chat with us" conversations
     // are not mirrored in the customer's workspace. Read only the matching contacts.
     const paused =
       isOnboarding && supportId && found.owners.length
@@ -854,7 +855,7 @@ async function sendLifecycleEmails({
           state.hasWidgetSite,
           signals,
           { ...owner, alerts: owner.alerts || owner.mobile },
-          inbound,
+          inboundDomain !== undefined,
         );
         if (!tip || owner.tipTopics.includes(tip)) continue;
         topic = tip;
@@ -867,6 +868,7 @@ async function sendLifecycleEmails({
       }
       if (!selected) continue;
       const mail = lifecycleMail(selected, {
+        replyTo: supportInbox(supportId, inboundDomain)?.address,
         name: found.name,
         settingsUrl: (page) =>
           `${publicUrl.replace(/\/$/, "")}/settings/${page}?workspace=${email.workspaceId}`,

@@ -13,7 +13,13 @@ import { escapeHtml } from "../../packages/widget/src/markdown.ts";
 /** The founder signs the cloud's lifecycle emails, and replies reach the founder too. */
 export const LIFECYCLE_SIGN_OFF = "Cheers,\nJulien from Dinghy";
 
-/** Where replies to every lifecycle email go. */
+/** A direct reply keeps the customer's From address, which mailbox forwarding can replace. */
+export function supportInbox(workspaceId: string | undefined, domain: string | undefined) {
+  if (!workspaceId || !domain) return undefined;
+  return { workspaceId, address: `reply+support@${domain}` };
+}
+
+/** The fallback when the server has no support workspace or cannot receive replies. */
 const SUPPORT_ADDRESS = "support@dinghy.chat";
 const INSTALL_DOCS_URL = "https://dinghy.chat/docs/add-to-your-site";
 
@@ -23,6 +29,7 @@ type SettingsPage = "install" | "team" | "notifications" | "billing" | "workspac
 /** What an email may name. The dates come from the occurrence, so a retry says the same. */
 export interface MailContext {
   name: string;
+  replyTo?: string | undefined;
   /** Opens one page of the workspace's Settings. */
   settingsUrl: (page: SettingsPage) => string;
   signInUrl: string;
@@ -261,7 +268,7 @@ export function lifecycleMail(kind: keyof typeof MAILS | Mail, context: MailCont
     stopUrl,
     headers: {
       // Several emails invite a reply, and an answer to any of them should reach a person.
-      "reply-to": SUPPORT_ADDRESS,
+      "reply-to": context.replyTo ?? SUPPORT_ADDRESS,
       // One click in the mail app stops them, as with alert emails.
       ...(stopUrl !== undefined && {
         "list-unsubscribe": `<${stopUrl}>`,
