@@ -1263,6 +1263,9 @@ export function workspaceApi(workspaceId: string) {
         sites: { origin: string; lastSeenAt: string | null }[];
       }>(`${base}/install/check`),
     getStarted: () => call<GetStarted>(`${base}/get-started`),
+    /** The chat with Dinghy's founder, or null when a reply would reach nobody. */
+    welcomeChat: () =>
+      call<{ chat: { id: string; status: "open" | "closed" } | null }>(`${base}/welcome-chat`),
     dismissGetStarted: () => post<{ ok: true }>(`${base}/get-started/dismiss`, {}),
     /** Writes as a new test visitor, whose conversation reaches the Inbox like a real one. */
     sendTestMessage: (body: string) =>

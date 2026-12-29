@@ -287,6 +287,8 @@ A conversation's messages answer `visitorPages`: the visitor's newest 20 pages, 
 
 `GET /v1/operator/workspaces/{workspaceId}/get-started` answers which first steps are done for the signed-in member: `install`, `logo`, `widget`, `team`, `notifications` and `chat`, and `dismissed`. `POST .../get-started/dismiss` hides them for that member.
 
+`GET /v1/operator/workspaces/{workspaceId}/welcome-chat` answers `chat`, the `id` and `status` of the workspace's chat with Dinghy's founder on Dinghy Cloud. It is null on a self-hosted server, once either side deleted the chat, and while the workspace blocks the founder. It requires a session.
+
 `GET /v1/operator/workspaces/{workspaceId}/conversations` answers `waiting`, the open conversations whose newest message is the visitor's and that are not snoozed, `snoozeEndsInMs`, the milliseconds until the workspace's next timed snooze ends (null with none), after which `waiting` can change with no change on the stream, and `openBy`, the open conversations for each filter: `all`, `mine` (always 0 for an API key) and `unassigned`. Each `Conversation` has `startedBy`: `visitor`, or `team` when an outbound message started it. `?startedBy=team` lists only the conversations an outbound message started and the visitor has not answered yet. They do not count in `waiting`. `GET /v1/operator/waiting` answers `waiting` for each of the signed-in operator's workspaces, for the workspace menu.
 
 To page through the list, pass the last row’s `updatedAt` and `id` as `beforeUpdatedAt` and `beforeId`. For a live list, add `changesAfter=0` to the first page. Save `sync.cursor` and send it as `changesAfter` on the next first-page refresh with the same workspace, filter and page size. Older pages ignore this parameter.

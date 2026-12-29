@@ -306,6 +306,20 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.getByText("Thanks, got it!").last()).toBeVisible();
 
+    // From another page, Chat with us pulses until a first click, and comes back to the closed chat.
+    const contact = page.getByRole("button", { name: "Chat with us" });
+    await expect(contact).not.toHaveClass(/pulsing/);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByText("Welcome chat with the founder")).toHaveCount(0);
+    await page.getByRole("button", { name: "Contacts", exact: true }).click();
+    await expect(contact).toHaveClass(/pulsing/);
+    await contact.click();
+    await expect(page.getByText("Welcome chat with the founder")).toBeVisible();
+    await expect(reply).toBeFocused();
+    await expect(reply).toHaveText("");
+    await page.getByRole("button", { name: "Contacts", exact: true }).click();
+    await expect(contact).not.toHaveClass(/pulsing/);
+
     await openSettings(page, "Install");
     await expect(
       page.getByText("Visitor chat is not available for this workspace yet.", { exact: false }),

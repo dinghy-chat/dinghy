@@ -123,6 +123,8 @@ Dinghy checks each step for you. Inviting a teammate is optional and does not co
 
 Press **?** anywhere in the app, or open **Help** at the bottom of the sidebar, for the list of keys. **Help** also links to these docs. The app shows a key where it applies too: next to a sidebar item when you point at it, in the empty search and reply boxes, and in a button's tooltip.
 
+On Dinghy Cloud, **Chat with us** above **Help** opens your chat with Julien, Dinghy's founder. Everyone in your workspace can read it.
+
 Search the list by action or key. An arrow means press the next key in sequence. A plus sign means press the keys together. Press **Esc** to clear a search, then **Esc** again to close the list.
 
 | Key | What it does |
