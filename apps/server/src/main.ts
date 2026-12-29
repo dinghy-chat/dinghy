@@ -44,6 +44,12 @@ type Role = (typeof ROLES)[number];
 const STOP_TIMEOUT_MS = 8000;
 const CHECK_TIMEOUT_MS = 2000;
 const IDLE_CLOSE_INTERVAL_MS = 50;
+/**
+ * How long an idle connection stays open, longer than a proxy keeps it for reuse: 2 minutes in Caddy,
+ * 90 seconds in Traefik and 60 in nginx. When the server closes first, a message that the proxy sends
+ * at that moment is lost, and the visitor gets a 502.
+ */
+const KEEP_ALIVE_TIMEOUT_MS = 150_000;
 
 function isRole(value: string | undefined): value is Role {
   return ROLES.some((role) => role === value);
@@ -171,6 +177,7 @@ if (role === "web" || role === "all") {
   const server: ServerType = serve({ fetch: app.fetch, port: config.PORT }, (info) => {
     logger.info({ port: info.port, role }, "listening");
   });
+  if ("keepAliveTimeout" in server) server.keepAliveTimeout = KEEP_ALIVE_TIMEOUT_MS;
   stops.push(
     // Streams first, because the server waits for open connections before it closes.
     async () => live.stop(),
