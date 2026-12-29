@@ -63,8 +63,8 @@ test("record", async () => {
     frameWidth: FRAME_WIDTH,
   });
 
-  // Tall enough for the whole photo and the messages under it.
-  await visitor.setViewportSize({ width: 960, height: 680 });
+  // A laptop's window, so the chat has its usual size beside the shop's page.
+  await visitor.setViewportSize({ width: 1440, height: 900 });
   await operator.setViewportSize({ width: 1200, height: 850 });
   await launcher(visitor).click();
   await visitor
