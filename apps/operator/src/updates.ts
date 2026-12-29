@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "inbox-count-for-you",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "See whose chats the inbox count includes",
+    text: "The count beside the inbox title now says “3 for you” in place of “3 waiting”. It counts the same chats as before: the ones waiting for a reply that are assigned to you or to nobody. A teammate’s chats still show their timer in the list, and the count leaves them out.",
+  },
+  {
     id: "mobile-waiting-elsewhere",
     date: "2026-12-29",
     kind: "improvement",

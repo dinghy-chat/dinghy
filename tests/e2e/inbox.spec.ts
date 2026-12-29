@@ -139,7 +139,7 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   // The view's name comes in under the search, which stays where it was.
   const search = operator.locator(".list .search");
   const place = await search.boundingBox();
-  await operator.getByRole("button", { name: "2 waiting", exact: true }).click();
+  await operator.getByRole("button", { name: "2 for you", exact: true }).click();
   await expect(operator.locator(".active-filter")).toContainText("Needs my reply");
   expect(await search.boundingBox()).toEqual(place);
   await expect(operator.locator(".list .row").first()).toContainText("First question");
