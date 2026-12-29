@@ -105,7 +105,9 @@ This example shows every field.
 }
 ```
 
-The database keeps the random ID across restarts and upgrades. A full restore brings back the ID and the reporting choice from the backup. It lets us measure repeat use. Only the first workspace contributes activity. If you delete it, reporting stops. On upgrade, that is the oldest workspace that has not been deleted.
+The random installation ID lets us measure repeat use. The database keeps it across restarts and upgrades. A full restore brings back the ID and the reporting choice from the backup.
+
+Only the first workspace contributes activity. On upgrade, the first workspace is the oldest one that has not been deleted. If you delete it, reporting stops.
 
 - `activated` means a visitor started at least one conversation that still exists. `conversationsLast7Days` counts those started in the past 168 hours. Both exclude test visitors and welcome chats.
 - `operators` counts current members. Both counts use the ranges `0`, `1`, `2-9`, `10-49`, `50-99` and `100+`.

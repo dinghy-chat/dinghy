@@ -62,6 +62,12 @@ else
   grep -q 'Nothing was created' "$work/bad.log" && pass "an answer that the setup refuses stops it" || fail "wrong error: $(tail -1 "$work/bad.log")"
 fi
 
+if grep -q 'New installs share daily usage reports' "$work/bad.log"; then
+  fail "the installer announced reporting despite DO_NOT_TRACK"
+else
+  pass "the installer skips the reporting prompt with DO_NOT_TRACK"
+fi
+
 output="$(DO_NOT_TRACK='' install_with --local --no-backup-cron --no-telemetry --email owner@example.com --name Owner --workspace Acme --origin www.example.com 2>&1)" || {
   printf '%s\n' "$output" | tail -30
   fail "the install failed"
