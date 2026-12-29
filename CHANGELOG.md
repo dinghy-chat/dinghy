@@ -15,6 +15,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - API: `GET /v1/operator/workspaces/{workspaceId}/welcome-chat`, which 0.100.0 added for the app's own use.
 
+### Fixed
+
+- Inbox links now open the same workspace even when no conversation is selected. After you switch workspaces, Back returns to the previous workspace and its open conversation.
+
 ## [0.100.0] - 2026-12-29
 
 ### Added

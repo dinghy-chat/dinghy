@@ -3,12 +3,13 @@ import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { signedIn } from "./links.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
+let harborId: string;
 
 test.beforeAll(async () => {
   server = await startE2EServer({});
   await server.createOperator("owner@example.com");
   await server.seedConversations(1, "Address");
-  await server.createSecondWorkspace("Harbor", "owner@example.com");
+  harborId = (await server.createSecondWorkspace("Harbor", "owner@example.com")).id;
 });
 
 test.afterAll(async () => {
@@ -57,21 +58,53 @@ test("Back to another workspace's conversation opens that workspace", async ({ b
   await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await page.locator(".row", { hasText: "Address message 0" }).click();
   await expect(page).toHaveURL(/conversation=/);
-  // A switch replaces the address it leaves, so a view comes first.
-  await menu(page).getByRole("button", { name: "Visitors", exact: true }).click();
-  await expect(page).toHaveURL(/\/visitors\?/);
+  const conversation = page.url();
 
   await switcher.click();
   await page.getByRole("menuitemradio", { name: "Harbor" }).click();
   await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
-  await menu(page).getByRole("button", { name: "Contacts", exact: true }).click();
-  await expect(page).toHaveURL(/\/contacts\?/);
+  const harbor = `${server.apiOrigin}/?workspace=${harborId}`;
+  await expect(page).toHaveURL(harbor);
 
-  // Two steps back is the E2E workspace's conversation, which Harbor's Inbox must not overwrite.
-  await page.evaluate(() => history.go(-2));
+  await page.goBack();
   await expect(switcher).toHaveAccessibleName(/^Workspace: E2E/);
-  await expect(page).toHaveURL(/conversation=/);
+  await expect(page).toHaveURL(conversation);
   await expect(page.locator(".row[aria-current='true']")).toContainText("Address message 0");
+
+  await page.goForward();
+  await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
+  await expect(page).toHaveURL(harbor);
+  await page.context().close();
+});
+
+test("an inbox link stays with its workspace when another tab changes the default", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  const harbor = `${server.apiOrigin}/?workspace=${harborId}`;
+  await page.goto(harbor);
+  const switcher = page.getByRole("button", { name: /^Workspace:/ });
+  await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
+  await page.goto(server.apiOrigin);
+  await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
+  await expect(page).toHaveURL(harbor);
+  const bookmark = page.url();
+
+  const other = await page.context().newPage();
+  await other.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
+  await expect(other.getByRole("button", { name: "Workspace: E2E" })).toBeVisible();
+
+  // Opening Profile refreshes the account in the first tab.
+  await page.getByRole("button", { name: "Your account" }).click();
+  const refresh = page.waitForResponse("**/v1/operator/me");
+  await page.getByRole("menuitem", { name: "Profile" }).click();
+  await (await refresh).finished();
+  await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
+  await page.goto(bookmark);
+  await expect(switcher).toHaveAccessibleName(/^Workspace: Harbor/);
+  await other.reload();
+  await expect(other.getByRole("button", { name: "Workspace: E2E" })).toBeVisible();
+  await page.context().close();
 });
 
 test("a link to a workspace the operator cannot open gives way to the one shown", async ({

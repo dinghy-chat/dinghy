@@ -352,7 +352,9 @@ Someone new opens the link, enters a name and selects **Join**. That creates the
 
 A workspace always keeps an owner. While you are the only one, your role stays **Owner** and you cannot leave: make someone else an owner first.
 
-Someone in two workspaces switches between them with the workspace name at the top of the sidebar. On Dinghy Cloud, the same menu has **Create a workspace**.
+To switch workspaces, select the workspace name at the top of the sidebar. On Dinghy Cloud, the same menu has **Create a workspace**.
+
+Bookmark each inbox to open it in its own tab. After you switch workspaces, use your browser’s **Back** button to return to the workspace and conversation you left.
 
 ## Change the widget
 
