@@ -252,7 +252,7 @@ test("someone with an account joins a second workspace and switches between them
   await expect(switcher).toHaveAccessibleName("Workspace: Other");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Other" })).toBeVisible();
-  // An inbox with no selected chat omits the workspace from its address.
+  await expect(page).toHaveURL(`${server.apiOrigin}/?workspace=${other.id}`);
   await openSettings(page, "Team");
   await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === other.id);
 });

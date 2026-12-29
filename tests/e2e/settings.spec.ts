@@ -63,6 +63,9 @@ test("the grouped list opens each page, by a click and by its address", async ({
   for (const one of PAGES) {
     await page.goto(`${server.apiOrigin}/settings/${one.path}`);
     await expect(pageTitle(page, one.name)).toBeVisible();
+    await expect(page).toHaveURL(
+      `${server.apiOrigin}/settings/${one.path}?workspace=${server.workspace.id}`,
+    );
     await expect(list.getByRole("link", { name: one.name, exact: true })).toHaveAttribute(
       "aria-current",
       "page",
@@ -78,7 +81,7 @@ test("the grouped list opens each page, by a click and by its address", async ({
   await page.goBack();
   await expect(pageTitle(page, "Team")).toBeVisible();
   await page.getByRole("button", { name: "Inbox", exact: true }).click();
-  await expect(page).toHaveURL(`${server.apiOrigin}/`);
+  await expect(page).toHaveURL(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await expect(list).toHaveCount(0);
   await page.goBack();
   await expect(pageTitle(page, "Team")).toBeVisible();
@@ -286,12 +289,14 @@ test("Back brings back the Inbox's filters with their list", async ({ browser })
   await page.getByRole("button", { name: "Inbox", exact: true }).click();
   await (await inboxFilter(page, "Open")).check();
   await (await inboxFilter(page, "All")).check();
-  await expect(page).toHaveURL(`${server.apiOrigin}/`);
+  await expect(page).toHaveURL(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
 
   await page.goBack();
   await expect(settingsList(page)).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(`${server.apiOrigin}/?view=closed&who=mine`);
+  await expect(page).toHaveURL(
+    `${server.apiOrigin}/?workspace=${server.workspace.id}&view=closed&who=mine`,
+  );
   await expect(await inboxFilter(page, "Closed")).toBeChecked();
   await expect(await inboxFilter(page, "Mine")).toBeChecked();
   await expect(page.getByText("Nothing is assigned to you.")).toBeVisible();
