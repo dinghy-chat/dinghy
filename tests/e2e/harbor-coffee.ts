@@ -61,6 +61,13 @@ p{margin:0 0 18px;max-width:360px}
 .grinds{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 28px;max-width:340px}
 .grinds span{padding:6px 14px;border:1.5px solid #d9ccb2;border-radius:99px;background:#fff}
 .add{display:inline-block;padding:12px 28px;border-radius:99px;background:#024b4d;color:#fff;font-weight:650}
+@media(min-width:1200px){
+body{font-size:17px}
+header{height:76px;padding:0 48px}
+main{grid-template-columns:520px 1fr;gap:48px;padding:48px}
+main>img{width:520px;height:640px}
+h1{font-size:38px}
+}
 </style>
 <header><b><img src="/files/logo.webp" alt="">Harbor Coffee</b><span>Shop</span><span>Subscriptions</span><span>Brew guides</span><span>Cart</span></header>
 <main><img src="/files/flat-white.webp" alt="">
