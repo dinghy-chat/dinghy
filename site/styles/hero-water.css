@@ -37,11 +37,17 @@
   margin-top: 22px;
 }
 
-/* This button copies the agent prompt. A bubble then says what to do with it. */
-.hero-agent-copy {
-  position: relative;
-  border: 0;
-  cursor: pointer;
+/* The logos of the "AI agents and bots" panel, at the size of this line. */
+.hero-agent-copy .ai-logos i {
+  width: 24px;
+  height: 24px;
+  margin-left: -5px;
+  box-shadow: 0 0 0 2px var(--yellow);
+}
+
+.hero-agent-copy .ai-logos img {
+  width: 14px;
+  height: 14px;
 }
 
 .hero-agent-icon {
@@ -50,8 +56,8 @@
 
 .hero-agent-icon svg {
   grid-area: 1 / 1;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -60,15 +66,36 @@
 }
 
 .hero-note {
-  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0 20px;
+  margin-top: 8px;
   color: #2b3f57;
   font-size: 15px;
 }
 
-.hero-note a {
+.hero-note a,
+.hero-agent-copy {
   color: var(--navy);
   font-weight: 600;
+  text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* This button copies the agent prompt. A bubble then says what to do with it. */
+.hero-agent-copy {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
 }
 
 /* The prompt shows only when the browser refuses the copy, selected, under the bubble that says so. */

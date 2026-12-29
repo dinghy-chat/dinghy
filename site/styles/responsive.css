@@ -89,6 +89,12 @@
     gap: 10px;
   }
 
+  /* The copy button's bubble is wider than the button, so it needs the middle of the screen. */
+  .hero-note {
+    flex-direction: column;
+    margin-top: 14px;
+  }
+
   .header-end {
     gap: 14px;
   }

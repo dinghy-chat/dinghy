@@ -162,12 +162,14 @@ test("each doc in the sidebar has its page, and its code blocks name a language"
   }
 });
 
-test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {
+test("the homepage's first screen offers Cloud, the demo, self-hosting and the agent prompt", () => {
   const hero = readPage("index.html").match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
   // The inbox drawing takes its icons from the page, as links to #i-name.
   const links = attributeValues(hero, "href").filter((href) => !href.startsWith("#i-"));
-  expect(links).toEqual(["https://app.dinghy.chat/signup", "/docs/self-hosting"]);
-  expect(hero).toMatch(/<button class="btn [^"]*" type="button" data-copy="agent-prompt"/);
+  expect(links).toEqual(["https://app.dinghy.chat/signup", "/demo", "/docs/self-hosting"]);
+  expect(hero).toMatch(/<button class="[^"]*" type="button" data-copy="agent-prompt"/);
+  // Crisp's price never stands alone: Dinghy's is in the same line.
+  expect(hero).toMatch(/<p class="lede">[^<]*\$45[^<]*\$9\./);
 });
 
 test("the old self-host address moves to the docs", () => {

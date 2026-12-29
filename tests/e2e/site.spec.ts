@@ -326,6 +326,7 @@ test("the agent prompt's copied note wraps inside its bubble", async ({ page }) 
     await button.click();
     const note = button.locator(".tip:not(.tip-selected)");
     await expect(note).toHaveCSS("opacity", "1");
+    await expect(page.getByRole("status")).toHaveText("Copied to the clipboard");
     const fits = await note.evaluate((bubble) => bubble.scrollWidth <= bubble.clientWidth);
     expect(fits, `${width}px wide`).toBe(true);
   }

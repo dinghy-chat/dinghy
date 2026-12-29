@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The count beside the inbox title says "3 for you" in place of "3 waiting". It still counts the waiting chats assigned to you or to nobody, while a teammate's chats show their own timer in the list.
+- The [homepage](https://dinghy.chat) links to the [demo](https://dinghy.chat/demo), which needs no account, and gives the $9 price beside Crisp's $45. The prompt that sets up Dinghy with your AI agent moved below the buttons.
+
 ## [0.98.0] - 2026-12-29
 
 ### Added

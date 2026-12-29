@@ -353,7 +353,7 @@ const en = {
   signOutFailed: "Could not sign out. Try again.",
   inbox: "Inbox",
   mainMenu: "Main menu",
-  waitingChip: "{count} waiting",
+  waitingChip: "{count} for you",
   waitingShow: "Show who needs your reply",
   onlineNow: "Visitor has the widget open",
   lastSeen: "Last seen {time}",
