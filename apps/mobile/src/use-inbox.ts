@@ -14,6 +14,7 @@ import {
   preserveReads,
   refreshInboxPages,
 } from "../../operator/src/inbox-pages.ts";
+import { t } from "../../operator/src/text.ts";
 import type { LocalCache } from "../outbox";
 import { type DinghyApi, INBOX_PAGE_SIZE } from "./api";
 import type { InboxScope } from "./inbox-groups";
@@ -32,10 +33,20 @@ export function waitingInAll(
   currentId: string,
   waiting: number,
   waitingBy: Record<string, number>,
-): number {
-  return workspaces
-    .filter((one) => one.workspaceId !== currentId)
-    .reduce((sum, one) => sum + (waitingBy[one.workspaceId] ?? 0), waiting);
+) {
+  const others = workspaces.filter(
+    (one) => one.workspaceId !== currentId && (waitingBy[one.workspaceId] ?? 0) > 0,
+  );
+  const count = others.reduce((sum, one) => sum + (waitingBy[one.workspaceId] ?? 0), 0);
+  const [first] = others;
+  if (!first) return { total: waiting, elsewhere: null };
+  return {
+    total: waiting + count,
+    elsewhere:
+      others.length === 1
+        ? t("mobileWaitingIn", { count, name: first.name })
+        : t("mobileWaitingElsewhere", { count }),
+  };
 }
 
 /** Keep each filter until the workspace changes, including while the phone is offline. */
@@ -100,6 +111,19 @@ export function useInbox(
   const countsShown = useRef(0);
   const hasOtherWorkspaces = useRef(true);
   const [countsVersion, setCountsVersion] = useState(0);
+  // These counts belong to the account, so a change of inbox filter need not discard them.
+  const refreshWaiting = useCallback(() => {
+    const id = ++countsRequest.current;
+    void api.waitingByWorkspace().then(
+      (counts) => {
+        if (scopeRef.current !== scopeKey || id <= countsShown.current) return;
+        countsShown.current = id;
+        setWaitingBy(counts);
+        setCountsVersion((current) => current + 1);
+      },
+      () => undefined,
+    );
+  }, [api, scopeKey, scopeRef]);
   const load = useCallback(
     (more: boolean, showLoading: boolean, isRowsOnly = false) => {
       const moved = () => scopeRef.current !== scopeKey || active.current !== list;
@@ -146,19 +170,7 @@ export function useInbox(
             }
             // With other workspaces, the total is fresh only once their counts are here too.
             if (!hasOtherWorkspaces.current) setCountsVersion((current) => current + 1);
-            else if (account !== null) {
-              const id = ++countsRequest.current;
-              void api.waitingByWorkspace().then(
-                (counts) => {
-                  if (!moved() && id > countsShown.current) {
-                    countsShown.current = id;
-                    setWaitingBy(counts);
-                    setCountsVersion((current) => current + 1);
-                  }
-                },
-                () => undefined,
-              );
-            }
+            else if (account !== null) refreshWaiting();
           }
           setShown({ list, page: list.page });
         } catch (failure) {
@@ -172,7 +184,7 @@ export function useInbox(
       });
       return list.pending;
     },
-    [api, cache, list, lists, handleFailure, scopeKey, scopeRef, setMe],
+    [api, cache, list, lists, handleFailure, refreshWaiting, scopeKey, scopeRef, setMe],
   );
 
   /**
@@ -220,6 +232,7 @@ export function useInbox(
     setScope,
     markRead,
     refreshInbox,
+    refreshWaiting,
     hasMore: page?.hasMore ?? false,
     loadingMore: loadingMore === list,
     loadMore: () => void load(true, false),

@@ -176,6 +176,7 @@ export function SignedInApp({
     inboxLoading,
     markRead,
     refreshInbox,
+    refreshWaiting,
     resetInbox,
     scope,
     setScope,
@@ -266,8 +267,13 @@ export function SignedInApp({
   });
   const { viewers, leave } = usePresence(api, openedId, isForeground && !isOffline);
 
-  const waitingTotal = waitingInAll(me?.workspaces ?? [], session.workspace.id, waiting, waitingBy);
-  useIconCount(hasInbox, waitingTotal, countsVersion);
+  const { total, elsewhere } = waitingInAll(
+    me?.workspaces ?? [],
+    session.workspace.id,
+    waiting,
+    waitingBy,
+  );
+  useIconCount(hasInbox, total, countsVersion);
   useEffect(() => {
     setShownConversation(isForeground ? openedId : null);
     return () => setShownConversation(null);
@@ -575,6 +581,8 @@ export function SignedInApp({
                 onClearSearch={() => setInboxQuery("")}
                 waiting={waiting}
                 waitingBy={waitingBy}
+                elsewhere={elsewhere}
+                onOpenWorkspaces={refreshWaiting}
               />
             </TabPane>
             <TabPane isShown={page === "contacts"} key={`contacts-${session.workspace.id}`}>

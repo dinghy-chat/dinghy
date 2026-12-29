@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-waiting-elsewhere",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "See which workspace needs a reply on your phone",
+    text: "The app icon counts chats across all your workspaces. The inbox now shows how many are waiting elsewhere under the workspace name. Tap the count to see each workspace’s queue.",
+  },
+  {
     id: "mobile-app-opens",
     date: "2026-12-27",
     kind: "fix",
