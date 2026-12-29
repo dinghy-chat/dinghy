@@ -12,6 +12,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - On Dinghy Cloud, owners can ask for one reminder if they leave checkout. Tips now follow what the team has tried, including Campaigns and Analytics. Replies go to Dinghy support and pause tips while the team helps. Owners also hear about plan changes and approaching limits. When a payment fails during cancellation, one email explains both dates.
 - The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
 - The pictures in the docs show the same coffee shop and the current app, and the [operator guide](docs/operator-guide.md#the-other-settings) describes the **Install** page as it is now.
+- On a phone, the site's header opens its other links from a menu icon. It showed the word "Menu". The **Host it yourself** button beside the Cloud plans is navy, like theirs.
 
 ### Fixed
 

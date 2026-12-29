@@ -385,6 +385,33 @@ test("phone navigation without popovers", async ({ page }) => {
   await expect(page.locator(".tool-quick")).toHaveCSS("top", "0px");
 });
 
+test("a page that Back restores starts a new copy in the replay, except the demo", async ({
+  page,
+}) => {
+  await page.route(`${site}/js/analytics.js`, (route) =>
+    route.fulfill({ path: join(PUBLIC, "js/analytics.js"), contentType: "text/javascript" }),
+  );
+  for (const [path, restarts] of [
+    ["/pricing", ["stop", "start"]],
+    ["/demo", []],
+  ] as const) {
+    await page.goto(site + path);
+    await page.waitForFunction(() => "posthog" in window);
+    // Playwright turns Chrome's back/forward cache off, so the test sends the event it causes.
+    const calls = await page.evaluate(() => {
+      const made: string[] = [];
+      Object.assign((window as unknown as { posthog: object }).posthog, {
+        stopSessionRecording: () => made.push("stop"),
+        startSessionRecording: () => made.push("start"),
+      });
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      return made;
+    });
+    expect(calls, path).toEqual(restarts);
+  }
+});
+
 test.describe("navigation without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
   test("opens on a phone and fits a small laptop", async ({ page }) => {
