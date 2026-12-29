@@ -27,7 +27,7 @@ async function noticeFor(tx: Transaction, event: CloudNotice): Promise<Notice | 
   ];
   if (event.kind === "widget_installed") {
     return {
-      title: "Widget installed",
+      title: "🧩 Widget installed",
       fields: [
         named,
         ["Site", event.origin],
@@ -49,7 +49,7 @@ async function noticeFor(tx: Transaction, event: CloudNotice): Promise<Notice | 
   const operators = await memberCount(tx, workspaceId);
   const limit = (await workspacePlan(tx, workspaceId)).operators;
   return {
-    title: "Operator joined",
+    title: "👋 Operator joined",
     fields: [
       named,
       ["Operator", joined.email],

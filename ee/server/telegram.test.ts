@@ -18,7 +18,7 @@ const settings = (send: typeof fetch, topics: TelegramSettings["topics"] = {}) =
   topics,
   fetch: send,
 });
-const notice: Notice = { title: "Workspace created", fields: [["Owner", "jane@acme.com"]] };
+const notice: Notice = { title: "🎉 New customer", fields: [["Owner", "jane@acme.com"]] };
 
 /** A fake fetch that records each call and answers with `answer`. */
 function fakeFetch(answer: () => Promise<Response>) {
@@ -65,7 +65,7 @@ describe("Telegram notices", () => {
     expect(calls[0]?.body).toEqual({
       chat_id: "-1006098886410",
       message_thread_id: 7,
-      text: "<b>Workspace created</b>\n\n<b>Owner:</b> jane@acme.com",
+      text: "<b>🎉 New customer</b>\n\n<b>Owner:</b> jane@acme.com",
       parse_mode: "HTML",
       disable_web_page_preview: true,
     });
