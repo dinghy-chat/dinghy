@@ -216,6 +216,8 @@ Each new cloud workspace then starts with one open conversation from that operat
 
 ### Private Cloud dashboard
 
+The dashboard code is public. Each server reads only its own database. A self-hosted installation has no dashboard route, and changing its settings cannot grant access to Dinghy Cloud.
+
 Set `CLOUD_ADMIN_OPERATOR_ID` on the web and worker roles to the UUID of one Cloud operator. Verify the account from the signed-in operator's `id` in `GET /v1/operator/me`. Use a permanent account with two-step sign-in. Leave the setting unset to disable the dashboard and sampling. The setting alone cannot enable Cloud.
 
 After the second step, open **Your account > Cloud dashboard**. The server checks the account and session on every request to `/v1/operator/cloud-admin`. Workspace roles never grant access. The page has no session replay, external scripts, customer messages, visitor details or write controls. Stripe and inbox links require their own access.

@@ -74,15 +74,20 @@ test("only the configured Cloud account after two-step sign-in can open the priv
     .where(eq(workspace.id, workspaceId));
   const admin = await addOperator({ owner });
   const other = await addOperator({ owner, workspaceId, role: "owner" });
+  const workspaceAdmin = await addOperator({ owner, workspaceId, role: "admin" });
   const cloud = app({ signup: "early", adminId: admin.id });
   const cookie = await signIn(cloud, auth, admin.email);
-  const otherCookie = await signIn(cloud, auth, other.email);
   const get = (cookie: string, url = path) => cloud.request(url, { headers: { cookie } });
   expect((await cloud.request(path)).status).toBe(401);
   expect((await get(cookie)).status).toBe(404);
-  await pass(other.id);
-  expect((await get(otherCookie)).status).toBe(404);
-  expect(await (await get(otherCookie, "/v1/operator/me")).json()).not.toHaveProperty("cloudAdmin");
+  for (const account of [other, workspaceAdmin]) {
+    const otherCookie = await signIn(cloud, auth, account.email);
+    await pass(account.id);
+    expect((await get(otherCookie)).status).toBe(404);
+    expect(await (await get(otherCookie, "/v1/operator/me")).json()).not.toHaveProperty(
+      "cloudAdmin",
+    );
+  }
   await owner.update(operator).set({ twoFactorOn: true }).where(eq(operator.id, admin.id));
   expect((await get(cookie)).status).toBe(401);
   await pass(admin.id);
@@ -108,8 +113,15 @@ test("only the configured Cloud account after two-step sign-in can open the priv
   expect(
     (await cloud.request(path, { headers: { cookie, authorization: "Bearer bogus" } })).ok,
   ).toBe(false);
-  for (const disabled of [app(), app({ signup: "early" })])
-    expect((await disabled.request(path, { headers: { cookie } })).status).toBe(404);
+  // The same signed-in session has no dashboard on a self-hosted server, on Cloud
+  // without a designated operator, or after the designation moves to another account.
+  for (const server of [
+    app(),
+    app({ signup: "early" }),
+    app({ signup: "early", adminId: other.id }),
+  ]) {
+    expect((await server.request(path, { headers: { cookie } })).status).toBe(404);
+  }
   await owner.delete(session).where(eq(session.userId, admin.id));
   expect((await get(cookie)).status).toBe(401);
 });

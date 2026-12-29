@@ -105,7 +105,7 @@ const schema = z.object({
   CLOUD_ADMIN_OPERATOR_ID: z.uuid().optional(),
   CLOUD_ADMIN_DIGEST: z.literal("weekly").optional(),
   // Cloud only, and a self-hosted install leaves it unset. With `early` and no Stripe keys, anyone
-  // can sign up and use the dashboard, and the widget stays off until the cloud opens. With Stripe
+  // can sign up and use their workspace, and the widget stays off until the cloud opens. With Stripe
   // keys set, signup asks for payment first, whatever this says.
   CLOUD_SIGNUP: z.enum(["early"]).optional(),
   // Cloud only. Each new cloud workspace starts with a chat with Dinghy's founder: this operator,
