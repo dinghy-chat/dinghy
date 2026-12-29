@@ -374,8 +374,6 @@ export interface MenuItem {
   lead?: ReactNode;
   /** For a choice among items, such as the current workspace: a check, read as checked. */
   checked?: boolean;
-  /** For an item that turns something on or off: a small switch that shows its state. */
-  switched?: boolean;
   danger?: boolean;
   /** A line above this item, to set a group apart. */
   divider?: boolean;
@@ -417,19 +415,13 @@ function MenuRow({
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the menu handles the keys.
     // biome-ignore lint/a11y/noStaticElementInteractions: the role is a menu item's.
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is on the radio and checkbox items only.
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is on radio items only.
     <div
       id={id}
       data-index={index}
-      role={
-        item.switched !== undefined
-          ? "menuitemcheckbox"
-          : item.checked === undefined
-            ? "menuitem"
-            : "menuitemradio"
-      }
+      role={item.checked === undefined ? "menuitem" : "menuitemradio"}
       tabIndex={-1}
-      aria-checked={item.checked ?? item.switched}
+      aria-checked={item.checked}
       aria-disabled={item.unavailable === undefined ? undefined : true}
       aria-controls={submenuId}
       aria-expanded={item.submenu === undefined ? undefined : submenuId !== undefined}
@@ -452,9 +444,6 @@ function MenuRow({
       </span>
       {item.trail}
       {item.shortcut !== undefined && <Keys keys={item.shortcut} />}
-      {item.switched !== undefined && (
-        <i className={item.switched ? "mini-switch on" : "mini-switch"} aria-hidden="true" />
-      )}
       {item.checked === true && <Icon name="check" size={16} />}
       {item.submenu !== undefined && <Icon name="chevronRight" size={14} />}
     </div>

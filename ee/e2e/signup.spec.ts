@@ -419,7 +419,10 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
     // On Dinghy Cloud the switcher starts another workspace, at the signup's second step.
     await picked.click();
-    await page.getByRole("menuitem", { name: "Create a workspace" }).click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText("Pause all bots")).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Create a workspace" }).click();
     // With a workspace already, the setup has Cancel, which goes back to it, and no sign-out.
     await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
     // The inbox writes its own address once more before the signup screen replaces it.
