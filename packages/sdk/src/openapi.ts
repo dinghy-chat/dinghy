@@ -8417,6 +8417,10 @@ export interface components {
         heir: string | null;
       }[];
       billing: boolean;
+      /** @enum {boolean} */
+      cloudAdmin?: true;
+      /** @enum {boolean} */
+      hasCreatedWorkspace?: true;
       /** @enum {string} */
       deleteConfirmation: "email" | "typed";
       contact: string | null;

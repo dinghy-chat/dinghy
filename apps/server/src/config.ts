@@ -101,6 +101,9 @@ const schema = z.object({
   STRIPE_PLAN_PORTAL_ID: z.string().min(1).optional(),
   // Tests point this at a local fake.
   STRIPE_API_BASE: z.url().default("https://api.stripe.com"),
+  // Cloud dashboard access belongs to one account, independent of workspace roles.
+  CLOUD_ADMIN_OPERATOR_ID: z.uuid().optional(),
+  CLOUD_ADMIN_DIGEST: z.literal("weekly").optional(),
   // Cloud only, and a self-hosted install leaves it unset. With `early` and no Stripe keys, anyone
   // can sign up and use the dashboard, and the widget stays off until the cloud opens. With Stripe
   // keys set, signup asks for payment first, whatever this says.

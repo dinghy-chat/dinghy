@@ -2041,6 +2041,16 @@ img.ws-tile {
   font-weight: 600;
   white-space: nowrap;
 }
+.onboarding .select {
+  display: grid;
+}
+.onboarding .select-button {
+  min-height: 46px;
+  border: 1.5px solid var(--field-line);
+  border-radius: 12px;
+  background: var(--surface);
+  font: inherit;
+}
 .select-button:has(.avatar) {
   padding-left: 6px;
 }
@@ -9872,4 +9882,94 @@ label.cloud-choice {
 }
 .cloud-choice b {
   font-variant-numeric: tabular-nums;
+}
+
+/* Keep the plan comparison beside the workspace details when there is room for both. */
+.onboarding-body,
+.onboarding-fields,
+.onboarding-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.onboarding-fields {
+  align-content: start;
+  gap: 10px;
+}
+.onboarding .bad {
+  margin-top: 6px;
+}
+.onboarding .cloud-choice {
+  margin: 0;
+  padding: 14px 10px;
+  border-radius: 0;
+}
+.onboarding .cloud-choice:first-of-type {
+  margin-top: 6px;
+  border-radius: 12px 12px 0 0;
+}
+.onboarding .cloud-choice:last-of-type {
+  border-radius: 0 0 12px 12px;
+}
+.onboarding .cloud-choice + .cloud-choice {
+  margin-top: -1px;
+}
+.onboarding .cloud-choice:has(:checked) {
+  position: relative;
+}
+.card .onboarding-actions button[type="submit"].primary {
+  margin-top: 0;
+}
+@media (min-width: 700px) {
+  /* Fit all nine answers in the dropdown without scrolling. */
+  .onboarding-fields .item {
+    min-height: 34px;
+  }
+  /* On a short laptop screen there is more room above the questions. */
+  .onboarding-fields .popup {
+    top: auto;
+    bottom: 100%;
+    margin: 0 0 6px;
+    animation-name: pop-up;
+  }
+  .card:has(.onboarding .cloud-choices) {
+    max-width: 760px;
+  }
+  .onboarding:has(.cloud-choices) :is(.onboarding-body, .onboarding-actions) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px;
+  }
+  .onboarding:has(.cloud-choices) .onboarding-actions {
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (360px <= width < 700px) {
+  .onboarding-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Only the two names share a row. */
+  .onboarding-fields > :nth-child(n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 699px) {
+  .onboarding-fields .popup {
+    max-height: 380px;
+  }
+  .signin:has(.onboarding) {
+    padding: 16px 10px 150px;
+  }
+  .card:has(.onboarding) {
+    gap: 12px;
+    padding: 20px clamp(12px, 20vw - 52px, 20px);
+  }
+  .onboarding h1 {
+    margin-top: 0;
+    font-size: 26px;
+  }
+  .onboarding .cloud-choice {
+    gap: 7px;
+    padding: 7px 8px;
+  }
 }

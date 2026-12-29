@@ -1,5 +1,6 @@
 import type { BillingStateName } from "../../../ee/operator/billing.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
+import type { Discovery } from "../../../ee/operator/signup.tsx";
 import { uploadBody } from "../../../packages/widget/src/compose.ts";
 import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
@@ -610,6 +611,8 @@ export interface OutboundMessage {
 }
 
 export interface Me {
+  cloudAdmin?: true;
+  hasCreatedWorkspace?: true;
   id: string;
   name: string;
   email: string;
@@ -1151,14 +1154,23 @@ export interface Meta {
 }
 export const getMeta = () => call<Meta>("/v1/meta");
 /** The link in the email signs in, to a new account or the one the email has. */
-export const signUp = (email: string, plan?: Plan) =>
-  post<{ ok: true }>("/v1/signup", { email, plan });
+export const signUp = (email: string, plan?: Plan, signupSource?: string) =>
+  post<{ ok: true }>("/v1/signup", { email, plan, signupSource });
 /** Cloud signup's second step. It also sets the operator's name. */
 export const createWorkspace = (
   name: string,
   workspaceName: string,
-  emails?: { reminderPlan?: string; productUpdates: boolean },
-) => post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName, ...emails });
+  checkout?: { reminderPlan: Plan; productUpdates: boolean },
+  signupSource?: string,
+  discovery?: Discovery,
+) =>
+  post<{ workspaceId: string }>("/v1/operator/workspaces", {
+    name,
+    workspaceName,
+    signupSource,
+    discovery,
+    ...checkout,
+  });
 export const startCheckout = (workspaceId: string, plan?: Plan) =>
   post<{ url: string }>(
     `/v1/operator/workspaces/${workspaceId}/checkout${plan ? `?plan=${plan}` : ""}`,

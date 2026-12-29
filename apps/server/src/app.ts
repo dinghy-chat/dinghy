@@ -471,6 +471,7 @@ export function createApp({
       appReview,
       auth,
       billing: cloud?.billing ?? false,
+      cloudAdminId: cloud?.adminId,
       contact: cloud?.contact ?? null,
       db,
       imageUrls: urls,
@@ -650,7 +651,7 @@ export function createApp({
       logger,
       rateLimit,
     });
-    cloud?.registerRoutes(app);
+    cloud?.registerRoutes(app, setup);
   }
   if (operatorDirectory !== undefined)
     registerOperatorApp(app, operatorDirectory, {

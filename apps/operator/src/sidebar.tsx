@@ -269,6 +269,14 @@ function UserMenu({
           lead: <Icon name="user" size={18} />,
           onSelect: onProfile,
         },
+        ...(me.cloudAdmin
+          ? [
+              {
+                label: t("cloudAdmin"),
+                onSelect: () => leave(() => location.assign("/v1/operator/cloud-admin")),
+              },
+            ]
+          : []),
         {
           divider: true,
           label: t("signOut"),

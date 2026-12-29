@@ -1161,6 +1161,14 @@
           "billing": {
             "type": "boolean"
           },
+          "cloudAdmin": {
+            "type": "boolean",
+            "enum": [true]
+          },
+          "hasCreatedWorkspace": {
+            "type": "boolean",
+            "enum": [true]
+          },
           "deleteConfirmation": {
             "type": "string",
             "enum": ["email", "typed"]

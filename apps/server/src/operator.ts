@@ -103,6 +103,8 @@ const meRoute = createRoute({
             }),
           ),
           billing: z.boolean(),
+          cloudAdmin: z.literal(true).optional(),
+          hasCreatedWorkspace: z.literal(true).optional(),
           // How this account's delete is confirmed: `email`, by a link sent to it, or `typed`,
           // at once after the operator types their email. The app review account is `typed`,
           // because the reviewer cannot read its mail.
@@ -191,6 +193,7 @@ const TEST_PATHS = ["/v1/operator/push-test", "/v1/operator/telegram/test"];
 const TESTS_PER_MINUTE = 5;
 
 interface OperatorOptions {
+  cloudAdminId?: string | undefined;
   appReview?: AppReview | undefined;
   auth: Auth;
   db: Database;
@@ -231,6 +234,7 @@ export function registerOperatorRoutes(
     appReview,
     auth,
     billing,
+    cloudAdminId,
     contact,
     db,
     imageUrls,
@@ -466,6 +470,7 @@ export function registerOperatorRoutes(
         recoveryCodesLeft: sql<number | null>`cardinality(${operatorTwoFactor.recoveryCodes})`,
         removalCompletesAt: twoFactorRemoval.completesAt,
         asksTwoFactorAgain: operator.asksTwoFactorAgain,
+        hasCreatedWorkspace: operator.hasCreatedWorkspace,
       })
       .from(operator)
       .leftJoin(twoFactorRemoval, waitingRemoval(id))
@@ -505,6 +510,9 @@ export function registerOperatorRoutes(
           ),
         ),
         billing,
+        ...(hasPassedCheck &&
+          account?.hasCreatedWorkspace && { hasCreatedWorkspace: true as const }),
+        ...(id === cloudAdminId && c.get("twoFactor") === "on" && { cloudAdmin: true as const }),
         deleteConfirmation:
           mailer !== undefined && c.get("operatorEmail").toLowerCase() !== appReview?.email
             ? ("email" as const)

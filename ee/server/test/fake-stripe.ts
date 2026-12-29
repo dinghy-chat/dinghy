@@ -43,6 +43,7 @@ interface FakeSubscription {
   current_period_end: number;
   schedule?: string;
   items: { data: [{ price: ReturnType<typeof priceFor> }] };
+  cancellation_details?: { feedback: string; comment: string };
   cancel_at_period_end?: boolean;
   cancel_at?: number | null;
   metadata: Record<string, string>;

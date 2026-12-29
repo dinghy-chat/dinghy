@@ -9,6 +9,7 @@ import { countedConversation, isChat } from "./messages.ts";
  */
 export const firstReplies = (workspaceId: string, since: SQL) => sql`
   SELECT c.id, c.visitor_id, c.status, (c.started_by = 'visitor' OR asked.seq IS NOT NULL) AS has_visitor, c.created_at, c.started_by = 'team' AS by_team,
+         coalesce(asked.created_at, c.created_at) AS asked_at, reply.created_at AS replied_at,
          extract(epoch FROM reply.created_at - coalesce(asked.created_at, c.created_at)) AS wait,
          reply.author_operator_id AS operator_id,
          reply.author_api_key_id AS api_key_id

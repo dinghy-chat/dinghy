@@ -270,6 +270,7 @@ export function createBilling(
         logger.warn({ workspaceId }, "unrecognized Stripe subscription price");
       const state = {
         stripeCustomerId: current.customer,
+        cancellationFeedback: current.cancellation_details?.feedback ?? null,
         stripeSubscriptionId: current.id,
         status: current.status,
         currentPeriodEnd: periodEnd === undefined ? null : new Date(periodEnd * 1000),

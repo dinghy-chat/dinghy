@@ -286,13 +286,14 @@ describe("migrations", () => {
     await expect(app.execute(save("second"))).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 
-  test("every public table except the global auth tables has a policy", async () => {
+  test("every public table except global account, configuration and aggregate tables has a policy", async () => {
     const result = await owner.execute<{ tablename: string }>(
       sql`select tablename from pg_tables
           where schemaname = 'public' and not rowsecurity order by tablename`,
     );
     expect(result.rows.map((row) => row.tablename)).toEqual([
       "account",
+      "cloud_day",
       "instance_setting",
       "native_push_device",
       "operator",

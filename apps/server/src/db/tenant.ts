@@ -217,11 +217,15 @@ export class AccountDeletedError extends Error {
  * deleted. It is the lock an UPDATE of the row takes, so a write that then updates the row, such as
  * the onboarding naming the account, waits its turn instead of deadlocking with a second one.
  */
-export async function lockLiveOperator(tx: Transaction, operatorId: string): Promise<void> {
-  const result = await tx.execute(
-    sql`select 1 from operator where id = ${operatorId} and deleted_at is null for no key update`,
+export async function lockLiveOperator(tx: Transaction, operatorId: string) {
+  const {
+    rows: [account],
+  } = await tx.execute<{ hasCreatedWorkspace: boolean }>(
+    sql`select has_created_workspace as "hasCreatedWorkspace" from operator
+        where id = ${operatorId} and deleted_at is null for no key update`,
   );
-  if (result.rows.length === 0) throw new AccountDeletedError();
+  if (!account) throw new AccountDeletedError();
+  return account;
 }
 
 /**

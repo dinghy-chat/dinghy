@@ -191,7 +191,7 @@ async function paidWorkspace({ onboarding = false } = {}) {
   const cookie = await signIn(app, auth, email);
   const created = await request(app, "POST", "/v1/operator/workspaces", {
     cookie,
-    body: { name: "Owner", workspaceName: name },
+    body: { name: "Owner", workspaceName: name, discovery: { source: "blog" } },
   });
   const { workspaceId } = (await created.json()) as { workspaceId: string };
   const subscriptionId = await payCheckout(workspaceId, cookie);
@@ -1153,22 +1153,31 @@ describe("the lifecycle emails", () => {
   const ready = (paid: Paid) => `${paid.name} is ready`;
   const stopLink = (text: string) => text.match(/\/v1\/onboarding-stop\/[^\s]+/)?.[0] ?? "";
 
-  test("one requested reminder per creator, only when Stripe has no payment in progress", async () => {
-    async function signup(remind: boolean, email = `pending-${randomUUID()}@example.com`) {
+  test("one checkout reminder per creator, only when Stripe has no payment in progress", async () => {
+    async function signup(
+      reminderPlan: string | undefined,
+      email = `pending-${randomUUID()}@example.com`,
+    ) {
       const cookie = await signIn(app, auth, email);
       const response = await request(app, "POST", "/v1/operator/workspaces", {
         cookie,
-        body: { name: "Sam", workspaceName: "Harbor", ...(remind && { reminderPlan: "plus" }) },
+        body: {
+          name: "Sam",
+          workspaceName: "Harbor",
+          discovery: { source: "friend" },
+          reminderPlan,
+        },
       });
       expect(response.status).toBe(200);
       const { workspaceId } = (await response.json()) as { workspaceId: string };
       return { workspaceId, cookie, email };
     }
-    const waiting = await signup(true);
-    const optedOut = await signup(false);
-    const paying = await signup(true);
-    const paid = await signup(true);
-    const expired = await signup(true);
+    const waiting = await signup("plus");
+    // An older form only passed the plan if the owner asked for the reminder.
+    const optedOut = await signup(undefined);
+    const paying = await signup("cloud");
+    const paid = await signup("cloud");
+    const expired = await signup("cloud");
     const session = stripe.sessions.get(await openCheckout(expired));
     if (!session) throw new Error("Missing session");
     session.expired = true;
@@ -1190,7 +1199,7 @@ describe("the lifecycle emails", () => {
     await lifecycle();
     expect(subjectsTo(paying.email)).toEqual(["Any questions about Dinghy?"]);
     later(3);
-    await signup(true, waiting.email);
+    await signup("business", waiting.email);
     later(1);
     await lifecycle();
     expect(subjectsTo(waiting.email)).toHaveLength(1);

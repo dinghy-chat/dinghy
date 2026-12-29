@@ -10,16 +10,25 @@ import {
 } from "../../apps/operator/src/api.ts";
 import { CheckEmail } from "../../apps/operator/src/auth.tsx";
 import { navigate } from "../../apps/operator/src/nav.ts";
+import { Select } from "../../apps/operator/src/popup.tsx";
 import { DeleteAccount } from "../../apps/operator/src/profile.tsx";
 import { AuthPage } from "../../apps/operator/src/scene.tsx";
 import { currentOperator, signOut } from "../../apps/operator/src/session.ts";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { ErrorNote, Field, failureText, Switch } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
+import { FOLLOW_UPS, NOTE_LIMIT, SOURCE_NAMES, SOURCES, type Source } from "../discovery.ts";
+import { SIGNUP_SOURCES } from "../plans.ts";
 import { trackEvent } from "./analytics.ts";
 import { CHECKOUT_FAILURES } from "./billing.tsx";
 import { type Plan, PlanChoice, requestedPlan } from "./plans.tsx";
 
+export type { Discovery } from "../discovery.ts";
+
+function signupSource() {
+  const from = new URLSearchParams(location.search).get("from");
+  return SIGNUP_SOURCES.find((s) => s === from);
+}
 const POLL_MS = 2000;
 const POLL_FOR_MS = 2 * 60_000;
 
@@ -44,7 +53,7 @@ export function Signup({ early }: { early: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      await signUp(email.trim(), early ? undefined : requestedPlan());
+      await signUp(email.trim(), early ? undefined : requestedPlan(), signupSource());
       trackEvent("signup email sent");
       setSentTo(email.trim());
     } catch (failure) {
@@ -99,9 +108,14 @@ export function Onboarding({
   deletedName?: string | null;
 }) {
   const [name, setName] = useState(me.name);
-  const [reminder, setReminder] = useState(false);
   const [productUpdates, setProductUpdates] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
+  const [source, setSource] = useState<Source | "">("");
+  const [detail, setDetail] = useState("");
+  const choices = source && FOLLOW_UPS[source];
+  const followUpLabel = t(
+    source === "ai" ? "signupAi" : source === "reddit" ? "signupCommunity" : "signupAd",
+  );
   const [error, setError] = useState<TextId | null>(null);
   const [plan, setPlan] = useState<Plan>(() =>
     largerPlans ? (requestedPlan() ?? "cloud") : "cloud",
@@ -110,6 +124,11 @@ export function Onboarding({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!me.hasCreatedWorkspace && !source) {
+      setError("signupSourceRequired");
+      event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')?.focus();
+      return;
+    }
     setError(null);
     setBusy(true);
     let workspaceId: string;
@@ -117,12 +136,11 @@ export function Onboarding({
       ({ workspaceId } = await createWorkspace(
         name.trim(),
         workspaceName.trim(),
-        early
-          ? undefined
-          : {
-              ...(reminder && { reminderPlan: plan }),
-              productUpdates,
-            },
+        early ? undefined : { reminderPlan: plan, productUpdates },
+        signupSource(),
+        !me.hasCreatedWorkspace && source
+          ? { source, ...(detail.trim() && { detail: detail.trim() }) }
+          : undefined,
       ));
     } catch (failure) {
       setBusy(false);
@@ -143,7 +161,7 @@ export function Onboarding({
   return (
     <AuthPage time="afternoon">
       {/* Its own form, as the account's delete below has a dialog with a form of its own. */}
-      <form className="card-form" onSubmit={submit}>
+      <form className="card-form onboarding" onSubmit={submit}>
         {deletedName !== null && (
           <p className="note" role="status">
             {t("workspaceDeleted", { name: deletedName })}
@@ -151,40 +169,86 @@ export function Onboarding({
         )}
         <h1>{t("onboardingTitle")}</h1>
         {!early && !largerPlans && <p className="note">{t("signupHelp")}</p>}
-        <Field
-          label={t("yourName")}
-          autoComplete="name"
-          required
-          maxLength={100}
-          pattern=".*\S.*"
-          value={name}
-          onChange={setName}
-        />
-        <Field
-          label={t("signupWorkspace")}
-          hint={t("signupWorkspaceHint")}
-          autoComplete="organization"
-          required
-          maxLength={100}
-          pattern=".*\S.*"
-          value={workspaceName}
-          onChange={setWorkspaceName}
-        />
-        {largerPlans && <PlanChoice value={plan} onChange={setPlan} disabled={busy} />}
-        {!early && (
-          <>
-            <Switch label={t("signupReminder")} checked={reminder} onChange={setReminder} />
+        <div className="onboarding-body">
+          <div className="onboarding-fields">
+            <Field
+              label={t("yourName")}
+              autoComplete="name"
+              required
+              maxLength={100}
+              pattern=".*\S.*"
+              value={name}
+              onChange={setName}
+            />
+            <Field
+              label={t("signupWorkspace")}
+              autoComplete="organization"
+              required
+              maxLength={100}
+              pattern=".*\S.*"
+              value={workspaceName}
+              onChange={setWorkspaceName}
+            />
+            {!me.hasCreatedWorkspace && (
+              <>
+                <div>
+                  <span className="field-label">{t("signupDiscovery")}</span>
+                  <Select<Source | "">
+                    className="wide"
+                    label={t("signupDiscovery")}
+                    placeholder={t("signupSelect")}
+                    value={source}
+                    choices={SOURCES.map((value) => ({ value, label: SOURCE_NAMES[value] }))}
+                    onChange={(value) => {
+                      setSource(value);
+                      setDetail("");
+                      setError(null);
+                    }}
+                  />
+                  {error === "signupSourceRequired" && <ErrorNote text={error} />}
+                </div>
+                {choices && (
+                  <div>
+                    <span className="field-label">{followUpLabel}</span>
+                    <Select
+                      className="wide"
+                      label={followUpLabel}
+                      value={detail}
+                      choices={[
+                        { value: "", label: t("signupNoDetail") },
+                        ...choices.map((value) => ({ value, label: value })),
+                      ]}
+                      onChange={setDetail}
+                    />
+                  </div>
+                )}
+                {source === "other" && (
+                  <Field
+                    label={t("signupOther")}
+                    maxLength={NOTE_LIMIT}
+                    value={detail}
+                    onChange={setDetail}
+                    autoComplete="off"
+                  />
+                )}
+              </>
+            )}
+          </div>
+          {largerPlans && <PlanChoice value={plan} onChange={setPlan} disabled={busy} />}
+        </div>
+        {error !== "signupSourceRequired" && <ErrorNote text={error} />}
+        <div className="onboarding-actions">
+          {!early && (
             <Switch
               label={t("signupUpdates")}
               checked={productUpdates}
               onChange={setProductUpdates}
             />
-          </>
-        )}
-        <ErrorNote text={error} />
-        <button type="submit" className="btn primary large" disabled={busy}>
-          {t(early ? "onboardingCreate" : "onboardingPay")}
-        </button>
+          )}
+          <button type="submit" className="btn primary large" disabled={busy}>
+            {t(early ? "onboardingCreate" : "onboardingPay")}
+          </button>
+        </div>
         {/* An operator who already has a workspace came here from the workspace menu, and goes back
             to it. A new account has nowhere to go back to, so it can only sign out. */}
         {me.workspaces.length > 0 ? (
