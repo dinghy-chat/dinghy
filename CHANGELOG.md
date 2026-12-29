@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.102.0] - 2026-12-29
+
 ### Added
 
 - Dinghy Cloud can give one designated operator a read-only dashboard after two-step sign-in. The overview links overdue chats, setup problems and failed payments to the affected workspaces. Charts show 7, 30 or 90 days of activity. Separate views cover growth, revenue, support and service health. Signup links carry a source category. The dashboard keeps daily totals without customer names.
@@ -1614,7 +1616,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...HEAD
+[0.102.0]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0
 [0.100.0]: https://github.com/dinghy-chat/dinghy/compare/v0.99.1...v0.100.0
 [0.99.1]: https://github.com/dinghy-chat/dinghy/compare/v0.99.0...v0.99.1
