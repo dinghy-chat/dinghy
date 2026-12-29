@@ -8,6 +8,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - On Dinghy Cloud, **Chat with us** in the sidebar opens Dinghy's own chat widget over the page you are on, in place of your inbox. The workspace's first owner goes on with the chat that Dinghy's founder started in the inbox, and each message shows in both places. A teammate gets a chat of their own, and a red dot on the button shows a new reply.
 - A workspace can add its Dinghy server's own address as an allowed site, and the widget then works on a page of that server. The browser sends no `Origin` header with some of those requests, so the widget API refused them.
+- Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
 
 ### Removed
 

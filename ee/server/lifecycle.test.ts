@@ -1357,7 +1357,7 @@ describe("the lifecycle emails", () => {
       {
         topic: "billing",
         notice: {
-          title: "New customer",
+          title: "🎉 New customer",
           fields: [
             workspaceField,
             ["Owner", paid.email],
@@ -1365,7 +1365,7 @@ describe("the lifecycle emails", () => {
           ],
         },
       },
-      { topic: "billing", notice: { title: "Payment failed", fields: [workspaceField] } },
+      { topic: "billing", notice: { title: "❌ Payment failed", fields: [workspaceField] } },
     ]);
   });
 
