@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.99.1] - 2026-12-29
+
 ### Fixed
 
 - A message or another request no longer fails with a 502 when it comes just as the app closes an idle connection to the proxy in front of it. The app closed one after 6 seconds, while Caddy, Traefik and nginx keep it for 1 to 2 minutes. The app now keeps it for 150 seconds.
@@ -1562,7 +1564,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.99.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.99.1...HEAD
+[0.99.1]: https://github.com/dinghy-chat/dinghy/compare/v0.99.0...v0.99.1
 [0.99.0]: https://github.com/dinghy-chat/dinghy/compare/v0.98.0...v0.99.0
 [0.98.0]: https://github.com/dinghy-chat/dinghy/compare/v0.97.0...v0.98.0
 [0.97.0]: https://github.com/dinghy-chat/dinghy/compare/v0.96.0...v0.97.0
