@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
+
 ## [0.101.0] - 2026-12-29
 
 ### Changed
@@ -12,7 +16,6 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The founder's first message in a new Dinghy Cloud workspace says that visitors' messages arrive in the inbox, as the same message now also shows in the widget.
 - A workspace can add its Dinghy server's own address as an allowed site, and the widget then works on a page of that server. The browser sends no `Origin` header with some of those requests, so the widget API refused them.
 - Each type of Dinghy Cloud admin notification in Telegram now starts with a different emoji.
-- The README's animation shows a chat at a coffee shop, from the customer's photo of a damaged parcel to the reply that Claude suggested, and then the live visitors, analytics and campaigns. It links to the [live demo](https://dinghy.chat/demo).
 
 ### Removed
 
