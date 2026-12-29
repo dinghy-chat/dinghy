@@ -8,6 +8,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - The [homepage](https://dinghy.chat/#questions) and [pricing page](https://dinghy.chat/pricing) now explain that every plan covers multiple websites.
 
+### Fixed
+
+- When you insert a link after a word in a reply, Dinghy adds a space before the address if you left it out.
+
 ## [0.99.1] - 2026-12-29
 
 ### Fixed

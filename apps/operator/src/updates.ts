@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "reply-link-spacing",
+    date: "2026-12-29",
+    kind: "fix",
+    title: "Insert a link without typing a space first",
+    text: "When you use the Link button after a word, Dinghy adds a space before the address. If you select text first, those words still become the link.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "inbox-count-for-you",
     date: "2026-12-29",
     kind: "improvement",
