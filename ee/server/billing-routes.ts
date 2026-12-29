@@ -404,6 +404,19 @@ export function registerBillingRoutes(
           subscriptionId: object.data.subscription,
         };
       }
+    } else if (
+      type === "subscription_schedule.updated" ||
+      type === "subscription_schedule.created"
+    ) {
+      const schedule = z
+        .object({ subscription: z.string().regex(STRIPE_ID) })
+        .safeParse(data.object);
+      if (schedule.success) {
+        const current = await client.fetchSubscription(schedule.data.subscription);
+        const object = subscriptionObject.safeParse(current);
+        if (object.success)
+          target = { workspaceId: object.data.metadata.workspace_id, subscriptionId: current.id };
+      }
     } else if (type.startsWith("customer.subscription.")) {
       const object = subscriptionObject.safeParse(data.object);
       if (object.success) {

@@ -7,7 +7,12 @@ import type pg from "pg";
 import type { Logger } from "pino";
 import type { App } from "../../apps/server/src/app.ts";
 import { type Auth, signInLink } from "../../apps/server/src/auth.ts";
-import { operator, workspace, workspaceMember } from "../../apps/server/src/db/schema.ts";
+import {
+  lifecycleEmail,
+  operator,
+  workspace,
+  workspaceMember,
+} from "../../apps/server/src/db/schema.ts";
 import {
   type Database,
   lockLiveOperator,
@@ -108,6 +113,8 @@ const createWorkspaceRoute = createRoute({
           schema: z.object({
             name: z.string().trim().min(1).max(100),
             workspaceName: z.string().trim().min(1).max(100),
+            reminderPlan: z.enum(PLAN_IDS).optional(),
+            productUpdates: z.boolean().optional(),
           }),
         },
       },
@@ -126,6 +133,7 @@ const createWorkspaceRoute = createRoute({
 
 /** How many workspaces one operator can create in a day, so a script cannot make many. */
 const WORKSPACES_PER_DAY = 5;
+const REMINDER_DELAY_MS = 24 * 60 * 60_000;
 
 /**
  * A new cloud workspace and its owner, in the caller's transaction, with its welcome chat when the
@@ -141,9 +149,12 @@ async function insertSignupWorkspace(
   operatorId: string,
   mode: SignupMode,
   welcome: WelcomeSettings | undefined,
+  productUpdates: boolean,
 ): Promise<boolean> {
   await insertWorkspace(tx, keys, names.workspace, []);
-  await tx.insert(workspaceMember).values({ workspaceId: keys.id, operatorId, role: "owner" });
+  await tx
+    .insert(workspaceMember)
+    .values({ workspaceId: keys.id, operatorId, role: "owner", productUpdates });
   const started =
     welcome !== undefined &&
     (await startWelcomeChat(tx, welcome, {
@@ -159,6 +170,7 @@ async function insertSignupWorkspace(
 }
 
 interface SignupOptions {
+  now?: (() => Date) | undefined;
   auth: Auth;
   db: Database;
   live: Live;
@@ -185,6 +197,7 @@ export function registerSignup(
     logger,
     mailer,
     mode,
+    now = () => new Date(),
     notify,
     rateLimit,
     valkey,
@@ -263,7 +276,26 @@ export function registerSignup(
       await lockLiveOperator(tx, operatorId);
       await tx.update(operator).set({ name: body.name }).where(eq(operator.id, operatorId));
       const names = { workspace: body.workspaceName, owner: body.name };
-      const started = await insertSignupWorkspace(tx, keys, names, operatorId, mode, welcomeChat);
+      const started = await insertSignupWorkspace(
+        tx,
+        keys,
+        names,
+        operatorId,
+        mode,
+        welcomeChat,
+        mode === "payment" && body.productUpdates === true,
+      );
+      if (mode === "payment" && body.reminderPlan !== undefined) {
+        const created = now();
+        await tx.insert(lifecycleEmail).values({
+          kind: "checkout",
+          workspaceId: keys.id,
+          targetId: operatorId,
+          plan: body.reminderPlan,
+          occurrenceAt: created,
+          dueAt: new Date(created.getTime() + REMINDER_DELAY_MS),
+        });
+      }
       if (mode !== "early") return { welcomed: false, chatStarted: started };
       // An account gets the welcome once: deleting a workspace, or two requests at once, cannot
       // send it again, because only one update finds the column still empty.

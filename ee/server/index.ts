@@ -211,6 +211,7 @@ export function createCloud(
         logger,
         mailer,
         mode: signup,
+        now: client?.now,
         notify,
         rateLimit,
         valkey,
@@ -221,6 +222,7 @@ export function createCloud(
 }
 
 export interface CloudWorkerDeps {
+  inboundDomain?: string | undefined;
   db: Database;
   logger: Logger;
   publicUrl: string;
@@ -238,7 +240,7 @@ export type CloudWorkerStep = (pass: { mailer: Mailer | undefined }) => Promise<
  */
 export function cloudWorkerStep(
   settings: CloudSettings | undefined,
-  { db, logger, publicUrl, secret, signals }: CloudWorkerDeps,
+  { db, logger, publicUrl, secret, signals, inboundDomain }: CloudWorkerDeps,
 ): CloudWorkerStep | undefined {
   if (settings === undefined) return undefined;
   const billing =
@@ -251,6 +253,8 @@ export function cloudWorkerStep(
     if (removed > 0) logger.info({ removed }, "removed images and files older than 12 months");
     if (billing !== undefined) {
       await runLifecycle({
+        inbound: inboundDomain !== undefined,
+        supportId: settings.welcome?.workspaceId,
         db,
         billing,
         logger,

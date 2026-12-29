@@ -9,9 +9,16 @@ import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts
 import { noLive, OPERATORS, type Signals } from "../../apps/server/src/live.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
 import { forgetWidgetWorkspaces } from "../../apps/server/src/workspaces.ts";
-import { PLAN_IDS, type Plan } from "../plans.ts";
+import { PLAN_IDS, PLANS, type Plan } from "../plans.ts";
 import { billingEmails, ENDED, FAILING, PAID, queueEmails } from "./lifecycle.ts";
-import { type StripeSubscription, stripeApi, stripeList, stripeSubscription } from "./stripe.ts";
+import {
+  STRIPE_ID,
+  type StripeSubscription,
+  stripeApi,
+  stripeList,
+  stripePrice,
+  stripeSubscription,
+} from "./stripe.ts";
 
 interface BillingKeys {
   secretKey: string;
@@ -296,6 +303,7 @@ export function createBilling(
         // including a read-only time the worker set without moving the revision.
         const [before] = await tx
           .select({
+            plan: subscription.plan,
             paidAt: subscription.paidAt,
             paymentFailedAt: subscription.paymentFailedAt,
             readOnlyAt: subscription.readOnlyAt,
@@ -330,7 +338,23 @@ export function createBilling(
                 )
                 .returning({ revision: subscription.revision });
         if (written.length === 0) tx.rollback();
-        await queueEmails(tx, workspaceId, billingEmails(before, state, at));
+        const emails = billingEmails(before, state, at);
+        if (
+          before?.paidAt != null &&
+          !before.readOnlyAt &&
+          PAID.has(current.status) &&
+          plan &&
+          !state.cancelAtPeriodEnd
+        ) {
+          if (PLANS[plan].operators > PLANS[before.plan].operators) {
+            emails.push({ kind: "up", occurrenceAt: at, dueAt: at, plan });
+          }
+          // A schedule can be attached before Stripe fills in the next phase.
+          if (current.schedule && state.currentPeriodEnd) {
+            emails.push({ kind: "down", occurrenceAt: state.currentPeriodEnd, dueAt: at, plan });
+          }
+        }
+        await queueEmails(tx, workspaceId, emails);
         if (PAID.has(current.status)) {
           await tx
             .update(workspace)
@@ -373,8 +397,87 @@ export function createBilling(
     };
   }
 
+  // Only an expired session is safely abandoned. An open one can be in use in another tab.
+  async function abandonedCheckout(customerId: string, fallback: Plan) {
+    const sessions = stripeList.parse(
+      await stripe(
+        "GET",
+        `/v1/checkout/sessions?customer=${encodeURIComponent(customerId)}&limit=1`,
+      ),
+    );
+    const last = sessions.data[0];
+    // Checkout can expire a few seconds after the reminder comes due.
+    if (last?.status === "open") return "open" as const;
+    if (last && last.status !== "expired") return;
+    if ((await listSubscriptions(customerId)).length > 0) return;
+    return last?.metadata?.dinghy_plan === undefined
+      ? fallback
+      : PLAN_IDS.find((id) => id === last.metadata?.dinghy_plan);
+  }
+
+  async function planNotice(
+    id: string,
+    workspaceId: string,
+    plan: Plan,
+    kind: "up" | "down",
+    end: Date | null,
+  ) {
+    const current = await fetchSubscription(id);
+    if (
+      current.metadata?.workspace_id !== workspaceId ||
+      current.status !== "active" ||
+      current.cancel_at_period_end ||
+      current.cancel_at ||
+      current.items?.data.length !== 1 ||
+      current.items.data[0]?.price.id !== priceForPlan(billing, plan)
+    )
+      return;
+    let next = plan;
+    if (kind === "down") {
+      if (!current.schedule || !end || end <= now()) return;
+      const schedule = z
+        .object({
+          status: z.string(),
+          subscription: z.string().nullable(),
+          phases: z.array(
+            z.object({
+              start_date: z.number(),
+              items: z.array(
+                z.object({ price: z.string().regex(STRIPE_ID), quantity: z.number().optional() }),
+              ),
+            }),
+          ),
+        })
+        .parse(
+          await stripe("GET", `/v1/subscription_schedules/${encodeURIComponent(current.schedule)}`),
+        );
+      if (schedule.status !== "active" || schedule.subscription !== id) return;
+      const phase = schedule.phases.find((p) => p.start_date * 1000 === end.getTime());
+      const item = phase?.items[0];
+      if (!item || phase?.items.length !== 1 || (item.quantity ?? 1) !== 1) return;
+      const target = PLAN_IDS.find((p) => priceForPlan(billing, p) === item.price);
+      if (!target || PLANS[target].operators >= PLANS[plan].operators) return;
+      next = target;
+    }
+    const priceId = priceForPlan(billing, next);
+    if (!priceId) return;
+    const price = stripePrice.parse(
+      await stripe("GET", `/v1/prices/${encodeURIComponent(priceId)}`),
+    );
+    if (
+      price.unit_amount === null ||
+      price.recurring?.interval !== "month" ||
+      price.recurring.interval_count !== 1
+    )
+      return;
+    return { plan: next, amount: price.unit_amount, currency: price.currency };
+  }
+
   return {
     stripe,
+    abandonedCheckout,
+    planNotice,
+    fetchSubscription,
     now,
     expireCheckout,
     listSubscriptions,

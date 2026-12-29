@@ -1148,8 +1148,11 @@ export const getMeta = () => call<Meta>("/v1/meta");
 export const signUp = (email: string, plan?: Plan) =>
   post<{ ok: true }>("/v1/signup", { email, plan });
 /** Cloud signup's second step. It also sets the operator's name. */
-export const createWorkspace = (name: string, workspaceName: string) =>
-  post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName });
+export const createWorkspace = (
+  name: string,
+  workspaceName: string,
+  emails?: { reminderPlan?: string; productUpdates: boolean },
+) => post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName, ...emails });
 export const startCheckout = (workspaceId: string, plan?: Plan) =>
   post<{ url: string }>(
     `/v1/operator/workspaces/${workspaceId}/checkout${plan ? `?plan=${plan}` : ""}`,

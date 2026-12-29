@@ -14,7 +14,7 @@ import { DeleteAccount } from "../../apps/operator/src/profile.tsx";
 import { AuthPage } from "../../apps/operator/src/scene.tsx";
 import { currentOperator, signOut } from "../../apps/operator/src/session.ts";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
-import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
+import { ErrorNote, Field, failureText, Switch } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
 import { trackEvent } from "./analytics.ts";
 import { CHECKOUT_FAILURES } from "./billing.tsx";
@@ -99,6 +99,8 @@ export function Onboarding({
   deletedName?: string | null;
 }) {
   const [name, setName] = useState(me.name);
+  const [reminder, setReminder] = useState(false);
+  const [productUpdates, setProductUpdates] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [error, setError] = useState<TextId | null>(null);
   const [plan, setPlan] = useState<Plan>(() =>
@@ -112,7 +114,16 @@ export function Onboarding({
     setBusy(true);
     let workspaceId: string;
     try {
-      ({ workspaceId } = await createWorkspace(name.trim(), workspaceName.trim()));
+      ({ workspaceId } = await createWorkspace(
+        name.trim(),
+        workspaceName.trim(),
+        early
+          ? undefined
+          : {
+              ...(reminder && { reminderPlan: plan }),
+              productUpdates,
+            },
+      ));
     } catch (failure) {
       setBusy(false);
       setError(failureText(failure, { 429: "tooManyRequests" }));
@@ -160,6 +171,16 @@ export function Onboarding({
           onChange={setWorkspaceName}
         />
         {largerPlans && <PlanChoice value={plan} onChange={setPlan} disabled={busy} />}
+        {!early && (
+          <>
+            <Switch label={t("signupReminder")} checked={reminder} onChange={setReminder} />
+            <Switch
+              label={t("signupUpdates")}
+              checked={productUpdates}
+              onChange={setProductUpdates}
+            />
+          </>
+        )}
         <ErrorNote text={error} />
         <button type="submit" className="btn primary large" disabled={busy}>
           {t(early ? "onboardingCreate" : "onboardingPay")}

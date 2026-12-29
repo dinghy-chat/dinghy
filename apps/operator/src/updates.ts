@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "cloud-email-choices",
+    date: "2026-12-29",
+    kind: "improvement",
+    title: "Choose a reminder at signup",
+    text: "When you create a Dinghy Cloud workspace, you can ask for one reminder if you leave before you pay. After setup, tips follow what your team has tried. Unsubscribe from any tip to stop them.",
+  },
+  {
     id: "pause-bots-in-settings",
     date: "2026-12-29",
     kind: "improvement",

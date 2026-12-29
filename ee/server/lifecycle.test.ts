@@ -10,10 +10,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { type App, createApp } from "../../apps/server/src/app.ts";
 import { type Auth, createAuth } from "../../apps/server/src/auth.ts";
 import {
+  attachment,
   conversation,
   event,
+  invite,
   lifecycleEmail,
   operator,
+  savedReply,
+  siteHour,
   subscription,
   visitor,
   widgetSiteSeen,
@@ -21,6 +25,7 @@ import {
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { emailIdentity } from "../../apps/server/src/identity.ts";
 import { letter } from "../../apps/server/src/letter.ts";
 import { createSignals } from "../../apps/server/src/live.ts";
 import type { MailExtras, Mailer } from "../../apps/server/src/mailer.ts";
@@ -51,7 +56,13 @@ import {
 } from "./lifecycle.ts";
 import { lifecycleHtml, lifecycleMail } from "./lifecycle-emails.ts";
 import type { Notice, Notify } from "./telegram.ts";
-import { type FakeStripe, priceFor, STRIPE_PRICE_ID, startFakeStripe } from "./test/fake-stripe.ts";
+import {
+  type FakeStripe,
+  LARGER_PRICES,
+  priceFor,
+  STRIPE_PRICE_ID,
+  startFakeStripe,
+} from "./test/fake-stripe.ts";
 import { cloudRequests, deliver, newIp, sessionIdOf } from "./test/requests.ts";
 
 const DAY_MS = 86_400_000;
@@ -76,6 +87,7 @@ const later = (days: number) => {
 
 const keys = (): BillingOptions => ({
   ...stripe.billing,
+  planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
   now: () => clock,
 });
 
@@ -106,13 +118,16 @@ const lifecycle = ({
   mailer: sender = mailer,
   batch,
   notify,
+  supportId,
 }: {
+  supportId?: string;
   mailer?: Mailer | null;
   batch?: number;
   notify?: Notify;
 } = {}) =>
   runLifecycle({
     db: workerDb,
+    supportId,
     billing: workerBilling(),
     logger,
     mailer: sender ?? undefined,
@@ -160,7 +175,10 @@ async function payCheckout(workspaceId: string, cookie: string) {
   return paid.id;
 }
 
-const ONBOARDING_KINDS = ["ready", "install", "team", "check_in", "review"] as const;
+const ONBOARDING_KINDS = [
+  "ready",
+  ...(Object.keys(ONBOARDING_DAYS) as (keyof typeof ONBOARDING_DAYS)[]),
+] as const;
 
 /**
  * A paid cloud workspace, its owner's session, and one conversation with an image. Its onboarding
@@ -185,6 +203,10 @@ async function paidWorkspace({ onboarding = false } = {}) {
       .returning({ id: visitor.id });
     const author = { kind: "visitor" as const, visitorId: row?.id ?? "" };
     await appendMessage(tx, workspaceId, author, { clientId: "c1", body: "Hello there" });
+    await tx
+      .update(conversation)
+      .set({ createdAt: clock })
+      .where(eq(conversation.workspaceId, workspaceId));
     await appendMessage(tx, workspaceId, author, {
       clientId: "c2",
       attachment: {
@@ -370,7 +392,17 @@ describe("the rules", () => {
       DELETION_WARNING_DAYS,
     ]).toEqual([7, 90, 30, 7]);
     expect([PAYMENT_REMINDER_DAYS, ENDING_SOON_DAYS]).toEqual([3, 3]);
-    expect(ONBOARDING_DAYS).toEqual({ install: 1, team: 3, check_in: 7, review: 30 });
+    expect(ONBOARDING_DAYS).toEqual({
+      install: 1,
+      team: 3,
+      check_in: 7,
+      campaigns: 14,
+      analytics: 21,
+      review: 30,
+      updates: 35,
+      week_six: 42,
+      week_eight: 56,
+    });
   });
 
   test("a paid or canceling subscription has nothing to do", () => {
@@ -408,7 +440,12 @@ describe("the rules", () => {
       "install",
       "team",
       "check_in",
+      "campaigns",
+      "analytics",
       "review",
+      "updates",
+      "week_six",
+      "week_eight",
     ]);
     expect(billingEmails(before, paid, now)).toEqual([]);
     expect(kinds(billingEmails(before, { ...paid, status: "past_due" }, now))).toEqual([
@@ -531,6 +568,7 @@ describe("the subscription lifecycle", () => {
     const me = await (await request(app, "GET", "/v1/operator/me", { cookie: paid.cookie })).json();
     expect(me).toMatchObject({ workspaces: [{ workspaceId: paid.workspaceId, readOnly: true }] });
     expect(await billingOf(paid)).toEqual({
+      plan: "cloud",
       state: "read_only",
       date: new Date(clock.getTime() + READ_ONLY_DAYS * DAY_MS).toISOString(),
       payWith: "checkout",
@@ -576,6 +614,7 @@ describe("the subscription lifecycle", () => {
     const failed = `The payment for ${paid.name} didn't go through`;
     expect(subjectsTo(paid.email)).toEqual([failed]);
     expect(await billingOf(paid)).toEqual({
+      plan: "cloud",
       state: "payment_failed",
       date: new Date(first.getTime() + GRACE_DAYS * DAY_MS).toISOString(),
       payWith: "portal",
@@ -1079,11 +1118,12 @@ describe("the subscription lifecycle", () => {
     expect(graceEnd < ((await row(paid.workspaceId))?.currentPeriodEnd ?? new Date(0))).toBe(true);
     expect(subjectsTo(paid.email)).toEqual([
       `The payment for ${paid.name} didn't go through`,
-      `${paid.name} stays on until ${day(graceEnd)}`,
+      `${paid.name} needs a payment by March 8`,
     ]);
     later(9 - ENDING_SOON_DAYS);
     await lifecycle();
-    expect(subjectsTo(paid.email)).toContain(`${paid.name} ends on ${day(graceEnd)}`);
+    expect(subjectsTo(paid.email)).toHaveLength(2);
+    expect(textsTo(paid.email)[1]).toContain("until March 10");
   });
 
   test("a failed email is sent again by a later pass, and a server with no SMTP carries on", async () => {
@@ -1111,6 +1151,266 @@ describe("the subscription lifecycle", () => {
 describe("the lifecycle emails", () => {
   const ready = (paid: Paid) => `${paid.name} is ready`;
   const stopLink = (text: string) => text.match(/\/v1\/onboarding-stop\/[^\s]+/)?.[0] ?? "";
+
+  test("one requested reminder per creator, only when Stripe has no payment in progress", async () => {
+    async function signup(remind: boolean, email = `pending-${randomUUID()}@example.com`) {
+      const cookie = await signIn(app, auth, email);
+      const response = await request(app, "POST", "/v1/operator/workspaces", {
+        cookie,
+        body: { name: "Sam", workspaceName: "Harbor", ...(remind && { reminderPlan: "plus" }) },
+      });
+      expect(response.status).toBe(200);
+      const { workspaceId } = (await response.json()) as { workspaceId: string };
+      return { workspaceId, cookie, email };
+    }
+    const waiting = await signup(true);
+    const optedOut = await signup(false);
+    const paying = await signup(true);
+    const paid = await signup(true);
+    const expired = await signup(true);
+    const session = stripe.sessions.get(await openCheckout(expired));
+    if (!session) throw new Error("Missing session");
+    session.expired = true;
+    const open = stripe.sessions.get(await openCheckout(paying));
+    if (!open) throw new Error("No session");
+    stripe.pay(await openCheckout(paid)); // The webhook has not arrived.
+    later(0.99);
+    await lifecycle();
+    expect(subjectsTo(waiting.email)).toEqual([]);
+    later(0.01);
+    await Promise.all([lifecycle(), lifecycle()]);
+    expect(subjectsTo(waiting.email)).toEqual(["Any questions about Dinghy?"]);
+    expect(textsTo(waiting.email)[0]).toContain(`/?workspace=${waiting.workspaceId}&plan=plus`);
+    expect(textsTo(waiting.email)[0]).toContain("Unsubscribe:");
+    expect(subjectsTo(expired.email)).toEqual(["Any questions about Dinghy?"]);
+    for (const skip of [optedOut, paying, paid]) expect(subjectsTo(skip.email)).toEqual([]);
+    open.expired = true;
+    later(0.02);
+    await lifecycle();
+    expect(subjectsTo(paying.email)).toEqual(["Any questions about Dinghy?"]);
+    later(3);
+    await signup(true, waiting.email);
+    later(1);
+    await lifecycle();
+    expect(subjectsTo(waiting.email)).toHaveLength(1);
+  });
+
+  test("a reply in the support inbox pauses tips but not billing", async () => {
+    const paid = await paidWorkspace({ onboarding: true });
+    const { workspaceId: supportId } = await paidWorkspace();
+    await owner
+      .update(visitor)
+      .set({ userId: null, tokenHash: emailIdentity(supportId, paid.email), email: paid.email })
+      .where(eq(visitor.workspaceId, supportId));
+    await lifecycle({ supportId });
+    later(1);
+    await lifecycle({ supportId });
+    expect(subjectsTo(paid.email)).toEqual([ready(paid)]);
+    expect(await sentKinds(paid.workspaceId)).toEqual(["ready"]);
+    await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
+    await lifecycle({ supportId });
+    expect(subjectsTo(paid.email)).toHaveLength(2);
+  });
+
+  test("the digest needs permission and a saved reply, and later tips never repeat", async () => {
+    const paid = await paidWorkspace({ onboarding: true });
+    const skip = await paidWorkspace({ onboarding: true });
+    await owner.insert(savedReply).values(
+      [paid, skip].map((p) => ({
+        workspaceId: p.workspaceId,
+        shortcut: "greeting",
+        body: "Welcome.",
+      })),
+    );
+    await owner
+      .update(workspaceMember)
+      .set({ productUpdates: true })
+      .where(eq(workspaceMember.workspaceId, paid.workspaceId));
+    await lifecycle();
+    later(35);
+    await lifecycle({ batch: 100 });
+    expect(subjectsTo(paid.email)).toEqual([ready(paid), "Use first names in saved replies"]);
+    expect(subjectsTo(skip.email)).toEqual([ready(skip)]);
+    later(7);
+    await lifecycle({ batch: 100 });
+    later(14);
+    await lifecycle({ batch: 100 });
+    expect(subjectsTo(paid.email)).toEqual([
+      ready(paid),
+      "Use first names in saved replies",
+      "Add help articles to your chat",
+    ]);
+  });
+
+  test("two workers reserve only one tip across the owner's workspaces", async () => {
+    const first = await paidWorkspace({ onboarding: true });
+    const second = await paidWorkspace({ onboarding: true });
+    const [member] = await owner
+      .select()
+      .from(workspaceMember)
+      .where(eq(workspaceMember.workspaceId, first.workspaceId));
+    if (!member) throw new Error("Missing membership");
+    await owner
+      .insert(workspaceMember)
+      .values({ workspaceId: second.workspaceId, operatorId: member.operatorId, role: "owner" });
+    await lifecycle();
+    later(1);
+    await Promise.all([lifecycle(), lifecycle()]);
+    expect(
+      subjectsTo(first.email).filter((s) => s === "Need a hand adding the chat?"),
+    ).toHaveLength(1);
+    expect(subjectsTo(second.email)).toContain("Need a hand adding the chat?");
+  });
+
+  test("the missing widget warning needs activity elsewhere and a site change", async () => {
+    const { workspaceId, email } = await paidWorkspace();
+    const other = await paidWorkspace();
+    const hour = (days: number) => new Date(clock.getTime() - days * DAY_MS);
+    await owner
+      .insert(widgetSiteSeen)
+      .values({ workspaceId, origin: "https://old.example.com", lastSeenAt: hour(2) });
+    await owner.insert(siteHour).values(
+      [2, 3, 4, 5, 6, 7, 8].map((days) => ({
+        workspaceId,
+        hour: hour(days),
+        visits: 20,
+        pageViews: 50,
+        peak: 3,
+        pages: {},
+        referrers: {},
+        titles: {},
+      })),
+    );
+    await lifecycle({ batch: 100 });
+    expect(subjectsTo(email)).toEqual([]);
+    later(0.5);
+    await owner.insert(siteHour).values({
+      workspaceId: other.workspaceId,
+      hour: clock,
+      visits: 2,
+      pageViews: 5,
+      peak: 1,
+      pages: {},
+      referrers: {},
+      titles: {},
+    });
+    await lifecycle({ batch: 100 });
+    expect(subjectsTo(email)).toEqual(["Is the chat still showing up?"]);
+  });
+
+  test("stale tips disappear and real traffic selects Campaigns and Top pages", async () => {
+    const paid = await paidWorkspace({ onboarding: true });
+    const { workspaceId, email } = paid;
+    await lifecycle();
+    later(8);
+    await lifecycle();
+    expect(subjectsTo(email)).toEqual([ready(paid)]);
+    await owner.insert(siteHour).values({
+      workspaceId,
+      hour: clock,
+      visits: 45,
+      pageViews: 50,
+      peak: 3,
+      pages: {},
+      referrers: {},
+      titles: {},
+    });
+    later(6);
+    await lifecycle();
+    later(7);
+    await lifecycle();
+    expect(subjectsTo(email)).toEqual([
+      ready(paid),
+      "You can say hi first",
+      "Which pages do people visit most?",
+    ]);
+    expect(textsTo(email)[1]).toContain(`/campaigns?workspace=${workspaceId}`);
+    expect(textsTo(email)[2]).toContain(`/analytics?workspace=${workspaceId}`);
+  });
+
+  test("the worker counts pending invites, checks the inviter and warns only once per crossing", async () => {
+    const { workspaceId, email, name } = await paidWorkspace();
+    const [member] = await owner
+      .select()
+      .from(workspaceMember)
+      .where(eq(workspaceMember.workspaceId, workspaceId));
+    if (!member) throw new Error("No owner");
+    await owner.insert(invite).values(
+      [1, 2, 3].map((n) => ({
+        workspaceId,
+        createdBy: member.operatorId,
+        email: `alex${n}@example.com`,
+        tokenHash: randomUUID(),
+        mailed: true,
+        role: "member" as const,
+        expiresAt: new Date(clock.getTime() + n * DAY_MS),
+      })),
+    );
+    await owner
+      .update(attachment)
+      .set({ byteSize: 4_500_000_000 })
+      .where(eq(attachment.workspaceId, workspaceId));
+    await lifecycle();
+    expect(subjectsTo(email).sort()).toEqual(
+      [
+        `${name}’s almost out of space for files`,
+        `Room for one more person in ${name}`,
+        "alex1@example.com’s invite expires tomorrow",
+      ].sort(),
+    );
+    expect(textsTo(email).join(" ")).toContain("4.5 GB of its 5 GB");
+    later(0.5);
+    await lifecycle();
+    expect(subjectsTo(email)).toHaveLength(3);
+    await owner.update(invite).set({ revokedAt: clock }).where(eq(invite.workspaceId, workspaceId));
+    later(1);
+    await lifecycle();
+    expect(subjectsTo(email)).toHaveLength(3);
+  });
+
+  test("a simultaneous failed payment and cancellation use the earlier cancellation once", async () => {
+    const paid = await paidWorkspace();
+    await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due", {
+      cancel_at_period_end: true,
+      current_period_end: clock.getTime() / 1000 + 5 * 86400,
+    });
+    await lifecycle();
+    later(3);
+    await lifecycle();
+    expect(subjectsTo(paid.email)).toEqual([`${paid.name} stays on until March 6`]);
+    expect(textsTo(paid.email)[0]).toContain("March 6, 2027");
+  });
+
+  test("upgrades use Stripe's price and only a confirmed cheaper phase announces a downgrade", async () => {
+    const { workspaceId, subscriptionId, email, name } = await paidWorkspace();
+    const sub = stripe.subscriptions.get(subscriptionId);
+    if (!sub) throw new Error("No subscription");
+    sub.items.data[0].price = priceFor(LARGER_PRICES.plus);
+    sub.current_period_end = Date.parse("2027-04-01T00:00:00Z") / 1000;
+    await stripeSays(workspaceId, subscriptionId, "active");
+    await lifecycle();
+    expect(subjectsTo(email)).toEqual([`${name}’s on Plus now`]);
+    expect(textsTo(email)[0]).toContain("$19 a month");
+    sub.schedule = "sub_sched_1";
+    const phases: { start_date: number; items: { price: string }[] }[] = [];
+    stripe.schedules.set(sub.schedule, { status: "active", subscription: subscriptionId, phases });
+    await stripeSays(workspaceId, subscriptionId, "active");
+    await lifecycle();
+    expect(subjectsTo(email)).toHaveLength(1);
+    phases.push({ start_date: sub.current_period_end, items: [{ price: STRIPE_PRICE_ID }] });
+    await deliver(
+      app,
+      stripe.event("subscription_schedule.updated", { subscription: subscriptionId }),
+    );
+    await lifecycle();
+    await stripeSays(workspaceId, subscriptionId, "active");
+    await lifecycle();
+    expect(subjectsTo(email)).toEqual([
+      `${name}’s on Plus now`,
+      `${name} moves to Cloud on April 1`,
+    ]);
+    expect(textsTo(email)[1]).toContain("Cloud at $9 a month");
+  });
 
   test("a paid signup gets the ready email once, then the onboarding emails on days 1, 3, 7 and 30", async () => {
     const paid = await paidWorkspace({ onboarding: true });
@@ -1141,8 +1441,8 @@ describe("the lifecycle emails", () => {
     expect(subjectsTo(paid.email)).toEqual([
       ready(paid),
       "Need a hand adding the chat?",
-      "Working with someone?",
-      "How's it going?",
+      "Need a hand getting the chat on your site?",
+      "How did the setup go?",
       "What would you change?",
     ]);
     const sent = mails.filter((mail) => mail.to === paid.email).slice(1);
@@ -1158,7 +1458,7 @@ describe("the lifecycle emails", () => {
       expect(mail.headers?.["list-unsubscribe-post"]).toBe("List-Unsubscribe=One-Click");
       expect(mail.headers?.["reply-to"]).toBe("support@dinghy.chat");
     }
-    expect(sent[1]?.text).toContain(`${PUBLIC_URL}/settings/team?workspace=${paid.workspaceId}`);
+    expect(sent[1]?.text).toContain("send me a link");
     expect(sent[3]?.text).toContain("Just reply");
   });
 
@@ -1174,7 +1474,7 @@ describe("the lifecycle emails", () => {
     await lifecycle();
     later(ONBOARDING_DAYS.team - ONBOARDING_DAYS.install);
     await lifecycle();
-    expect(subjectsTo(paid.email)).toEqual([ready(paid), "Working with someone?"]);
+    expect(subjectsTo(paid.email)).toEqual([ready(paid), "Get an email when someone writes"]);
     expect(await sentKinds(paid.workspaceId)).toEqual(["ready", "team"]);
   });
 
@@ -1247,14 +1547,10 @@ describe("the lifecycle emails", () => {
     later(ONBOARDING_DAYS.check_in - ONBOARDING_DAYS.team);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "active", {
       cancel_at_period_end: true,
+      current_period_end: clock.getTime() / 1000 + 86400,
     });
     await lifecycle();
-    expect(await sentKinds(paid.workspaceId)).toEqual([
-      "ready",
-      "payment_failed",
-      "payment_recovered",
-      "cancellation",
-    ]);
+    expect(await sentKinds(paid.workspaceId)).toEqual(["ready", "payment_failed", "cancellation"]);
   });
 
   test("a cancellation sends one email, the plan's end sends another 3 days before, and a cancellation after renewing sends again", async () => {
@@ -1283,17 +1579,19 @@ describe("the lifecycle emails", () => {
     later(1);
     await cancel();
     await lifecycle();
-    expect(subjectsTo(paid.email)).toEqual([cancellation, cancellation]);
+    const renewal = `${paid.name} will renew on March 21`;
+    expect(subjectsTo(paid.email)).toEqual([cancellation, renewal, cancellation]);
 
     later(20 - 2 - ENDING_SOON_DAYS - 0.01);
     await lifecycle();
-    expect(subjectsTo(paid.email)).toHaveLength(2);
+    expect(subjectsTo(paid.email)).toHaveLength(3);
     later(0.01);
     await lifecycle();
     later(1);
     await lifecycle();
     expect(subjectsTo(paid.email)).toEqual([
       cancellation,
+      renewal,
       cancellation,
       `${paid.name} ends on ${day(end)}`,
     ]);
@@ -1312,7 +1610,10 @@ describe("the lifecycle emails", () => {
     });
     later(20 - ENDING_SOON_DAYS);
     await lifecycle();
-    expect(subjectsTo(paid.email)).toEqual([`${paid.name} stays on until ${day(end)}`]);
+    expect(subjectsTo(paid.email)).toEqual([
+      `${paid.name} stays on until ${day(end)}`,
+      `${paid.name} will renew on March 21`,
+    ]);
   });
 
   test("paying again after read-only sends one welcome back", async () => {
