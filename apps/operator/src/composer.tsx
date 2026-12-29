@@ -19,6 +19,7 @@ import { splitSelectedLines } from "./composer-lines.ts";
 import { laterSave } from "./drafts.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { type PickerKey, type PickerSources, usePicker } from "./picker.tsx";
+import { Confirm } from "./popup.tsx";
 import { hasFormatting, linkHref, toMarkdown } from "./rich-text.ts";
 import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
@@ -553,6 +554,7 @@ interface ComposerProps {
   setDraft(draft: string): void;
   /** The text, and the teammates `@` wrote in it, by name. */
   onSend(body: string, picked: ReadonlyMap<string, string>): void;
+  messageWhileEditing?: boolean;
   /** Undefined when only text can go, as in a read-only workspace's welcome chat. */
   onFiles: ((files: Iterable<File>) => void) | undefined;
   /** Files wait to go, so Send works with no text. */
@@ -575,6 +577,7 @@ export function Composer({
   draft,
   setDraft,
   onSend,
+  messageWhileEditing = false,
   onFiles,
   hasFiles = false,
   onEscape,
@@ -590,10 +593,16 @@ export function Composer({
   const { formatsId, tools, linkField, openLink } = useFormatting(shared, "composer");
   const isNote = mode?.value === "note";
 
-  const send = () => {
+  const [asking, setAsking] = useState(false);
+  if (asking && !messageWhileEditing) setAsking(false);
+  const send = (confirmed = false) => {
     // From the editor itself, as the draft may not have saved the last keys yet.
     const body = markdownOf(editor.state.doc).trim();
     if (body === "" && !hasFiles) return;
+    if (messageWhileEditing && !confirmed) {
+      setAsking(true);
+      return;
+    }
     // An edit keeps its text until the server takes it, so a failed save loses nothing. The keys
     // still waiting must not save the sent text back over the empty box.
     if (!editing) {
@@ -626,7 +635,7 @@ export function Composer({
     [editor, isNote, picker.listId, picker.activeId],
   );
 
-  return (
+  const form = (
     // biome-ignore lint/a11y/useKeyWithClickEvents: arrows and Space on a radio fire this click too.
     <form
       className={[
@@ -743,5 +752,26 @@ export function Composer({
         </div>
       </div>
     </form>
+  );
+  return (
+    <>
+      {form}
+      {asking && messageWhileEditing && (
+        <Confirm
+          title={t("draftMessageWhileEditing")}
+          text={t("draftConfirmEditedReply")}
+          cancel={t("draftKeepEditing")}
+          confirm={t("draftSendAnyway")}
+          onCancel={() => {
+            setAsking(false);
+            focusComposer();
+          }}
+          onConfirm={() => {
+            setAsking(false);
+            send(true);
+          }}
+        />
+      )}
+    </>
   );
 }

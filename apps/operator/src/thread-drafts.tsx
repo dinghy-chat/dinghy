@@ -9,11 +9,14 @@ import {
   type SuggestedReply,
   type WorkspaceApi,
 } from "./api.ts";
+import type { ComposeMode } from "./composer.tsx";
 import { clockTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import type { Act } from "./message-actions.tsx";
-import { plural, t } from "./text.ts";
+import { plural, type TextId, t } from "./text.ts";
+import type { Line } from "./thread-lines.ts";
+import type { ThreadProps } from "./thread-props.ts";
 
 /** The server's limit on an "Ask to change" instruction. */
 const INSTRUCTION_MAX_LENGTH = 500;
@@ -402,4 +405,86 @@ export function DraftChip({ draft, onCancel }: { draft: SuggestedReply; onCancel
       </button>
     </div>
   );
+}
+
+function latestMessageSeq(lines: Line[]): bigint {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (line?.seq == null) continue;
+    if (line.kind === "text" || line.kind === "image" || line.kind === "file") return line.seq;
+  }
+  return 0n;
+}
+
+export function useDraftEdit({
+  mode,
+  quoting,
+  lines,
+  composer,
+  suggestions,
+  setDraft,
+  setProblem,
+}: Pick<ThreadProps, "composer" | "setDraft"> & {
+  mode: ComposeMode;
+  quoting: Line | null;
+  lines: Line[];
+  suggestions: ReturnType<typeof useSuggestedReplies>;
+  setProblem(problem: TextId): void;
+}) {
+  // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
+  // does, as in a conversation that closed meanwhile.
+  const [editedDraft, setEditingDraft] = useState<(SuggestedReply & { afterSeq: bigint }) | null>(
+    null,
+  );
+  // Reply to a message keeps the edited words but sends them with the quote as a normal reply.
+  if (quoting !== null && editedDraft !== null) setEditingDraft(null);
+  const editingDraft = mode === "reply" ? editedDraft : null;
+  // The message and the updated suggestion can reach the inbox in either order.
+  const messageWhileEditing =
+    editingDraft !== null &&
+    (latestMessageSeq(lines) > editingDraft.afterSeq ||
+      (editingDraft.status === "open" &&
+        suggestions.drafts.some((item) => item.id === editingDraft.id && item.status === "stale")));
+  const [sendingIds, setSendingIds] = useState<string[]>([]);
+  const restoring = useRef<typeof composer.editor.state.doc | null>(null);
+  // A note, a quote or a switch to another thread takes the box for itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of mode or quote cancels restoration.
+  useLayoutEffect(
+    () => () => {
+      restoring.current = null;
+    },
+    [mode, quoting],
+  );
+  const editDraft = (chosen: SuggestedReply) => {
+    restoring.current = null;
+    setEditingDraft({ ...chosen, afterSeq: latestMessageSeq(lines) });
+    setDraft({ text: chosen.body, isNote: false });
+  };
+  const sendEdit = (body: string) => {
+    if (editingDraft === null) return;
+    // The editor has already cleared the sent text. Its document changes on the first new
+    // keystroke, before the inbox saves the next draft.
+    const cleared = composer.editor.state.doc;
+    restoring.current = cleared;
+    setSendingIds((ids) => [...ids, editingDraft.id]);
+    setEditingDraft(null);
+    void suggestions.send(editingDraft, body).then((outcome) => {
+      setSendingIds((ids) => ids.filter((id) => id !== editingDraft.id));
+      if (restoring.current !== cleared) return;
+      restoring.current = null;
+      if (outcome === "sent" || composer.editor.state.doc !== cleared) return;
+      setDraft({ text: body, isNote: false });
+      if (outcome === "gone") setProblem("draftGone");
+      else setEditingDraft(editingDraft);
+    });
+  };
+  return {
+    editingDraft,
+    editingId: editedDraft?.id,
+    setEditingDraft,
+    sendingIds,
+    messageWhileEditing,
+    sendEdit,
+    editDraft,
+  };
 }

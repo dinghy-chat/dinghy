@@ -147,6 +147,50 @@ test("an operator sends, edits and discards a bot's suggested replies", async ({
   await alice.context().close();
 });
 
+test("a new message during a suggested reply edit asks before Enter or Send", async ({
+  browser,
+}) => {
+  const alice = await signedIn(browser, server, "alice@example.com");
+  const token = await newBot(alice, "Returns bot");
+  const chat = await testVisitorSays(alice, "Can I get a refund?");
+  await draft(alice, token, chat, "I can help with that.");
+  await alice.locator(".row", { hasText: "Can I get a refund?" }).click();
+  await alice.locator(".sugg").getByRole("button", { name: "Edit" }).click();
+  const box = alice.getByRole("textbox", { name: "Your reply" });
+  const reply = "I can refund your order today.";
+  await box.fill(reply);
+  await testVisitorSays(alice, "Actually, can I exchange it?", chat);
+  await expect(alice.getByRole("button", { name: "1 older suggestion" })).toBeVisible();
+
+  await box.press("Enter");
+  const warning = alice.getByRole("alertdialog", {
+    name: "A new message arrived while you were editing.",
+  });
+  await expect(warning).toContainText("Send your reply anyway?");
+  await expect(warning.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await alice.keyboard.press("Enter");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveText(reply);
+  const sent = alice.locator(".bubble-row", { hasText: reply });
+  await expect(sent).toHaveCount(0);
+
+  const send = alice.locator(".compose").getByRole("button", { name: "Send", exact: true });
+  await alice.getByLabel("Attach an image or a file").first().setInputFiles(pngFile());
+  await send.click();
+  await expect(warning).toBeVisible();
+  await alice.keyboard.press("Escape");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveText(reply);
+  await alice.locator(".staged-file button").click();
+  await expect(alice.locator(".shot:not(.visitor)")).toHaveCount(0);
+
+  await send.click();
+  await warning.getByRole("button", { name: "Send anyway" }).click();
+  await expect(sent).toHaveCount(1);
+  await expect(box).toHaveText("");
+  await alice.context().close();
+});
+
 test("an operator asks a bot to change its draft, and the new draft takes its place", async ({
   browser,
 }) => {
