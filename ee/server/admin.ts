@@ -46,14 +46,14 @@ export function registerAdmin(
       workerState(db),
       db.execute<Alerts & Record<string, unknown>>(sql`select * from alert_metrics()`),
       billing === undefined
-        ? []
+        ? { changes: [], payments: [] }
         : // The rest of the report does not need Stripe.
           readRevenue(billing, now).catch((err: unknown) => {
             logger.warn({ err }, "reading revenue from Stripe failed");
             return null;
           }),
     ]);
-    const monthly = revenue && monthlyByCustomer(revenue);
+    const monthly = revenue && monthlyByCustomer(revenue.changes);
     const teams = listed.map((team) => ({
       ...team,
       price: monthly && (monthly.get(team.stripe ?? "") ?? 0),

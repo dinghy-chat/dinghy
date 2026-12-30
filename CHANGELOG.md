@@ -4,6 +4,15 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Revenue** in the private Dinghy Cloud dashboard shows the money received in the last 7, 30 or 90 days, after refunds and before tax and Stripe fees.
+
+### Fixed
+
+- The monthly revenue chart in the private Dinghy Cloud dashboard is 1 line through every day, with the days at $0. It drew a separate box for each stretch with revenue. A month that was refunded in full no longer counts.
+- The keyboard focus ring of a tab shows whole, inside the tab. A tab row that scrolls cut it off.
+
 ## [0.104.0] - 2026-12-30
 
 ### Changed

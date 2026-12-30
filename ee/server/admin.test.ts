@@ -28,13 +28,8 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.
 import { addOperator, signIn } from "../../apps/server/test/operators.ts";
 import { customers, sampleCloud, totals } from "./admin-data.ts";
 import type { CloudSettings } from "./index.ts";
-import {
-  invoiceLine,
-  LARGER_PRICES,
-  listedSubscription,
-  paidInvoice,
-  startFakeStripe,
-} from "./test/fake-stripe.ts";
+import { invoiceLine, listedSubscription, paidInvoice } from "./test/fake-account.ts";
+import { LARGER_PRICES, startFakeStripe } from "./test/fake-stripe.ts";
 
 let database: TestDatabase;
 let db: Database;
@@ -127,7 +122,10 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
       },
     ],
     now: { subscriptions: 1 },
-    revenue: [{ customer: "cus_one", plan: "plus", plans: { plus: 14.25 } }],
+    revenue: {
+      changes: [{ customer: "cus_one", plan: "plus", plans: { plus: 14.25 } }],
+      payments: [{ usd: 14.25 }],
+    },
   });
   expect(text).not.toContain(other.email);
   await owner

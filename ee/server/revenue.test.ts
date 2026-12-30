@@ -1,14 +1,8 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { expect, onTestFinished, test } from "vitest";
 import { monthlyByCustomer, readRevenue } from "./revenue.ts";
-import {
-  invoiceLine,
-  LARGER_PRICES,
-  listedSubscription,
-  paidInvoice,
-  STRIPE_PRICE_ID,
-  startFakeStripe,
-} from "./test/fake-stripe.ts";
+import { invoiceLine, listedSubscription, paidInvoice, refundOf } from "./test/fake-account.ts";
+import { LARGER_PRICES, STRIPE_PRICE_ID, startFakeStripe } from "./test/fake-stripe.ts";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
 const on = (day: string) => new Date(`2026-${day}T08:00:00Z`);
@@ -20,15 +14,43 @@ async function start() {
   return {
     ...stripe.account,
     read: async () =>
-      (await readRevenue(billing, NOW)).map(({ day, customer, plan, plans }) => [
+      (await readRevenue(billing, NOW)).changes.map(({ day, customer, plan, plans }) => [
         day,
         customer,
         plan,
         plans,
       ]),
-    monthly: async () => monthlyByCustomer(await readRevenue(billing, NOW)),
+    monthly: async () => monthlyByCustomer((await readRevenue(billing, NOW)).changes),
+    payments: async () =>
+      (await readRevenue(billing, NOW)).payments.map(({ day, usd }) => [day, usd]),
   };
 }
+
+test("a refund takes its money back before tax, and a full one takes the month out of the revenue", async () => {
+  const { invoices, subscriptions, refunds, read, payments } = await start();
+  const taxed = { taxes: [{ amount: 207, tax_behavior: "exclusive" }] };
+  const whole = paidInvoice("sub_whole", on("11-23"), invoiceLine(STRIPE_PRICE_ID, 900, taxed));
+  const part = paidInvoice("sub_part", on("11-24"), invoiceLine(LARGER_PRICES.plus, 1900));
+  const free = paidInvoice("sub_free", on("11-25"), invoiceLine(STRIPE_PRICE_ID, 0));
+  invoices.push(whole, part, free);
+  subscriptions.push(
+    listedSubscription("sub_whole", { status: "canceled", endedAt: on("11-24") }),
+    listedSubscription("sub_part"),
+    listedSubscription("sub_free"),
+  );
+  refunds.push(
+    refundOf(whole, on("11-26")),
+    refundOf(part, on("11-27"), { amount: 500 }),
+    refundOf(part, on("11-28"), { status: "failed" }),
+  );
+  expect(await read()).toEqual([["2026-11-24", "cus_part", "plus", { plus: 19 }]]);
+  expect((await payments()).sort()).toEqual([
+    ["2026-11-23", 9],
+    ["2026-11-24", 19],
+    ["2026-11-26", -9],
+    ["2026-11-27", -5],
+  ]);
+});
 
 test("a month counts after discounts and before tax, from its payment until the subscription ends", async () => {
   const { invoices, subscriptions, read, monthly } = await start();

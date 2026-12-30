@@ -1,7 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 /** @jsxImportSource react */
 import { Card } from "../../apps/operator/src/analytics.tsx";
-import { duration } from "../../apps/operator/src/format.ts";
+import { dayName, duration } from "../../apps/operator/src/format.ts";
 import { percent, Ring, Stat, shareOf } from "../../apps/operator/src/stat.tsx";
 import { plural, type TextId, t } from "../../apps/operator/src/text.ts";
 import { PLAN_IDS, PLANS } from "../plans.ts";
@@ -16,7 +16,7 @@ import {
   usd,
   words,
 } from "./cloud-parts.tsx";
-import { type RevenueDay, totalUsd } from "./cloud-revenue.ts";
+import { type RevenueDay, receivedSince, totalUsd } from "./cloud-revenue.ts";
 
 const WEEK_MS = 7 * 86_400_000;
 
@@ -130,6 +130,9 @@ export function Revenue({
   const recovered = teams.filter((team) => team.recovered).length;
   const upgraded = teams.filter((team) => team.upgraded).length;
   const today = days?.at(-1)?.plans;
+  const from = days?.[0]?.day;
+  const received =
+    revenue === null || from === undefined ? null : receivedSince(revenue.payments, from);
   const amount = (value: number | undefined) => (value === undefined ? "—" : usd(value));
   const names = new Map(teams.map((team) => [team.stripe ?? "", team.name]));
   const byPlan = (
@@ -170,7 +173,7 @@ export function Revenue({
       <Card title="cloudMonthly" hint={t("cloudFromStripe")}>
         {days === null ? (
           <p className="note">{t("cloudNoStripe")}</p>
-        ) : revenue?.length === 0 ? (
+        ) : revenue?.changes.length === 0 ? (
           <p className="note">{t("cloudNobody")}</p>
         ) : (
           <RevenueChart days={days} names={names} />
@@ -186,7 +189,18 @@ export function Revenue({
         </Card>
         {byPlan}
       </div>
-      <div className="stats thirds">
+      <div className="stats">
+        <Stat title="cloudReceived">
+          <p className="stat-value">{amount(received?.net)}</p>
+          <p className="stat-note">
+            {t(days === null ? "cloudNoStripe" : "cloudReceivedNote", {
+              day: dayName(from ?? now.day),
+            })}
+          </p>
+          {received !== null && received.refunded > 0 && (
+            <p className="stat-note">{t("cloudRefunded", { amount: usd(received.refunded) })}</p>
+          )}
+        </Stat>
         <Stat title="cloudIssuePayment">
           <p className="stat-value">{amount(today && now.atRiskUsd)}</p>
           <p className="stat-note">{t("cloudPaymentNote")}</p>

@@ -2,7 +2,7 @@
 import { z } from "@hono/zod-openapi";
 import { DAY_MS } from "../../apps/server/src/time.ts";
 import { PLAN_IDS, PLANS, type Plan } from "../plans.ts";
-import type { RevenueChange } from "./admin-report.ts";
+import type { Payment, RevenueChange, StripeRevenue } from "./admin-report.ts";
 import { type BillingKeys, priceForPlan } from "./billing.ts";
 import { stripeApi, stripeSubscription } from "./stripe.ts";
 
@@ -25,10 +25,28 @@ const paidInvoice = z.object({
   customer: z.string(),
   status_transitions: z.object({ paid_at: z.number().nullable() }),
   lines: z.object({ data: z.array(invoiceLine) }),
+  amount_paid: z.number().int(),
+  total: z.number().int(),
+  total_excluding_tax: z.number().int().nullable(),
+  payments: z.object({
+    data: z.array(z.object({ payment: z.object({ payment_intent: z.string().nullish() }) })),
+  }),
   parent: z
     .object({ subscription_details: z.object({ subscription: z.string() }).nullish() })
     .nullish(),
 });
+type PaidInvoice = z.infer<typeof paidInvoice>;
+const refund = z.object({
+  id: z.string(),
+  created: z.number(),
+  amount: z.number().int(),
+  status: z.string().nullable(),
+  payment_intent: z.string().nullable(),
+});
+/** A refund in these states gave no money back. */
+const NOT_REFUNDED = new Set(["failed", "canceled"]);
+
+const dayOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
 /** What a subscription pays from its last paid invoice on. */
 interface Paid {
@@ -42,7 +60,7 @@ interface Paid {
 
 /** The plan and the month's price that an invoice paid for, or null when it holds only credits. */
 function paidFor(
-  { customer, lines: { data: lines } }: z.infer<typeof paidInvoice>,
+  { customer, lines: { data: lines } }: PaidInvoice,
   billing: BillingKeys,
 ): Paid | null {
   const isPart = (line: z.infer<typeof invoiceLine>) =>
@@ -72,7 +90,7 @@ function difference(seconds: number, before: Paid | undefined, after?: Paid): Re
   if (moved.length === 0) return [];
   return [
     {
-      day: new Date(seconds * 1000).toISOString().slice(0, 10),
+      day: dayOf(seconds),
       customer: last.customer,
       plan: last.plan,
       plans: Object.fromEntries(moved.map(([plan, amount]) => [plan, amount / 100])),
@@ -80,12 +98,36 @@ function difference(seconds: number, before: Paid | undefined, after?: Paid): Re
   ];
 }
 
+/** The money that came in and went back, before tax. */
+function paymentsOf(
+  invoices: PaidInvoice[],
+  refunds: { amount: number; created: number; invoice: PaidInvoice | undefined }[],
+): Payment[] {
+  // An invoice whose total is 0 took no tax, and one older than the ones read has an unknown tax.
+  const beforeTax = (cents: number, invoice: PaidInvoice | undefined) => {
+    const { total = 0, total_excluding_tax: net = null } = invoice ?? {};
+    return (total === 0 || net === null ? cents : Math.round((cents * net) / total)) / 100;
+  };
+  return [
+    ...invoices.flatMap((invoice) => {
+      const { paid_at: paidAt } = invoice.status_transitions;
+      if (paidAt === null || invoice.amount_paid === 0) return [];
+      return [{ day: dayOf(paidAt), usd: beforeTax(invoice.amount_paid, invoice) }];
+    }),
+    ...refunds.map(({ amount, created, invoice }) => ({
+      day: dayOf(created),
+      usd: -beforeTax(amount, invoice),
+    })),
+  ];
+}
+
 /**
- * Every change in monthly revenue, oldest first, from the invoices that customers paid in Stripe:
- * after discounts and before tax. A subscription counts from its first paid invoice until Stripe
- * ends it, so a renewal that is an hour or a retry late changes nothing.
+ * The revenue in Stripe, after discounts and before tax: each payment and refund, and every change
+ * in monthly revenue, oldest first. A subscription counts from its first paid invoice until Stripe
+ * ends it, so a renewal that is an hour or a retry late changes nothing. A month that was refunded
+ * in full never counts in monthly revenue.
  */
-export async function readRevenue(billing: BillingKeys, now: Date): Promise<RevenueChange[]> {
+export async function readRevenue(billing: BillingKeys, now: Date): Promise<StripeRevenue> {
   const stripe = stripeApi(billing);
   async function readAll<Row extends { id: string }>(path: string, row: z.ZodType<Row>) {
     const page = z.object({ data: z.array(row), has_more: z.boolean() });
@@ -103,15 +145,34 @@ export async function readRevenue(billing: BillingKeys, now: Date): Promise<Reve
   }
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const since = nowSeconds - INVOICES_SINCE_MS / 1000;
-  const [invoices, subscriptions] = await Promise.all([
-    readAll(`/v1/invoices?status=paid&created[gte]=${since}`, paidInvoice),
+  const [invoices, subscriptions, listedRefunds] = await Promise.all([
+    readAll(`/v1/invoices?status=paid&created[gte]=${since}&expand[]=data.payments`, paidInvoice),
     readAll("/v1/subscriptions?status=all", stripeSubscription),
+    readAll(`/v1/refunds?created[gte]=${since}`, refund),
   ]);
+
+  const invoiceOf = new Map(
+    invoices.flatMap((invoice) =>
+      invoice.payments.data.map(({ payment }) => [payment.payment_intent ?? "", invoice] as const),
+    ),
+  );
+  const refunds = listedRefunds
+    .filter(({ status }) => !NOT_REFUNDED.has(status ?? ""))
+    .map((one) => ({
+      ...one,
+      invoice: one.payment_intent === null ? undefined : invoiceOf.get(one.payment_intent),
+    }));
+  const isRefunded = ({ id, amount_paid: paid }: PaidInvoice) =>
+    paid > 0 &&
+    refunds
+      .filter(({ invoice }) => invoice?.id === id)
+      .reduce((total, { amount }) => total + amount, 0) >= paid;
 
   const paying = new Map<string, Paid>();
   const changes: RevenueChange[] = [];
   // Stripe lists the newest first.
   for (const invoice of invoices.reverse()) {
+    if (isRefunded(invoice)) continue;
     const id = invoice.parent?.subscription_details?.subscription;
     const paidAt = invoice.status_transitions.paid_at;
     const paid = paidFor(invoice, billing);
@@ -126,7 +187,10 @@ export async function readRevenue(billing: BillingKeys, now: Date): Promise<Reve
     const end = endedAt ?? (status === "unpaid" ? Math.min(paid.until, nowSeconds) : null);
     if (end !== null) changes.push(...difference(end, paid));
   }
-  return changes.sort((a, b) => a.day.localeCompare(b.day));
+  return {
+    changes: changes.sort((a, b) => a.day.localeCompare(b.day)),
+    payments: paymentsOf(invoices, refunds),
+  };
 }
 
 /** What each Stripe customer pays a month now, in dollars. */

@@ -105,6 +105,19 @@ export interface RevenueChange {
   plans: Partial<Record<Plan, number>>;
 }
 
+/** Money that a customer paid, or got back when below zero, in dollars. */
+export interface Payment {
+  /** In UTC, as "2026-11-08". */
+  day: string;
+  usd: number;
+}
+
+export interface StripeRevenue {
+  /** Oldest first. */
+  changes: RevenueChange[];
+  payments: Payment[];
+}
+
 /** What the app's Dinghy Cloud page shows. */
 export interface CloudReport {
   at: Date;
@@ -112,8 +125,8 @@ export interface CloudReport {
   /** One sample a day, oldest first. */
   days: Day[];
   now: Day;
-  /** From Stripe, oldest first, or null when Stripe did not answer. */
-  revenue: RevenueChange[] | null;
+  /** Null when Stripe did not answer. */
+  revenue: StripeRevenue | null;
   worker: "ok" | "stale" | "none" | "unknown";
   alerts: Alerts | null;
 }

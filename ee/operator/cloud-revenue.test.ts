@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import type { RevenueChange } from "../server/admin-report.ts";
 import { usd } from "./cloud-parts.tsx";
-import { revenueDays, scaleTop, totalUsd } from "./cloud-revenue.ts";
+import { receivedSince, revenueDays, scaleTop, totalUsd } from "./cloud-revenue.ts";
 
 test("each day has what every plan earns a month, and the changes of that day", () => {
   const changes: RevenueChange[] = [
@@ -22,8 +22,18 @@ test("each day has what every plan earns a month, and the changes of that day", 
     .toEqual([[], [["gone", -7.6]], [["early", 10]], []]);
 });
 
+test("the money received in a period is what was paid in it less what was refunded in it", () => {
+  const payments = [
+    { day: "2026-11-23", usd: 9 },
+    { day: "2026-11-30", usd: 7.6 },
+    { day: "2026-12-01", usd: -9 },
+  ];
+  expect(receivedSince(payments, "2026-11-01")).toEqual({ net: 7.6, refunded: 9 });
+  expect(receivedSince(payments, "2026-11-30")).toEqual({ net: -1.4, refunded: 9 });
+});
+
 test("an amount shows its cents only when it has some", () => {
-  expect([0, 9, 7.5, 1234.05].map(usd)).toEqual(["$0", "$9", "$7.50", "$1,234.05"]);
+  expect([0, 9, -9, 7.5, 1234.05].map(usd)).toEqual(["$0", "$9", "−$9", "$7.50", "$1,234.05"]);
 });
 
 test("a scale ends just above the highest value, on an even number", () => {

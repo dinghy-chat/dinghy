@@ -1,6 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { createHmac } from "node:crypto";
 import http from "node:http";
+import type { listedSubscription, paidInvoice, refundOf } from "./fake-account.ts";
 
 export const STRIPE_SECRET_KEY = "sk_test_fake_key_for_tests";
 export const STRIPE_WEBHOOK_SECRET = "whsec_fake_secret_for_tests";
@@ -49,54 +50,6 @@ interface FakeSubscription {
   metadata: Record<string, string>;
 }
 
-const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
-
-/** An invoice line, as Stripe lists it. Amounts are in cents. */
-export function invoiceLine(
-  price: string,
-  amount: number,
-  { discount = 0, taxes = [] as { amount: number; tax_behavior: string }[], isPart = false } = {},
-) {
-  return {
-    amount,
-    discount_amounts: [{ amount: discount, discount: "di_1" }],
-    taxes,
-    pricing: { price_details: { price } },
-    parent: { subscription_item_details: { proration: isPart } },
-  };
-}
-
-/** A paid invoice in the list of the whole account, for a month from its payment. */
-export function paidInvoice(
-  subscription: string,
-  paidAt: Date,
-  ...lines: ReturnType<typeof invoiceLine>[]
-) {
-  const start = seconds(paidAt);
-  const period = { start, end: start + 30 * 86_400 };
-  return {
-    id: `in_${subscription}_${start}`,
-    customer: subscription.replace("sub_", "cus_"),
-    created: start,
-    status_transitions: { paid_at: start },
-    lines: { data: lines.map((line) => ({ ...line, period })) },
-    parent: { subscription_details: { subscription } },
-  };
-}
-
-/** A subscription in the list of the whole account. */
-export function listedSubscription(
-  id: string,
-  { status = "active", endedAt }: { status?: string; endedAt?: Date } = {},
-) {
-  return {
-    id,
-    customer: id.replace("sub_", "cus_"),
-    status,
-    ended_at: endedAt === undefined ? null : seconds(endedAt),
-  };
-}
-
 /** Signs a payload the way Stripe does, for the Stripe-Signature header. */
 export function signStripePayload(
   payload: string,
@@ -135,7 +88,8 @@ export async function startFakeStripe() {
   const account: {
     invoices: ReturnType<typeof paidInvoice>[];
     subscriptions: ReturnType<typeof listedSubscription>[];
-  } = { invoices: [], subscriptions: [] };
+    refunds: ReturnType<typeof refundOf>[];
+  } = { invoices: [], subscriptions: [], refunds: [] };
   /** A page of a list, newest first, after the row that `starting_after` names. */
   const pageOf = (rows: { id: string }[], params: URLSearchParams) => {
     const newest = [...rows].reverse();
@@ -209,6 +163,7 @@ export async function startFakeStripe() {
     }
     if (method === "GET" && !params.has("customer") && !params.has("subscription")) {
       if (path === "/v1/subscriptions") return [200, pageOf(account.subscriptions, params)];
+      if (path === "/v1/refunds") return [200, pageOf(account.refunds, params)];
       if (path === "/v1/invoices") {
         const since = Number(params.get("created[gte]") ?? 0);
         return [

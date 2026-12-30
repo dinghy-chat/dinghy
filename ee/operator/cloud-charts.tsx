@@ -73,23 +73,16 @@ export function RevenueChart({ days, names }: { days: RevenueDay[]; names: Names
   const today = days[last];
   if (first === undefined || today === undefined) return null;
 
-  // Each band sits on the plans before it, and has no line on the days its plan earns nothing.
+  /** A step for each day, from left to right, at an amount of dollars. */
+  const steps = (amounts: number[]) => amounts.map((usd, at) => `V${top - usd}H${at + 1}`).join("");
+  // Each band sits on the plans before it. One line runs along their total, through the days at $0.
   const bands = plans.map((plan, index) => {
-    const below = plans.slice(0, index);
-    const floor = days.map((day) => below.reduce((total, id) => total + day.plans[id], 0));
-    const edge = days.map((day, at) => top - (floor[at] ?? 0) - day.plans[plan]);
+    const floor = days.map((day) => totalUsd(day.plans, plans.slice(0, index)));
     const back = floor.map((value, at) => `V${top - value}H${at}`).reverse();
-    const isBlank = (at: number) => (days[at]?.plans[plan] ?? 0) === 0;
-    return {
-      plan,
-      area: `M0,${top}${edge.map((y, at) => `V${y}H${at + 1}`).join("")}${back.join("")}Z`,
-      line: `M0,${edge[0]}${edge
-        .map((y, at) =>
-          isBlank(at) && (at === 0 || isBlank(at - 1)) ? `M${at + 1},${y}` : `V${y}H${at + 1}`,
-        )
-        .join("")}`,
-    };
+    const edge = steps(days.map((day, at) => (floor[at] ?? 0) + day.plans[plan]));
+    return { plan, area: `M0,${top}${edge}${back.join("")}Z` };
   });
+  const line = `M0,${top - totalOf(first)}${steps(days.map(totalOf))}`;
 
   const active = shown === null ? undefined : days[Math.min(shown, last)];
   const readout = (day: RevenueDay) =>
@@ -167,12 +160,14 @@ export function RevenueChart({ days, names }: { days: RevenueDay[]; names: Names
           onBlur={() => setShown(null)}
         >
           <svg viewBox={`0 0 ${days.length} ${top}`} preserveAspectRatio="none" aria-hidden="true">
-            {bands.map(({ plan, line, area }) => (
-              <g key={plan} data-plan={plan}>
-                <path className="band" d={area} />
-                <path className="band-line" d={line} />
-              </g>
+            {bands.map(({ plan, area }) => (
+              <path key={plan} className="band" data-plan={plan} d={area} />
             ))}
+            <path
+              className="total-line"
+              data-plan={plans.length === 1 ? plans[0] : undefined}
+              d={line}
+            />
           </svg>
           {active !== undefined && (
             <>
