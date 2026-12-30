@@ -1256,13 +1256,20 @@ textarea {
 }
 /* A short button, so a banner with one is as tall as a banner without. */
 .billing-banner:has(> .btn) {
-  padding-block: 5px;
+  padding-block: 8px;
 }
 .billing-banner .btn.small {
-  min-height: 30px;
-  padding: 0 11px;
-  border-radius: 8px;
-  font-size: 13.5px;
+  position: relative;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+/* A finger can hit the banner's full height. */
+.billing-banner .btn.small::after {
+  position: absolute;
+  inset: -8px 0;
+  content: "";
 }
 .billing-banner .bad {
   padding: 4px 10px;
