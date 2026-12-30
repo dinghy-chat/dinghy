@@ -10,6 +10,7 @@ import { directionOf, homePath, languageTag, localeName } from "./addresses.ts";
 import type { Frame, ShownArticle, ShownCollection } from "./content.ts";
 import { designCss, FONTS, textsIn } from "./design.ts";
 import { drawingsFor, pageIcon } from "./page-icons.ts";
+import { SHARE_SIZE, shareOf, sharePath } from "./share.ts";
 import { filled, siteText, wordsLocale } from "./text.ts";
 
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
@@ -54,7 +55,10 @@ export interface Shell {
   description?: string;
   /** The page's path, or null for one that no search engine should keep, such as a search. */
   path: string | null;
-  type?: "website" | "article";
+  /** What the picture that shows with the page's link names. A search has none. */
+  share?: { id: string; title: string };
+  /** An article's dates. */
+  dates?: { published: Date | null; updated: Date };
   crumbs?: Crumb[];
   /** This page in its languages. A language without it goes to its home page. */
   translations?: { locale: string; path: string }[];
@@ -103,6 +107,70 @@ export function pagePolicy(site: Site, frames: string[], uploadsOrigin: string |
 
 /** JSON inside a script element. `<` could end the element. */
 const jsonLd = (value: unknown) => raw(JSON.stringify(value).replace(/</g, "\\u003c"));
+
+/** What the page is, for search engines: where it stands and, for an article, who wrote it when. */
+function structuredData(site: Site, page: Shell, imageUrl: string | null): Html {
+  const { base, frame, logoUrl } = site;
+  const crumbs = page.crumbs ?? [];
+  const team = {
+    "@type": "Organization",
+    name: frame.center.name,
+    url: base + homePath(page.locale),
+    ...(logoUrl !== null && { logo: logoUrl }),
+  };
+  const { path, dates } = page;
+  const things = [
+    ...(path === null || dates === undefined
+      ? []
+      : [
+          {
+            "@type": "Article",
+            headline: page.title,
+            ...(page.description && { description: page.description }),
+            ...(imageUrl !== null && { image: imageUrl }),
+            ...(dates.published !== null && { datePublished: dates.published.toISOString() }),
+            // A draft can wait after its last edit, and no page changed before it was published.
+            dateModified: new Date(
+              Math.max(dates.updated.getTime(), dates.published?.getTime() ?? 0),
+            ).toISOString(),
+            inLanguage: languageTag(page.locale),
+            mainEntityOfPage: base + path,
+            author: team,
+            publisher: team,
+          },
+        ]),
+    ...(crumbs.length > 1
+      ? [
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: crumbs.map((crumb, index) => ({
+              "@type": "ListItem",
+              position: index + 1,
+              name: crumb.name,
+              item: base + crumb.path,
+            })),
+          },
+        ]
+      : []),
+  ];
+  return html`${things.map(
+    (thing) =>
+      html`<script type="application/ld+json">${jsonLd({ "@context": "https://schema.org", ...thing })}</script>`,
+  )}`;
+}
+
+/** The picture that a chat or a social network shows with a link to the page. */
+function pictureTags(imageUrl: string | null, alt: string, logoUrl: string | null): Html {
+  if (imageUrl === null) {
+    return logoUrl === null ? html`` : html`<meta property="og:image" content="${logoUrl}">`;
+  }
+  return html`<meta property="og:image" content="${imageUrl}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="${String(SHARE_SIZE.width)}">
+<meta property="og:image:height" content="${String(SHARE_SIZE.height)}">
+<meta property="og:image:alt" content="${alt}">
+<meta name="twitter:card" content="summary_large_image">`;
+}
 
 const linkTo = ({ label, url }: HelpLink) => html`<a href="${url}">${label}</a>`;
 
@@ -209,6 +277,9 @@ export async function pageHtml(site: Site, page: Shell): Promise<string> {
   const canonical = path === null ? null : base + path;
   const inOther = new Map(translations.map((one) => [one.locale, one.path]));
   const crumbs = page.crumbs ?? [];
+  const share =
+    page.share === undefined || site.isPreview ? null : shareOf(frame, design, page.share);
+  const imageUrl = share === null ? null : base + sharePath(share);
   const look = `${design.template} on-${headerOf(site, isHome)}${isHome ? " is-home" : ""}`;
   const main = html`<main id="main">
 ${
@@ -254,27 +325,15 @@ ${
 ${page.markdownPath === undefined ? "" : html`<link rel="alternate" type="text/markdown" href="${base}${page.markdownPath}">`}
 <meta property="og:title" content="${page.title}">
 <meta property="og:site_name" content="${center.name}">
-<meta property="og:type" content="${page.type ?? "website"}">
+<meta property="og:type" content="${page.dates === undefined ? "website" : "article"}">
 ${page.description ? html`<meta property="og:description" content="${page.description}">` : ""}
 ${canonical === null ? "" : html`<meta property="og:url" content="${canonical}">`}
-${site.logoUrl === null ? "" : html`<meta property="og:image" content="${site.logoUrl}"><link rel="icon" href="${site.logoUrl}">`}
+${pictureTags(imageUrl, page.title, site.logoUrl)}
+${site.logoUrl === null ? "" : html`<link rel="icon" href="${site.logoUrl}">`}
 ${FONTS[design.font].files.map((name) => html`<link rel="preload" href="${file(`${name}.woff2`)}" as="font" type="font/woff2" crossorigin>`)}
 <style>${raw(styleOf(site))}</style>
 <link rel="stylesheet" href="${file("site.css")}">
-${
-  crumbs.length > 1
-    ? html`<script type="application/ld+json">${jsonLd({
-        "@context": "https://schema.org",
-        "@type": "BreadcrumbList",
-        itemListElement: crumbs.map((crumb, index) => ({
-          "@type": "ListItem",
-          position: index + 1,
-          name: crumb.name,
-          item: base + crumb.path,
-        })),
-      })}</script>`
-    : ""
-}
+${structuredData(site, page, imageUrl)}
 ${
   site.isPreview
     ? ""

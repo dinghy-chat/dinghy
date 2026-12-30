@@ -1,10 +1,11 @@
 import { z } from "@hono/zod-openapi";
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
+import { accepts } from "hono/accepts";
 import { contentHash } from "../../../../packages/widget/content-hash.ts";
 import type { App } from "../app.ts";
 import { listArticles } from "../articles.ts";
-import { article } from "../db/schema.ts";
+import { article, workspaceLogo } from "../db/schema.ts";
 import { type Database, readSlowly, type Transaction, withWorkspace } from "../db/tenant.ts";
 import type { ImportHttp } from "../imports/source.ts";
 import type { ImageUrls } from "../public-images.ts";
@@ -20,6 +21,7 @@ import {
   slugInHost,
 } from "./center.ts";
 import {
+  type ArticlePage,
   addVote,
   allArticles,
   type Frame,
@@ -42,9 +44,11 @@ import {
   homeShell,
   missingShell,
   PAGE_FILES,
+  shareTitle,
   sideOf,
   siteOf,
 } from "./pages.ts";
+import { drawShare, shareOf, shareVersion } from "./share.ts";
 import { siteText } from "./text.ts";
 
 /** A page a minute old is fresh enough, and a crawler then costs few reads. */
@@ -52,6 +56,7 @@ const PAGE_CACHE = "public, max-age=60, stale-while-revalidate=600";
 const PAGES_PER_MINUTE = 300;
 const SEARCHES_PER_MINUTE = 40;
 const VOTES_PER_MINUTE = 10;
+const PICTURES_PER_MINUTE = 60;
 /** Certificate questions for one domain. Each may ask DNS. */
 const CERTIFICATES_PER_MINUTE = 10;
 const QUERY_MAX = 200;
@@ -60,6 +65,14 @@ const FOUND_MAX = 20;
 const HTML_TYPE = "text/html; charset=utf-8";
 const MARKDOWN_TYPE = "text/markdown; charset=utf-8";
 const TEXT_TYPE = "text/plain; charset=utf-8";
+
+/** Agents that ask for Markdown get it at the page's own address. */
+const wantsMarkdown = (c: Context) =>
+  accepts(c, {
+    header: "Accept",
+    supports: ["text/html", "text/markdown"],
+    default: "text/html",
+  }) === "text/markdown";
 
 const FONT_PATH = /\.woff2$/;
 /** One of the pages' own files, or null when there is none with this name. */
@@ -141,6 +154,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     const headers = {
       etag,
       "cache-control": cache,
+      vary: "Accept",
       "content-security-policy": pagePolicy(site, frames, uploadsOrigin),
       "x-content-type-options": "nosniff",
       "referrer-policy": "strict-origin-when-cross-origin",
@@ -166,6 +180,14 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       "x-robots-tag": "noindex",
       ...(link !== undefined && { link: `<${link}>; rel="canonical"` }),
     });
+
+  /** Markdown at the address of a page. A cache that ignores `Vary` must not give it to a browser. */
+  const inPlaceOfPage = (c: Context, body: string, url: string) => {
+    const answer = plain(c, body, MARKDOWN_TYPE, url);
+    answer.headers.set("cache-control", "private, max-age=60");
+    answer.headers.set("vary", "Accept");
+    return answer;
+  };
 
   /** The list of every article for agents, as llmstxt.org describes it. */
   const llmsText = async (tx: Transaction, site: Site, locale: string) => {
@@ -291,6 +313,36 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     );
   };
 
+  /** The picture that shows with a page's link. */
+  const picture = async (c: Context, reached: Reached, id: string) => {
+    const refused = await limited(c, "help-share", PICTURES_PER_MINUTE);
+    if (refused !== null) return refused;
+    const { workspaceId } = reached;
+    const found = await readSlowly(db, workspaceId, async (tx) => {
+      const frame = await readFrame(tx, workspaceId);
+      if (frame === null || (frame.access !== "active" && frame.access !== "read_only"))
+        return null;
+      const site = siteAt(frame, reached);
+      const title = await shareTitle(tx, site, id);
+      const share = title === null ? null : shareOf(frame, site.design, { id, title });
+      if (share === null) return null;
+      const [logo] = await tx
+        .select({ data: workspaceLogo.data })
+        .from(workspaceLogo)
+        .where(eq(workspaceLogo.workspaceId, workspaceId));
+      return { share, logo: logo?.data ?? null };
+    });
+    if (found === null) return c.text("Not found", 404);
+    const drawn = await drawShare(found.share, found.logo);
+    if (drawn === null) return c.text("Busy. Try again later.", 503, { "retry-after": "10" });
+    const isForGood = c.req.query("v") === shareVersion(found.share);
+    return c.body(new Uint8Array(drawn), 200, {
+      "content-type": "image/jpeg",
+      "cache-control": isForGood ? VERSIONED_CACHE : "public, max-age=300",
+      "x-content-type-options": "nosniff",
+    });
+  };
+
   /** Answers one request to a help center. `rawPath` has no prefix. */
   const answer = async (c: Context, reached: Reached, rawPath: string): Promise<Response> => {
     const { workspaceId, folderUrl } = reached;
@@ -306,6 +358,8 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     if (method !== "GET" && method !== "HEAD") {
       return c.text("Method not allowed", 405, { allow: "GET, HEAD" });
     }
+    const shared = /^\/_\/share\/([a-z0-9-]+)\.jpg$/.exec(asked)?.[1];
+    if (shared !== undefined) return picture(c, reached, shared);
     const refused = await limited(c, "help", PAGES_PER_MINUTE);
     if (refused !== null) return refused;
     const searched = /^\/([a-z0-9-]+)\/search\/?$/.exec(asked)?.[1];
@@ -368,10 +422,17 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
         (center.folderUrl !== null && to.replace(/\/$/, "") === path.replace(/\/$/, ""));
       const home = homeNamedBy(path);
       if (home !== null && locales.includes(home)) {
-        return isHere(homePath(home))
-          ? show(c, site, await homeShell(tx, site, urls, home))
-          : forward(c, site.link(homePath(home)));
+        if (!isHere(homePath(home))) return forward(c, site.link(homePath(home)));
+        return wantsMarkdown(c)
+          ? inPlaceOfPage(c, await llmsText(tx, site, home), site.base + homePath(home))
+          : show(c, site, await homeShell(tx, site, urls, home));
       }
+      const markdownOf = async (page: ArticlePage) =>
+        articleMarkdown(
+          page,
+          site.base,
+          await imagesOf(tx, workspaceId, page.body, (id) => urls.article(frame.publicKey, id)),
+        );
       const languageIn = path.split("/").find((part) => locales.includes(part.toLowerCase()));
       if (path.endsWith(".md")) {
         const without = path.slice(0, -".md".length);
@@ -387,12 +448,9 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
           return forward(c, site.link(`${found.to.replace(/\/$/, "")}.md`));
         }
         if (found?.kind === "article") {
-          const images = await imagesOf(tx, workspaceId, found.article.body, (id) =>
-            urls.article(frame.publicKey, id),
-          );
           return plain(
             c,
-            articleMarkdown(found.article, site.base, images),
+            await markdownOf(found.article),
             MARKDOWN_TYPE,
             site.base + found.article.path,
           );
@@ -410,6 +468,10 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       if (found.kind === "collection") {
         const shell = await collectionShell(tx, site, found);
         return shell === null ? missing(found.locale) : show(c, site, shell);
+      }
+      if (wantsMarkdown(c)) {
+        const url = site.base + found.article.path;
+        return inPlaceOfPage(c, await markdownOf(found.article), url);
       }
       const { shell, frames } = await articleShell(
         tx,

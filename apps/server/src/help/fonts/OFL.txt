@@ -1,4 +1,5 @@
 Hanken Grotesk, Newsreader and Nunito, variable latin and latin-ext subsets, from @fontsource-variable.
+The share-*.ttf files are the same fonts in one weight, renamed Dinghy Share Sans, Serif and Rounded.
 
 Copyright 2021 The Hanken Grotesk Project Authors (https://github.com/marcologous/hanken-grotesk)
 Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
