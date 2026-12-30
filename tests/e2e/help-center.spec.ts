@@ -418,7 +418,11 @@ test("a photo that arrives late keeps the edits, and white text reads on a white
   const white = { name: "white.png", mimeType: "image/png", buffer: await reader.screenshot() };
   await openSettings(owner, "Help center");
   await tab(owner, "Design").click();
+  const save = owner.getByRole("button", { name: "Save", exact: true });
+  const unsaved = owner.getByText("Unsaved changes");
   await owner.getByRole("radio", { name: "Cover" }).check();
+  await save.click();
+  await expect(unsaved).toHaveCount(0);
 
   let arrive = () => {};
   const arrived = new Promise<void>((resolve) => {
@@ -428,17 +432,18 @@ test("a photo that arrives late keeps the edits, and white text reads on a white
     await arrived;
     await route.continue();
   });
-  const save = owner.getByRole("button", { name: "Save", exact: true });
   await owner.locator(".widget-form input[type=file]").setInputFiles(white);
   await expect(save).toBeDisabled();
-  // No second photo can start and then lose to the first, and nobody leaves without the photo.
+  // The upload alone, with no other change, holds whoever leaves.
+  await expect(unsaved).toHaveCount(0);
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Stay" }).click();
+  // No second photo can start and then lose to the first.
   const replace = owner.locator(".widget-form input[type=file]");
   await owner.getByRole("radio", { name: "Plain" }).check();
   await expect(replace).toBeDisabled();
   await owner.getByRole("radio", { name: "Photo" }).check();
   await expect(replace).toBeDisabled();
-  await tab(owner, "Articles").click();
-  await owner.getByRole("button", { name: "Stay" }).click();
   const long = "How can we help you with your order, your parcel or your account today, or with";
   const headline = owner.getByRole("textbox", { name: "Headline" });
   await headline.fill(long);
@@ -473,4 +478,28 @@ test("a photo that arrives late keeps the edits, and white text reads on a white
       expect(contrast, `${text} at ${width}px`).toBeGreaterThanOrEqual(4.5);
     }
   }
+});
+
+test("a language whose last words go leaves the form, which writes in the main one", async ({
+  browser,
+}) => {
+  const words = { headline: "Ciao", suggestions: [], headerLinks: [], button: null };
+  await server.owner
+    .update(helpCenter)
+    .set({ design: { texts: { it: { ...words, footerLinks: [] } } } });
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  await tab(owner, "Design").click();
+  await owner.getByRole("button", { name: /^Language/ }).click();
+  await owner.getByRole("option", { name: "Italian" }).click();
+  const headline = owner.getByRole("textbox", { name: "Headline" });
+  await expect(headline).toHaveValue("Ciao");
+  const save = owner.getByRole("button", { name: "Save", exact: true });
+  for (const text of ["", "Hello"]) {
+    await headline.fill(text);
+    await save.click();
+    await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  }
+  const [saved] = await server.owner.select({ design: helpCenter.design }).from(helpCenter);
+  expect(saved?.design.texts).toEqual({ en: expect.objectContaining({ headline: "Hello" }) });
 });

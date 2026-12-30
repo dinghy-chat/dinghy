@@ -782,7 +782,17 @@ export function HelpDesignTab({
   // A save or a discard waits for the photo, which would otherwise come after it.
   const [isUploading, setIsUploading] = useState(false);
   const [saves, setSaves] = useState(0);
-  const [locale, setLocale] = useState(main);
+  // Also one whose articles are gone, so the team can empty its words.
+  const languages = [
+    ...new Set([
+      ...(locales.includes(main) ? [] : [main]),
+      ...locales,
+      ...Object.keys(saved.texts),
+    ]),
+  ];
+  const [chosenLocale, setLocale] = useState(main);
+  // A language leaves the list once a save emptied its words.
+  const locale = languages.includes(chosenLocale) ? chosenLocale : main;
   const { busy, failure, setFailure, run } = useAction(() => toast("saved"), {
     400: "helpDesignInvalid",
   });
@@ -807,14 +817,6 @@ export function HelpDesignTab({
       : uploaded?.id === design.headerImageId
         ? uploaded.url
         : (center?.headerImageUrl ?? null);
-  // Also one whose articles are gone, so the team can empty its words.
-  const languages = [
-    ...new Set([
-      ...(locales.includes(main) ? [] : [main]),
-      ...locales,
-      ...Object.keys(saved.texts),
-    ]),
-  ];
   const headers =
     design.template === "guide" ? HEADERS.filter((one) => one.value !== "image") : HEADERS;
 
