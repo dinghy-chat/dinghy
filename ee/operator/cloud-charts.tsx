@@ -5,8 +5,9 @@ import { dayName } from "../../apps/operator/src/format.ts";
 import { Change } from "../../apps/operator/src/stat.tsx";
 import { t } from "../../apps/operator/src/text.ts";
 import { PLAN_IDS, type Plan } from "../plans.ts";
+import type { RevenueChange } from "../server/admin-report.ts";
 import { NumberTable, usd, words } from "./cloud-parts.tsx";
-import { type RevenueChange, type RevenueDay, scaleTop } from "./cloud-revenue.ts";
+import { type RevenueDay, scaleTop, totalUsd } from "./cloud-revenue.ts";
 
 const FULL_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "short", day: "numeric" };
 /** Shorter, so the card fits beside its day on a phone. */
@@ -15,13 +16,38 @@ const CARD_DAY: Intl.DateTimeFormatOptions = { ...FULL_DAY, weekday: "short" };
 /** "+$9" or "−$9". */
 const signed = (amount: number) => `${amount < 0 ? "−" : "+"}${usd(Math.abs(amount))}`;
 
-const sumOf = (changes: RevenueChange[]) =>
-  changes.reduce((total, change) => total + change.usd, 0);
+/** The names of the customers' workspaces, by Stripe customer. */
+type Names = ReadonlyMap<string, string>;
+
+const nameOf = (names: Names, { customer }: RevenueChange) =>
+  names.get(customer) ?? t("cloudDeletedTeam");
+
+/** A customer's change over the plans shown, in dollars a month. */
+interface Named {
+  name: string;
+  usd: number;
+}
+
+/** What some changes gained and what they lost, over some plans or all of them. */
+function sides(changes: RevenueChange[], names: Names, plans?: readonly Plan[]) {
+  const named = changes.map(
+    (change): Named => ({
+      name: nameOf(names, change),
+      usd: totalUsd(change.plans, plans),
+    }),
+  );
+  return {
+    gained: named.filter(({ usd }) => usd > 0),
+    lost: named.filter(({ usd }) => usd < 0),
+  };
+}
+
+const sumOf = (changes: Named[]) => changes.reduce((total, change) => total + change.usd, 0);
 
 const NAMED_CUSTOMERS = 2;
 
 /** The customers behind an amount, by name while they fit in a card. */
-const who = (changes: RevenueChange[]) =>
+const who = (changes: Named[]) =>
   changes.length > NAMED_CUSTOMERS
     ? t("cloudCustomerCount", { count: changes.length })
     : changes.map((change) => change.name).join(", ");
@@ -35,14 +61,13 @@ export function PlanDot({ plan }: { plan: Plan }) {
  * the arrow keys move a line along the days, and a card shows that day. A plan's button leaves
  * that plan alone in the chart.
  */
-export function RevenueChart({ days }: { days: RevenueDay[] }) {
+export function RevenueChart({ days, names }: { days: RevenueDay[]; names: Names }) {
   const [shown, setShown] = useState<number | null>(null);
   const [only, setOnly] = useState<Plan | null>(null);
   const last = days.length - 1;
   const sold = PLAN_IDS.filter((id) => days.some((day) => day.plans[id] > 0));
   const plans = only !== null && sold.includes(only) ? [only] : sold;
-  const totalOf = (day: RevenueDay | undefined) =>
-    plans.reduce((total, id) => total + (day?.plans[id] ?? 0), 0);
+  const totalOf = (day: RevenueDay) => totalUsd(day.plans, plans);
   const top = scaleTop(Math.max(...days.map(totalOf)));
   const [first] = days;
   const today = days[last];
@@ -166,6 +191,7 @@ export function RevenueChart({ days }: { days: RevenueDay[] }) {
               </span>
               <DayCard
                 day={active}
+                names={names}
                 plans={plans}
                 total={totalOf(active)}
                 isLate={(shown ?? 0) > last / 2}
@@ -182,21 +208,21 @@ export function RevenueChart({ days }: { days: RevenueDay[] }) {
 
 function DayCard({
   day,
+  names,
   plans,
   total,
   isLate,
   left,
 }: {
   day: RevenueDay;
+  names: Names;
   plans: Plan[];
   total: number;
   /** In the right half, where the card opens to the left of its day. */
   isLate: boolean;
   left: string;
 }) {
-  const changes = day.changes.filter((change) => plans.includes(change.plan));
-  const gained = changes.filter((change) => change.usd > 0);
-  const lost = changes.filter((change) => change.usd < 0);
+  const { gained, lost } = sides(day.changes, names, plans);
   return (
     <span className={isLate ? "day-card late" : "day-card"} style={{ left }} aria-hidden="true">
       <span>{dayName(day.day, CARD_DAY)}</span>
@@ -234,10 +260,10 @@ function Axis({ days }: { days: RevenueDay[] }) {
 const WEEK = 7;
 
 /**
- * What the customers who started added above the line, and what those who stopped took away below
- * it. One bar a day, or one a week in a period longer than a month.
+ * The monthly revenue gained above the line, and lost below it. One bar a day, or one a week in a
+ * period longer than a month.
  */
-export function ChangesChart({ days }: { days: RevenueDay[] }) {
+export function ChangesChart({ days, names }: { days: RevenueDay[]; names: Names }) {
   const size = days.length > 31 ? WEEK : 1;
   // Whole weeks end today, so only the first bar can be shorter.
   const extra = days.length % size;
@@ -245,7 +271,6 @@ export function ChangesChart({ days }: { days: RevenueDay[] }) {
     const end = extra === 0 ? (index + 1) * size : extra + index * size;
     return days.slice(Math.max(0, end - size), end);
   }).map((span) => {
-    const changes = span.flatMap((day) => day.changes);
     const from = span[0]?.day ?? "";
     const to = span.at(-1)?.day ?? "";
     return {
@@ -254,8 +279,10 @@ export function ChangesChart({ days }: { days: RevenueDay[] }) {
         from === to
           ? dayName(from, FULL_DAY)
           : t("cloudDays", { from: dayName(from), to: dayName(to) }),
-      gained: changes.filter((change) => change.usd > 0),
-      lost: changes.filter((change) => change.usd < 0),
+      ...sides(
+        span.flatMap((day) => day.changes),
+        names,
+      ),
     };
   });
   const changes = days.flatMap((day) => day.changes);
@@ -318,10 +345,17 @@ export function ChangesChart({ days }: { days: RevenueDay[] }) {
         <NumberTable
           label={t("cloudChanges")}
           head={[t("cloudCustomer"), t("resultDay"), t("cloudPlanName"), t("cloudChange")]}
-          rows={[...changes].reverse().map((change) => ({
-            key: `${change.id}${change.usd}`,
-            cells: [change.name, dayName(change.day), words(change.plan), signed(change.usd)],
-          }))}
+          rows={changes
+            .map((change, index) => ({
+              key: String(index),
+              cells: [
+                nameOf(names, change),
+                dayName(change.day),
+                words(change.plan),
+                signed(totalUsd(change.plans)),
+              ],
+            }))
+            .reverse()}
         />
       </details>
     </>
@@ -329,5 +363,4 @@ export function ChangesChart({ days }: { days: RevenueDay[] }) {
 }
 
 /** A bar's part of its own side of the line. */
-const barHeight = (changes: RevenueChange[], top: number) =>
-  `${(Math.abs(sumOf(changes)) / top) * 100}%`;
+const barHeight = (changes: Named[], top: number) => `${(Math.abs(sumOf(changes)) / top) * 100}%`;

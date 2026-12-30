@@ -16,7 +16,7 @@ import {
   usd,
   words,
 } from "./cloud-parts.tsx";
-import { revenueChanges, revenueDays } from "./cloud-revenue.ts";
+import { type RevenueDay, totalUsd } from "./cloud-revenue.ts";
 
 const WEEK_MS = 7 * 86_400_000;
 
@@ -109,21 +109,29 @@ export function Growth({ report: { teams, at } }: { report: CloudReport }) {
   );
 }
 
+/** Says why there are more paying customers than the monthly revenue suggests. */
+export function FreeNote({ teams }: { teams: Customer[] }) {
+  const free = teams.filter((team) => team.paying && team.price === 0).length;
+  if (free === 0) return null;
+  return <p className="stat-note">{plural(free, "cloudFreeOne", "cloudFreeMany")}</p>;
+}
+
 export function Revenue({
-  report: { teams, now, at },
-  period,
+  report: { teams, now, revenue },
+  days,
 }: {
   report: CloudReport;
-  /** How many days the charts show. */
-  period: number;
+  /** The period's days, or null when Stripe did not answer. */
+  days: RevenueDay[] | null;
 }) {
   const paying = teams.filter((team) => team.paying);
   const ended = teams.filter((team) => team.paidAt !== null && !team.paying);
   const leaving = [...paying.filter((team) => team.cancelAtPeriodEnd), ...ended];
   const recovered = teams.filter((team) => team.recovered).length;
   const upgraded = teams.filter((team) => team.upgraded).length;
-  const changes = revenueChanges(teams, at);
-  const days = revenueDays(changes, now.day, period);
+  const today = days?.at(-1)?.plans;
+  const amount = (value: number | undefined) => (value === undefined ? "—" : usd(value));
+  const names = new Map(teams.map((team) => [team.stripe ?? "", team.name]));
   const byPlan = (
     <Card title="cloudByPlan">
       <NumberTable
@@ -132,7 +140,6 @@ export function Revenue({
         rows={[
           ...PLAN_IDS.map((id) => {
             const count = paying.filter((team) => (team.plan ?? "cloud") === id).length;
-            const price = PLANS[id].monthlyUsd;
             return {
               key: id,
               cells: [
@@ -140,18 +147,19 @@ export function Revenue({
                   <PlanDot plan={id} />
                   {words(id)}
                 </>,
-                t("planPrice", { price: usd(price) }),
+                t("planPrice", { price: usd(PLANS[id].monthlyUsd) }),
                 count,
-                usd(count * price),
+                amount(today?.[id]),
               ],
             };
           }),
           {
             key: "total",
-            cells: [t("cloudTotal"), "", now.subscriptions, usd(now.listUsd)],
+            cells: [t("cloudTotal"), "", now.subscriptions, amount(today && totalUsd(today))],
           },
         ]}
       />
+      <FreeNote teams={teams} />
       {upgraded > 0 && (
         <p className="stat-note">{plural(upgraded, "cloudUpgradedOne", "cloudUpgradedMany")}</p>
       )}
@@ -159,25 +167,28 @@ export function Revenue({
   );
   return (
     <>
-      <Card title="cloudMonthly" hint={t("cloudBeforeDiscounts")}>
-        {changes.length === 0 ? (
+      <Card title="cloudMonthly" hint={t("cloudFromStripe")}>
+        {days === null ? (
+          <p className="note">{t("cloudNoStripe")}</p>
+        ) : revenue?.length === 0 ? (
           <p className="note">{t("cloudNobody")}</p>
         ) : (
-          <>
-            <RevenueChart days={days} />
-            <p className="stat-note">{t("cloudHistoryNote")}</p>
-          </>
+          <RevenueChart days={days} names={names} />
         )}
       </Card>
       <div className="charts halves">
         <Card title="cloudChanges">
-          <ChangesChart days={days} />
+          {days === null ? (
+            <p className="note">{t("cloudNoStripe")}</p>
+          ) : (
+            <ChangesChart days={days} names={names} />
+          )}
         </Card>
         {byPlan}
       </div>
       <div className="stats thirds">
         <Stat title="cloudIssuePayment">
-          <p className="stat-value">{usd(now.atRiskUsd)}</p>
+          <p className="stat-value">{amount(today && now.atRiskUsd)}</p>
           <p className="stat-note">{t("cloudPaymentNote")}</p>
           {recovered > 0 && (
             <p className="stat-note">
@@ -186,7 +197,7 @@ export function Revenue({
           )}
         </Stat>
         <Stat title="cloudIssueEnding">
-          <p className="stat-value">{usd(now.endingUsd)}</p>
+          <p className="stat-value">{amount(today && now.endingUsd)}</p>
           <p className="stat-note">{t("cloudEndingNote")}</p>
         </Stat>
         <Stat title="cloudEnded">

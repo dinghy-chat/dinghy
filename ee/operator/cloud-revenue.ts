@@ -1,54 +1,25 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { PLAN_IDS, PLANS, type Plan } from "../plans.ts";
+import { PLAN_IDS, type Plan } from "../plans.ts";
+import type { RevenueChange } from "../server/admin-report.ts";
 
 const DAY_MS = 86_400_000;
 
-/** What the history needs of a customer. */
-export interface Payer {
-  id: string;
-  name: string;
-  plan: Plan | null;
-  paying: boolean;
-  paidAt: string | null;
-  readOnlyAt: string | null;
-  currentPeriodEnd: string | null;
-}
-
-/** A customer who started or stopped paying. The amount is a month's, below zero for a stop. */
-export interface RevenueChange {
-  /** In UTC, as "2026-11-08". */
-  day: string;
-  id: string;
-  name: string;
-  plan: Plan;
-  usd: number;
-}
-
 export interface RevenueDay {
+  /** In UTC, as "2026-11-08". */
   day: string;
   plans: Record<Plan, number>;
   changes: RevenueChange[];
 }
 
-const dayOf = (moment: string) => moment.slice(0, 10);
+/** Dollars to the cent, without the rounding errors that a sum leaves. */
+const toCents = (usd: number) => Math.round(usd * 100) / 100;
 
-/**
- * Every start and stop, oldest first, from the dates the customers have now. The saved daily totals
- * begin with the release that added them and have no plans, so the charts read these instead.
- */
-export function revenueChanges(teams: Payer[], at: string): RevenueChange[] {
-  return teams
-    .flatMap(({ id, name, plan: chosen, paying, paidAt, readOnlyAt, currentPeriodEnd }) => {
-      if (paidAt === null) return [];
-      const plan = chosen ?? "cloud";
-      const usd = PLANS[plan].monthlyUsd;
-      const started = { day: dayOf(paidAt), id, name, plan, usd };
-      if (paying) return [started];
-      const ended = readOnlyAt ?? currentPeriodEnd ?? at;
-      // A subscription cancelled at once ends before its period does.
-      return [started, { ...started, day: dayOf(ended < at ? ended : at), usd: -usd }];
-    })
-    .sort((a, b) => a.day.localeCompare(b.day));
+/** The dollars of some plans together, or of all of them. */
+export function totalUsd(
+  amounts: Partial<Record<Plan, number>>,
+  plans: readonly Plan[] = PLAN_IDS,
+): number {
+  return toCents(plans.reduce((total, id) => total + (amounts[id] ?? 0), 0));
 }
 
 /** The monthly revenue of each plan at the end of each day, up to `today`. */
@@ -56,10 +27,11 @@ export function revenueDays(changes: RevenueChange[], today: string, count: numb
   const plans = Object.fromEntries(PLAN_IDS.map((id) => [id, 0])) as Record<Plan, number>;
   let next = 0;
   return Array.from({ length: count }, (_, index) => {
-    const day = dayOf(new Date(Date.parse(today) - (count - 1 - index) * DAY_MS).toISOString());
+    const at = Date.parse(today) - (count - 1 - index) * DAY_MS;
+    const day = new Date(at).toISOString().slice(0, 10);
     const onDay: RevenueChange[] = [];
     for (let change = changes[next]; change && change.day <= day; change = changes[++next]) {
-      plans[change.plan] += change.usd;
+      for (const id of PLAN_IDS) plans[id] = toCents(plans[id] + (change.plans[id] ?? 0));
       if (change.day === day) onDay.push(change);
     }
     return { day, plans: { ...plans }, changes: onDay };

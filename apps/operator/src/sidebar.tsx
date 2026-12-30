@@ -213,6 +213,7 @@ function UserMenu({
   role,
   current,
   onProfile,
+  onAdmin,
   onStatusChanged,
   onGoAway,
   onLeavePresence,
@@ -220,9 +221,11 @@ function UserMenu({
 }: {
   me: Me;
   role: Role;
-  /** True on the Profile page, which the menu opens, so the menu shows it as the current page. */
+  /** True on the Profile and Dinghy Cloud pages, which the menu opens, so it shows as current. */
   current: boolean;
   onProfile(): void;
+  /** Opens Dinghy Cloud, for the one operator who runs it. */
+  onAdmin(): void;
   /** The status is in `me`, which loads again. */
   onStatusChanged(): void;
   onGoAway: (() => void) | null;
@@ -270,6 +273,16 @@ function UserMenu({
           lead: <Icon name="user" size={18} />,
           onSelect: onProfile,
         },
+        ...(me.cloudAdmin
+          ? [
+              {
+                divider: true,
+                label: t("cloudMenu"),
+                lead: <Icon name="lock" size={18} />,
+                onSelect: onAdmin,
+              },
+            ]
+          : []),
         {
           divider: true,
           label: t("signOut"),
@@ -378,19 +391,6 @@ export function Sidebar({
         onSwitch={onSwitch}
       />
       <nav className="nav" aria-label={t("mainMenu")}>
-        {me.cloudAdmin && (
-          <div className="nav-row">
-            <button
-              type="button"
-              aria-label={t("cloudMenu")}
-              aria-current={view === "cloud" ? "page" : undefined}
-              onClick={() => onView("cloud")}
-            >
-              <Icon name="monitor" size={20} />
-              <span className="nav-label">{t("cloudMenu")}</span>
-            </button>
-          </div>
-        )}
         {NAV.map((item) => {
           const counted = item.view === "inbox" && waiting > 0;
           const live = item.view === "visitors" && liveCount !== null && liveCount > 0;
@@ -451,8 +451,9 @@ export function Sidebar({
       <UserMenu
         me={me}
         role={role}
-        current={isProfile}
+        current={isProfile || view === "cloud"}
         onProfile={() => onSettings("profile")}
+        onAdmin={() => onView("cloud")}
         onGoAway={onGoAway}
         onStatusChanged={onStatusChanged}
         onLeavePresence={onLeavePresence}

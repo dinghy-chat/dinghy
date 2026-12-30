@@ -49,6 +49,54 @@ interface FakeSubscription {
   metadata: Record<string, string>;
 }
 
+const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
+
+/** An invoice line, as Stripe lists it. Amounts are in cents. */
+export function invoiceLine(
+  price: string,
+  amount: number,
+  { discount = 0, taxes = [] as { amount: number; tax_behavior: string }[], isPart = false } = {},
+) {
+  return {
+    amount,
+    discount_amounts: [{ amount: discount, discount: "di_1" }],
+    taxes,
+    pricing: { price_details: { price } },
+    parent: { subscription_item_details: { proration: isPart } },
+  };
+}
+
+/** A paid invoice in the list of the whole account, for a month from its payment. */
+export function paidInvoice(
+  subscription: string,
+  paidAt: Date,
+  ...lines: ReturnType<typeof invoiceLine>[]
+) {
+  const start = seconds(paidAt);
+  const period = { start, end: start + 30 * 86_400 };
+  return {
+    id: `in_${subscription}_${start}`,
+    customer: subscription.replace("sub_", "cus_"),
+    created: start,
+    status_transitions: { paid_at: start },
+    lines: { data: lines.map((line) => ({ ...line, period })) },
+    parent: { subscription_details: { subscription } },
+  };
+}
+
+/** A subscription in the list of the whole account. */
+export function listedSubscription(
+  id: string,
+  { status = "active", endedAt }: { status?: string; endedAt?: Date } = {},
+) {
+  return {
+    id,
+    customer: id.replace("sub_", "cus_"),
+    status,
+    ended_at: endedAt === undefined ? null : seconds(endedAt),
+  };
+}
+
 /** Signs a payload the way Stripe does, for the Stripe-Signature header. */
 export function signStripePayload(
   payload: string,
@@ -83,6 +131,18 @@ export async function startFakeStripe() {
     amount_paid: number;
     discounts: FakeDiscount[];
   }[] = [];
+  /** What the lists of the whole account answer, oldest first. Tests add to them. */
+  const account: {
+    invoices: ReturnType<typeof paidInvoice>[];
+    subscriptions: ReturnType<typeof listedSubscription>[];
+  } = { invoices: [], subscriptions: [] };
+  /** A page of a list, newest first, after the row that `starting_after` names. */
+  const pageOf = (rows: { id: string }[], params: URLSearchParams) => {
+    const newest = [...rows].reverse();
+    const from = newest.findIndex(({ id }) => id === params.get("starting_after")) + 1;
+    const to = from + Number(params.get("limit") ?? 10);
+    return { data: newest.slice(from, to), has_more: to < newest.length };
+  };
   const discounts: { next: FakeDiscount[] } = { next: [] };
   /** Billing portal sessions, by ID, with the customer and return URL they were made for. */
   const portals = new Map<string, URLSearchParams>();
@@ -146,6 +206,19 @@ export async function startFakeStripe() {
     // Assume the worst for a deleted customer: Stripe refuses lists filtered by it.
     if (method === "GET" && deletedCustomers.has(params.get("customer") ?? "")) {
       return [404, { error: { type: "invalid_request_error" } }];
+    }
+    if (method === "GET" && !params.has("customer") && !params.has("subscription")) {
+      if (path === "/v1/subscriptions") return [200, pageOf(account.subscriptions, params)];
+      if (path === "/v1/invoices") {
+        const since = Number(params.get("created[gte]") ?? 0);
+        return [
+          200,
+          pageOf(
+            account.invoices.filter(({ created }) => created >= since),
+            params,
+          ),
+        ];
+      }
     }
     if (method === "GET" && path === "/v1/subscriptions") {
       const customer = params.get("customer");
@@ -344,6 +417,7 @@ export async function startFakeStripe() {
       priceId: STRIPE_PRICE_ID,
       apiBase: origin,
     },
+    account,
     customers,
     sessions,
     subscriptions,

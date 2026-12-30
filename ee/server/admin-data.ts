@@ -181,13 +181,14 @@ export async function customers(
 export function totals(teams: Customer[], now: Date): Day {
   const active = teams.filter((t) => t.paying);
   const sum = (value: (team: Customer) => number) => active.reduce((n, t) => n + value(t), 0);
+  const price = (team: Customer) => team.price ?? 0;
   return {
     day: now.toISOString().slice(0, 10),
     sampledAt: now,
     subscriptions: active.length,
-    listUsd: sum((t) => t.price),
-    atRiskUsd: sum((t) => (t.paymentFailedAt ? t.price : 0)),
-    endingUsd: sum((t) => (t.cancelAtPeriodEnd ? t.price : 0)),
+    listUsd: sum(price),
+    atRiskUsd: sum((t) => (t.paymentFailedAt ? price(t) : 0)),
+    endingUsd: sum((t) => (t.cancelAtPeriodEnd ? price(t) : 0)),
     installed: active.filter((t) => t.installed).length,
     chatting: active.filter((t) => t.chats).length,
     replying: active.filter((t) => t.answered).length,

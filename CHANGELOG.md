@@ -4,6 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The private Dinghy Cloud dashboard opens from **Admin** in your account menu, for the one operator who has access. The main menu has no item for it, and the app opens on the Inbox.
+
+### Fixed
+
+- Monthly revenue in the Dinghy Cloud dashboard comes from the invoices paid in Stripe, after discounts and before tax. It counted each customer at the list price, so a customer with a full discount added $9 a month. Plan changes and deleted workspaces now count too.
+
 ## [0.103.0] - 2026-12-29
 
 ### Changed

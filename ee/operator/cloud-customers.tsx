@@ -137,9 +137,11 @@ function CustomerRow({ team, me }: { team: Customer; me: Me }) {
         <span className="who-lines">
           <strong>{team.name}</strong>
           <small>
-            {team.paying && team.plan !== null
-              ? t("cloudPlan", { plan: words(team.plan), price: usd(team.price) })
-              : t("cloudJoined", { day: shortDate(team.created) })}
+            {!team.paying || team.plan === null
+              ? t("cloudJoined", { day: shortDate(team.created) })
+              : team.price === null
+                ? words(team.plan)
+                : t("cloudPlan", { plan: words(team.plan), price: usd(team.price) })}
           </small>
         </span>
         <span className="customer-state">
