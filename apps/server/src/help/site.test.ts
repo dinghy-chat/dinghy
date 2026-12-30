@@ -352,6 +352,10 @@ describe("a team's own domain", () => {
       cname: true,
       isLive: true,
     });
+    // With nothing public, the domain opens no page.
+    await done("PATCH", "help-center", { isPublic: false });
+    expect(await done("POST", "help-center/domain/check")).toMatchObject({ isLive: false });
+    await done("PATCH", "help-center", { isPublic: true });
     // The app itself does not answer on the team's domain.
     expect((await app.request(`https://${hostname}/v1/config`)).status).toBe(404);
   });
@@ -606,7 +610,7 @@ describe("images", () => {
     const { id } = await add("Steps", `![a](${old}) ![b](${fresh})`);
     await owner
       .update(helpImage)
-      .set({ createdAt: new Date(Date.now() - 2 * 86_400_000) })
+      .set({ createdAt: new Date(Date.now() - 31 * 86_400_000) })
       .where(eq(helpImage.id, old.slice("image:".length)));
     await done("PATCH", `articles/${id}`, { body: "No image." });
     const left = await owner
@@ -637,7 +641,7 @@ describe("images", () => {
     expect(await refused.json()).toMatchObject({ error: { code: "too_large" } });
   });
 
-  test("an image that never got into an article goes after a day", async () => {
+  test("an image that never got into an article goes after 30 days", async () => {
     const { space, base, boss, add } = await team();
     const send = async () => {
       const answer = await app.request(`${base}/help-center/images`, {
@@ -649,11 +653,11 @@ describe("images", () => {
     };
     const [shown, abandoned, young] = [await send(), await send(), await send()];
     await add("Refunds", `![Button](${shown})`);
-    const dayOld = [shown, abandoned].map((one) => one.replace("image:", ""));
+    const monthOld = [shown, abandoned].map((one) => one.replace("image:", ""));
     await owner
       .update(helpImage)
-      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60_000) })
-      .where(inArray(helpImage.id, dayOld));
+      .set({ createdAt: new Date(Date.now() - 31 * 86_400_000) })
+      .where(inArray(helpImage.id, monthOld));
     const [finder, db] = [database.connect("worker").db, database.connect("app").db];
     await dropAbandonedImages(finder, db);
     const left = await owner

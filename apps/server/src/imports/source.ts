@@ -114,6 +114,8 @@ export type Imported =
       body: string;
       categorySourceId: string | null;
       isPublished: boolean;
+      /** Not everyone can read it there, or the tool does not say, so it must not go public here. */
+      isRestricted: boolean;
       updatedAt: Date | null;
     })
   /** An old address, and the path or the page of another site that it forwards to. */

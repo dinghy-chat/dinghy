@@ -82,7 +82,7 @@ Dinghy imports your help center from Crisp: articles, categories, languages, ima
 
 1. Import the help center in **Settings > Import**, with the same key as your history.
 2. In **Settings > Help center**, open **Move from your old tool**. Dinghy opens each old page and lists what differs from the new one: title, text, images, links and language.
-3. If your address is on Crisp's domain, [connect your own domain in Crisp](https://help.crisp.chat/en/article/how-to-setup-a-custom-domain-for-the-knowledge-base-1fkjw73/) while your account is active. The old addresses then forward to yours. Dinghy counts the ones that do. Wait until Google shows your domain.
+3. If your address is on Crisp's domain, [connect your own domain in Crisp](https://help.crisp.chat/en/article/how-to-setup-a-custom-domain-for-the-knowledge-base-1fkjw73/) while your account is active. Dinghy then checks whether each old address forwards to yours, and lists the ones that do not. Wait until Google shows your domain.
 4. Publish in Dinghy and look at your articles at their Dinghy address. Your readers still see the old help center, and search engines can't list the new one yet.
 5. Prove your domain with a TXT record. Your readers notice nothing.
 6. Replace the domain's DNS record with the CNAME record Dinghy shows, then check that your domain opens the new help center. To go back, restore the old record. Leave the domain set up in Crisp so you can.

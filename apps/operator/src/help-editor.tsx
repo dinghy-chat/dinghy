@@ -50,22 +50,25 @@ function applyEdit(area: HTMLTextAreaElement, { from, to, insert, select }: Text
 }
 
 /**
- * Puts `next` in place of the first `old`, and keeps the caret where the person now writes. Without
- * the focus it stays without, because the person may be in another field.
+ * Puts what `next` makes of its words in place of an image's mark, and keeps the caret where the
+ * person now writes. Without the focus it stays without, because the person may be in another field.
  */
-function replaceText(area: HTMLTextAreaElement, old: string, next: string) {
-  const from = area.value.indexOf(old);
-  if (from < 0) return;
-  const to = from + old.length;
+function replaceMark(area: HTMLTextAreaElement, id: number, next: (words: string) => string) {
+  const found = new RegExp(`!\\[([^\\]]*)\\]\\(#upload-${id}\\)`).exec(area.value);
+  if (found === null) return;
+  const [mark, words = ""] = found;
+  const from = found.index;
+  const to = from + mark.length;
+  const insert = next(words);
   if (document.activeElement !== area) {
-    area.setRangeText(next, from, to, "preserve");
+    area.setRangeText(insert, from, to, "preserve");
     area.dispatchEvent(new Event("input", { bubbles: true }));
     return;
   }
   const moved = (at: number) =>
-    at <= from ? at : at >= to ? at + next.length - old.length : from + next.length;
+    at <= from ? at : at >= to ? at + insert.length - mark.length : from + insert.length;
   const select: [number, number] = [moved(area.selectionStart), moved(area.selectionEnd)];
-  applyEdit(area, { from, to, insert: next, select });
+  applyEdit(area, { from, to, insert, select });
 }
 
 /** Uploads images into the text. Each has a mark at the caret until it is there. */
@@ -100,27 +103,24 @@ function useImages(
     const waiting = files.map((file) => {
       marks.current += 1;
       const words = file.name.replace(/\.\w+$/, "").replace(/[[\]]/g, "");
-      return {
-        file,
-        words,
-        mark: `![${t("articleImageMark", { name: words })}](#${marks.current})`,
-      };
+      return { file, words, id: marks.current, shown: t("articleImageMark", { name: words }) };
     });
-    const insert = waiting.map((one) => one.mark).join("\n\n");
+    const insert = waiting.map(({ id, shown }) => `![${shown}](#upload-${id})`).join("\n\n");
     const { selectionStart: from, selectionEnd: to } = box;
     applyEdit(box, { from, to, insert, select: [from + insert.length, from + insert.length] });
-    const replace = (old: string, next: string) =>
-      area.current !== null && replaceText(area.current, old, next);
+    const replace = (id: number, next: (words: string) => string) =>
+      area.current !== null && replaceMark(area.current, id, next);
     onUploads(1);
     await run(async () => {
-      for (const { file, words, mark } of waiting) {
+      for (const { file, words, id, shown } of waiting) {
         const image = await api.addHelpImage(file);
         add([image]);
-        replace(mark, `![${words}](${image.markdown})`);
+        // The person may have written a better description meanwhile.
+        replace(id, (now) => `![${now === shown ? words : now}](${image.markdown})`);
       }
     });
     // After a failure, the marks of the images that did not come.
-    for (const { mark } of waiting) replace(mark, "");
+    for (const { id } of waiting) replace(id, () => "");
     onUploads(-1);
   };
   return { images, failure, upload };

@@ -188,11 +188,13 @@ function ArticleRow({
           {
             label: t("moveUp"),
             lead: <Icon name="arrowUp" size={16} />,
+            ...(busy && { unavailable: t("moveSaving") }),
             onSelect: () => onMove(-1),
           },
           {
             label: t("moveDown"),
             lead: <Icon name="arrowDown" size={16} />,
+            ...(busy && { unavailable: t("moveSaving") }),
             onSelect: () => onMove(1),
           },
         ]),
@@ -375,11 +377,13 @@ function ArticlesTab({
       {
         label: t("moveUp"),
         lead: <Icon name="arrowUp" size={16} />,
+        ...(busy && { unavailable: t("moveSaving") }),
         onSelect: () => order("categories", movedIds(siblings, category.id, -1)),
       },
       {
         label: t("moveDown"),
         lead: <Icon name="arrowDown" size={16} />,
+        ...(busy && { unavailable: t("moveSaving") }),
         onSelect: () => order("categories", movedIds(siblings, category.id, 1)),
       },
       {

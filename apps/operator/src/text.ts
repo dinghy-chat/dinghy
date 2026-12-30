@@ -473,6 +473,7 @@ const en = {
   sectionNewIn: "New section in {name}",
   moveUp: "Move up",
   moveDown: "Move down",
+  moveSaving: "The last move is being saved.",
   categoryLimit:
     "Your help center has as many categories as it can hold. Delete one to add another.",
   translationExists: "There is already a version in this language.",
@@ -572,6 +573,8 @@ const en = {
   helpStepPointText:
     "Replace the domain's current record with this one. Write the old value down first, and keep the domain set up in your old tool. You need both to go back.",
   helpStepLater: "Finish the steps above first.",
+  helpStepNotForwarded:
+    "{count} of {total} old addresses don't forward to {domain} yet. Their links end when you leave {tool}. See the list below.",
   helpStepForwarded: "{count} of {total} old addresses forward to the same page on {domain}.",
   helpStepFolder: "Save the folder in Dinghy",
   helpStepFolderText:
@@ -587,7 +590,7 @@ const en = {
     "The addresses that the import found, compared with the pages here. This includes the redirects you made in Crisp. Dinghy can't read the ones made in Intercom or Zendesk, so open those yourself.",
   helpCheckRunning: "Checked {checked} of {total} addresses.",
   helpCheckClean:
-    "Dinghy opened {total} old addresses. Each has its page here, with the same content.",
+    "Dinghy opened {total} old addresses. Each has its page here, and the comparison found nothing missing.",
   helpNoAddressOne:
     "{count} article has a new address here, because your old tool didn't give its old one. Its old link isn't checked.",
   helpNoAddressMany:
@@ -3279,7 +3282,10 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipAddressTaken: "Another page here has its address.",
   importSkipTooLong: "It is longer than the 200,000 characters an article can hold.",
   importSkipEmpty: "It has no text that Dinghy can bring over.",
-  importSkipNotPublic: "Not everyone can read it in the old tool, so it came in as a draft.",
+  importSkipNotPublic:
+    "Dinghy can't confirm that everyone can read it in the old tool, so it came in as a draft.",
+  importSkipStaysPublic:
+    "Dinghy can't confirm that everyone can read it in the old tool now. It's public here, so it stayed as it is. Check that it should be.",
   importSkipDeletedHere: "Someone deleted it here after an earlier import, so it stayed out.",
   importSkipAddressUnknown:
     "The tool did not give its address, so it gets a new one here. Its old links end on the page of its language.",

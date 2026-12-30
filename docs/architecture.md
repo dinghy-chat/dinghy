@@ -112,6 +112,8 @@ An article gets its path when it first becomes public, and the path never change
 
 Every write to the articles, the categories and the settings of a help center first takes `lockHelpCenter`, 1 lock for each workspace, before any other lock. A publish then never misses its path when the help center goes public at the same moment.
 
+An image that no article shows goes after 30 days, so one in an editor that stays open is safe.
+
 A domain needs a proof before it shows anything: a TXT record with the workspace's token, or a CNAME to the server. Until then the default address keeps the pages out of search engines, because the old help center may still show the same articles. It does the same while an imported help center waits for its folder. Caddy asks `/v1/help/tls-check` before it gets a certificate.
 
 After an import, the worker opens every address of the old help center, 10 per workspace at a time, and compares it with the page here. `help_old_page` holds the result.

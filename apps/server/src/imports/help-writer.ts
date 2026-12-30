@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   ARTICLE_BODY_MAX,
   ARTICLE_TITLE_MAX,
@@ -24,7 +24,8 @@ import {
   readCenter,
   suggestedSlug,
 } from "../help/center.ts";
-import { givePaths } from "../help/content.ts";
+import { givePaths, imageIdsIn } from "../help/content.ts";
+import { dropUnusedImages } from "../help/images.ts";
 import type { Imported } from "./source.ts";
 import type { SkipReason } from "./types.ts";
 import { type JobScope, skippedEntry, type Written } from "./writer.ts";
@@ -68,14 +69,18 @@ export function imageSource(url: string): string | null {
   return source.length > IMAGE_URL_MAX ? null : source;
 }
 
-/** The images an earlier page or import stored, by the address in the article. */
+/**
+ * The images an earlier page or import stored, by the address in the article. They count as new from
+ * now, so none goes as unused before the article that shows it is there.
+ */
 export async function knownImages(tx: Transaction, workspaceId: string, urls: string[]) {
   const sources = [...new Set(urls.flatMap((url) => imageSource(url) ?? []))];
   if (sources.length === 0) return new Map<string, string>();
   const rows = await tx
-    .select({ id: helpImage.id, sourceUrl: helpImage.sourceUrl })
-    .from(helpImage)
-    .where(and(eq(helpImage.workspaceId, workspaceId), inArray(helpImage.sourceUrl, sources)));
+    .update(helpImage)
+    .set({ createdAt: sql`now()`, checkedAt: null })
+    .where(and(eq(helpImage.workspaceId, workspaceId), inArray(helpImage.sourceUrl, sources)))
+    .returning({ id: helpImage.id, sourceUrl: helpImage.sourceUrl });
   const ids = new Map(rows.map((row) => [row.sourceUrl, row.id]));
   return new Map(
     urls.flatMap((url): [string, string][] => {
@@ -150,6 +155,8 @@ interface Arriving {
   locale: string;
   /** The IDs of its other translations. */
   translationIds: string[];
+  /** For an article with no address: what the import wrote for its words. */
+  importedHash?: string;
 }
 /** Where an entry goes: its row here, if it has one, and the group it shares with its translations. */
 interface Place {
@@ -163,7 +170,8 @@ interface Place {
 
 /**
  * Finds the place of each entry. A tool may give a page a new ID, as Crisp does for one that moves to
- * another folder, so a page of the same account at the same address is the same page.
+ * another folder, so a page of the same account at the same address is the same page. A draft has no
+ * address, so its words tell.
  */
 async function placesOf(
   tx: Transaction,
@@ -174,13 +182,14 @@ async function placesOf(
   const { workspaceId } = scope;
   const arriving = new Set(rows.map((row) => row.sourceId));
   const paths = rows.flatMap(({ path }) => path ?? []);
+  const hashes = rows.flatMap(({ importedHash }) => importedHash ?? []);
   const found = await tx
     .select({
       id: table.id,
       sourceId: table.sourceId,
       path: table.path,
       groupId: table.groupId,
-      locale: table.locale,
+      importedHash: table.importedHash,
     })
     .from(table)
     .where(
@@ -192,11 +201,18 @@ async function placesOf(
             rows.flatMap((row) => [row.sourceId, ...row.translationIds]),
           ),
           inArray(table.path, paths),
-          inArray(
-            table.groupId,
-            rows.map((row) => row.groupId),
-          ),
+          and(isNull(table.path), inArray(table.importedHash, hashes)),
         ),
+      ),
+    );
+  // Also the ones that the team wrote here, which have no ID in the tool.
+  const members = await tx
+    .select({ groupId: table.groupId, locale: table.locale })
+    .from(table)
+    .where(
+      and(
+        eq(table.workspaceId, workspaceId),
+        inArray(table.groupId, [...new Set([...rows, ...found].map((one) => one.groupId))]),
       ),
     );
   const deleted = await tx
@@ -212,13 +228,22 @@ async function placesOf(
   const bySource = new Map(found.map((one) => [one.sourceId, one]));
   const byPath = new Map(found.map((one) => [one.path, one]));
   const groups = new Map(found.map((one) => [one.sourceId, one.groupId]));
-  const filled = new Set(found.map((one) => `${one.groupId} ${one.locale}`));
+  const drafts = new Map(
+    found.flatMap((one) => (one.path === null ? [[one.importedHash, one] as const] : [])),
+  );
+  const filled = new Set(members.map((one) => `${one.groupId} ${one.locale}`));
+  const movedIds = new Set<string>();
   return new Map(
     rows.map((row): [string, Place] => {
       const atPath = row.path === null ? undefined : byPath.get(row.path);
+      const before = atPath ?? drafts.get(row.importedHash ?? "");
       const isMoved =
-        isOfAccount(atPath?.sourceId ?? null) && !arriving.has(atPath?.sourceId ?? "");
-      const now = bySource.get(row.sourceId) ?? (isMoved ? atPath : undefined);
+        isOfAccount(before?.sourceId ?? null) &&
+        !arriving.has(before?.sourceId ?? "") &&
+        // 2 drafts may have the same words.
+        !movedIds.has(before?.id ?? "");
+      const now = bySource.get(row.sourceId) ?? (isMoved ? before : undefined);
+      if (isMoved && now === before) movedIds.add(before?.id ?? "");
       let groupId = now?.groupId;
       if (groupId === undefined) {
         const [shared = row.groupId] = row.translationIds.flatMap((one) => groups.get(one) ?? []);
@@ -381,6 +406,9 @@ interface Words {
 const articleHash = ({ title, description, body }: Words, isPublished: boolean) =>
   hashOf(title, description, body, isPublished ? "published" : "draft");
 
+/** Whether everyone can read it there, so it may be public here. */
+const isShownBy = (item: Of<"helpArticle">) => item.isPublished && !item.isRestricted;
+
 /**
  * Articles come in, or take the old help center's current words, unless the team edited or deleted
  * them here. Answers the old addresses of articles that have another one here.
@@ -401,6 +429,7 @@ async function writeArticles(
     items.map((item) => ({
       ...item,
       ...entryOf(scope, item),
+      isPublished: isShownBy(item),
       title: item.title.trim().slice(0, ARTICLE_TITLE_MAX) || "-",
       description: item.description.trim().slice(0, DESCRIPTION_MAX),
       body: movedBody(item.body, images, bases).trim(),
@@ -412,7 +441,15 @@ async function writeArticles(
     return row.body !== "" && row.body.length <= ARTICLE_BODY_MAX;
   });
   if (rows.length === 0) return [];
-  const places = await placesOf(tx, article, scope, rows);
+  const places = await placesOf(
+    tx,
+    article,
+    scope,
+    rows.map((row) => ({
+      ...row,
+      ...(row.path === null && { importedHash: articleHash(row, row.isPublished) }),
+    })),
+  );
   const ids = [...places.values()].flatMap(({ id }) => id ?? []);
   const known = new Map(
     ids.length === 0
@@ -433,6 +470,12 @@ async function writeArticles(
   );
   let room = ARTICLES_MAX - (await tx.$count(article, eq(article.workspaceId, workspaceId)));
   let added = 0;
+  // Published there, and not for everyone.
+  const restricted = new Set(
+    items.flatMap((item) =>
+      item.isPublished && item.isRestricted ? [sourceIdOf(scope, item.sourceId)] : [],
+    ),
+  );
   const forwards: Of<"helpRedirect">[] = [];
   const values = rows.flatMap((row) => {
     const place = places.get(row.sourceId);
@@ -442,6 +485,12 @@ async function writeArticles(
       return [];
     }
     const now = known.get(place.id ?? "");
+    if (row.isRestricted && now != null && now.publishedAt !== null) {
+      // Its new words may be for some people only, and a draft would take a live page away.
+      skip(row.title, "stays_public");
+      return [];
+    }
+    if (restricted.has(row.sourceId)) skip(row.title, "not_public");
     if (now === undefined) {
       if (room <= 0) {
         skip(row.title, "article_limit");
@@ -512,6 +561,11 @@ async function writeArticles(
           updatedAt: sql`excluded.updated_at`,
         },
       });
+    const shown = new Set(values.flatMap((row) => imageIdsIn(row.body)));
+    const hadOthers = [...known.values()].some((row) =>
+      imageIdsIn(row.body).some((id) => !shown.has(id)),
+    );
+    if (hadOthers) await dropUnusedImages(tx, workspaceId);
   }
   if (added > 0) out.counts.helpCenter = (out.counts.helpCenter ?? 0) + added;
   return forwards;
@@ -527,7 +581,7 @@ async function writeOldPages(tx: Transaction, workspaceId: string, items: Import
   for (const item of ofKind(items, "helpRedirect")) add(item.path, item.path);
   for (const item of ofKind(items, "helpPage")) add(item.path, item.title);
   for (const item of ofKind(items, "helpCategory")) add(item.path, item.name);
-  for (const item of ofKind(items, "helpArticle")) if (item.isPublished) add(item.path, item.title);
+  for (const item of ofKind(items, "helpArticle")) if (isShownBy(item)) add(item.path, item.title);
   if (pages.size === 0) return;
   await tx
     .insert(helpOldPage)

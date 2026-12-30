@@ -34,6 +34,7 @@ export const SKIP_REASONS = [
   "not_public",
   "edited_here",
   "deleted_here",
+  "stays_public",
   "address_taken",
   "address_unknown",
   "file_stays",

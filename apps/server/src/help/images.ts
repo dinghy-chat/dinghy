@@ -73,8 +73,11 @@ export async function keepImage(
   return kept === undefined ? null : { id: kept.id, width: image.width, height: image.height };
 }
 
-/** Until then, an image may belong to an article that someone still writes. */
-const isADayOld = sql`${helpImage.createdAt} < now() - interval '1 day'`;
+/**
+ * Until then, an image may belong to an article that someone still writes, in a tab open for days.
+ * `help_images_due` has the same time.
+ */
+const isOld = sql`${helpImage.createdAt} < now() - interval '30 days'`;
 
 /**
  * Deletes the images that no article shows. Call it after a change that took an image out of an
@@ -86,7 +89,7 @@ export async function dropUnusedImages(tx: Transaction, workspaceId: string): Pr
     .where(
       and(
         eq(helpImage.workspaceId, workspaceId),
-        isADayOld,
+        isOld,
         sql`not exists (
           select 1 from (
             select distinct (regexp_matches(a.body, 'image:([0-9a-f-]{36})', 'g'))[1] as id
@@ -105,7 +108,7 @@ export async function dropUnusedImages(tx: Transaction, workspaceId: string): Pr
 const IMAGES_PER_STEP = 1000;
 
 /**
- * Looks once at each image after its first day, and deletes the ones that never got into an article:
+ * Looks once at each image after its first 30 days, and deletes the ones that never got into an article:
  * someone left the editor, or an import stopped.
  */
 export async function dropAbandonedImages(finder: Database, db: Database): Promise<void> {
@@ -119,7 +122,7 @@ export async function dropAbandonedImages(finder: Database, db: Database): Promi
       await tx
         .update(helpImage)
         .set({ checkedAt: sql`now()` })
-        .where(and(eq(helpImage.workspaceId, workspaceId), isNull(helpImage.checkedAt), isADayOld));
+        .where(and(eq(helpImage.workspaceId, workspaceId), isNull(helpImage.checkedAt), isOld));
     });
   }
 }

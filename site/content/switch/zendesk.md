@@ -86,7 +86,7 @@ Dinghy imports your help center from Zendesk: articles, categories, languages, i
 
 1. Import the help center in **Settings > Import**, with the same key as your history.
 2. In **Settings > Help center**, open **Move from your old tool**. Dinghy opens each old page and lists what differs from the new one: title, text, images, links and language.
-3. If your address is on Zendesk's domain, [connect your own domain in Zendesk](https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center) while your account is active. The old addresses then forward to yours. Dinghy counts the ones that do. Wait until Google shows your domain.
+3. If your address is on Zendesk's domain, [connect your own domain in Zendesk](https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center) while your account is active. Dinghy then checks whether each old address forwards to yours, and lists the ones that do not. Wait until Google shows your domain.
 4. Publish in Dinghy and look at your articles at their Dinghy address. Your readers still see the old help center, and search engines can't list the new one yet.
 5. Prove your domain with a TXT record. Your readers notice nothing.
 6. Replace the domain's DNS record with the CNAME record Dinghy shows, then check that your domain opens the new help center. To go back, restore the old record. Zendesk can remove the domain from its settings after the record leaves it, so check it there first.

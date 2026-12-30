@@ -120,6 +120,7 @@ test("a team sees how to move from its old tool with no lost link", async ({ bro
 
   const point = owner.getByRole("listitem").filter({ hasText: "Point help.acme.test to Dinghy" });
   await expect(point.getByText("CNAME record")).toBeVisible();
+  await expect(point.getByText("1 of 2 old addresses don't forward")).toBeVisible();
   // With no address that forwards, the switch would end every old link.
   await server.owner
     .update(helpOldPage)
@@ -197,9 +198,16 @@ test("several images go in side by side, and Save waits for them", async ({ brow
   await expect(owner.getByRole("button", { name: "Save" })).toBeDisabled();
   await text.press("End");
   await text.pressSequentially(" And more.");
+  // A better description than the file's name stays.
+  await text.evaluate((box: HTMLTextAreaElement) => {
+    box.focus();
+    const at = box.value.indexOf("Uploading Second");
+    box.setSelectionRange(at, at + "Uploading Second".length);
+  });
+  await text.pressSequentially("The button");
   release();
   await expect(text).toHaveValue(
-    /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[Second\]\(image:[0-9a-f-]+\) And more\.$/,
+    /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[The button\]\(image:[0-9a-f-]+\) And more\.$/,
   );
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByRole("button", { name: "Edit Two pictures" })).toBeVisible();

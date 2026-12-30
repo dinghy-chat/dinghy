@@ -333,12 +333,13 @@ describe("a help center from Crisp", () => {
     expect(after.map((row) => row.title)).toEqual([
       "Get a refund",
       "Our plan",
-      "Our plan",
       "Se faire rembourser",
     ]);
     // The same row, so its address and its links stay.
     expect(after[0]).toMatchObject({ id: refund?.id, path: refund?.path });
     expect(after[0]?.sourceId).toContain("en/articles/money/refunds.md");
+    // A draft has no address, and its words tell that it is the same one.
+    expect(after[1]?.id).toBe(before[2]?.id);
     expect((await job(again)).skipped).toEqual(
       expect.arrayContaining([
         { name: "How to pay", reason: "deleted_here" },
@@ -472,6 +473,58 @@ describe("a help center from Crisp", () => {
     expect(page.status).toBe(404);
   });
 
+  it("keeps the translation that the team wrote here when Crisp gets one too", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    const help = `https://api.crisp.chat/v1/website/${id}/helpdesk`;
+    const { space, start, job, call } = await team();
+    await start(body(id));
+    await runAll();
+    const [, pay] = await articlesOf(space.id);
+    const own = { title: "Zahlen", body: "Mit Karte.", isPublished: true, locale: "de" };
+    expect((await call("POST", "/articles", { ...own, translationOf: pay?.id })).status).toBe(201);
+    // "de" comes before "en", so the first of the two names is a new one.
+    routes.set(`${help}/tree/alternates/en/articles/billing/pay.md`, data({ de: "zahlen.md" }));
+    routes.set(
+      `${help}/locales/1`,
+      data([
+        { locale: "en", statistics: { articles: { entries: 3 } } },
+        { locale: "de", statistics: { articles: { entries: 1 } } },
+      ]),
+    );
+    const file = "de/articles/zahlen.md";
+    for (const [path, answer] of [
+      ["list/de/articles/1", [{ type: "file", slug: "zahlen", title: "Bezahlen" }]],
+      ["list/de/articles/2", []],
+      ["alternates/de/articles/zahlen.md", { en: "billing/pay.md" }],
+      [`metadata/${file}`, { title: "Bezahlen", state: { published: true } }],
+      [`content/${file}`, { content: "Mit Karte." }],
+      [`page/${file}`, { url: "https://help.acme.test/de/article/bezahlen-5abc/" }],
+    ] as const) {
+      routes.set(`${help}/tree/${path}`, data(answer));
+    }
+    const { id: again } = await start(body(id));
+    await runAll();
+    expect((await job(again)).status).toBe("done");
+    const german = (await articlesOf(space.id)).filter((row) => row.locale === "de");
+    expect(german.map((row) => [row.title, row.groupId === pay?.groupId])).toEqual([
+      ["Bezahlen", false],
+      ["Zahlen", true],
+    ]);
+  });
+
+  it("takes a help center for one with a password when Crisp does not say", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    routes.set(`https://api.crisp.chat/v1/website/${id}/helpdesk/settings`, data({}));
+    const { space, start } = await team();
+    await start(body(id));
+    await runAll();
+    const rows = await articlesOf(space.id);
+    expect(rows).toHaveLength(4);
+    expect(rows.filter((row) => row.publishedAt !== null)).toEqual([]);
+  });
+
   it("says when readers need a password, and when the address is Crisp's", async () => {
     const id = randomUUID();
     crispHelp(id, "https://acme.crisp.help", "password");
@@ -585,6 +638,66 @@ describe("the check of the old addresses", () => {
     expect(forwarded).toBe(paths.length - 1);
   });
 
+  it("finds a category with nothing to read, and an old address that forwards twice", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    crispPages("https://help.acme.test");
+    const { space, start, call } = await team();
+    await start(body(id));
+    await runAll();
+    await owner
+      .update(article)
+      .set({ publishedAt: null })
+      .where(and(eq(article.workspaceId, space.id), eq(article.locale, "fr")));
+    const redirect = (path: string, target: string) => ({ workspaceId: space.id, path, target });
+    await owner
+      .insert(helpRedirect)
+      .values([
+        redirect("/en/article/older/", "/en/article/old-words/"),
+        redirect("/en/article/lost/", "/en/article/lost-too/"),
+        redirect("/en/article/lost-too/", "/en/article/nowhere/"),
+      ]);
+    const page = (path: string) => ({ workspaceId: space.id, path, title: path });
+    await owner.insert(helpOldPage).values([page("/en/article/older/"), page("/en/article/lost/")]);
+    const refund = oldPage("en", "Get a refund", OLD_REFUNDS);
+    routes.set("https://help.acme.test/en/article/older/", refund);
+    routes.set("https://help.acme.test/en/article/lost/", refund);
+    await checkAll();
+    expect((await report(call)).pages.map(({ path, problems }) => [path, problems])).toEqual([
+      ["/en/article/lost/", ["missing"]],
+      ["/fr/", ["missing"]],
+      ["/fr/article/se-faire-rembourser-4abc/", ["missing"]],
+      ["/fr/category/facturation-8abc/", ["missing"]],
+    ]);
+  });
+
+  it("drops what it saw while the team changed the domain", async () => {
+    const id = randomUUID();
+    crispHelp(id, "https://acme.crisp.help");
+    crispPages("https://acme.crisp.help");
+    const { space, start, call } = await team();
+    await start(body(id));
+    await runAll();
+    const path = "/en/article/how-to-pay-2abc/";
+    const answer = routes.get(`https://acme.crisp.help${path}`) as ToolAnswer;
+    let isChanged = false;
+    routes.set(`https://acme.crisp.help${path}`, async () => {
+      if (!isChanged) {
+        isChanged = true;
+        await call("PATCH", "/help-center", { hostname: "help.acme.test" });
+      }
+      return answer;
+    });
+    await checkAll();
+    const [page] = await owner
+      .select()
+      .from(helpOldPage)
+      .where(and(eq(helpOldPage.workspaceId, space.id), eq(helpOldPage.path, path)));
+    // Checked again with the new domain, to which nothing forwards yet.
+    expect(page?.problems).toEqual(["not_forwarded"]);
+    expect((await report(call)).forwarded).toBe(0);
+  });
+
   it("waits when the old help center asks for it", async () => {
     const id = randomUUID();
     crispHelp(id);
@@ -628,7 +741,7 @@ const helpItems = (items: Imported[]) =>
         item.title,
         item.path,
         item.categorySourceId,
-        item.isPublished,
+        item.isPublished && !item.isRestricted,
       ];
     }
     if (item.kind === "helpCategory") {
@@ -798,7 +911,10 @@ describe("a help center from Intercom", () => {
         pages: { total_pages: 2 },
       },
     });
-    answers.set(`${at}/en/articles/5-get-a-refund`, text("<html lang='en'></html>"));
+    answers.set(
+      `${at}/en/articles/5-get-a-refund`,
+      text("<html lang='en'><h1>Get a refund</h1><p>In 5 days.</p></html>"),
+    );
     const { items } = await readAllPages(
       intercomSource,
       { workspaceId: "ws", token: "token" },
@@ -822,6 +938,26 @@ describe("a help center from Intercom", () => {
         false,
       ],
     ]);
+  });
+
+  it.each([
+    ["https://www.acme.test/en", "https://www.acme.test/en"],
+    ["https://help.acme.test/en/", "https://help.acme.test"],
+  ])("tells a folder with a language's name from a language, at %s", async (url, address) => {
+    const answers: ToolRoutes = new Map();
+    const api = "https://api.intercom.io/help_center";
+    answers.set(`${api}/help_centers`, { json: { data: [{ id: "9", url, locales: ["en"] }] } });
+    const first = { id: "1", name: "Billing", url: `${address}/en/collections/1-billing` };
+    answers.set(`${api}/collections?page=1&per_page=100`, { json: { data: [first] } });
+    answers.set("https://api.intercom.io/articles?page=1&per_page=10", { json: { data: [] } });
+    const { items } = await readAllPages(
+      intercomSource,
+      { workspaceId: "ws", token: "token" },
+      ["helpCenter"],
+      fakeTool(answers),
+    );
+    expect(items[0]).toMatchObject({ url: address, isToolAddress: false });
+    expect(items.at(-1)).toMatchObject({ path: "/en/collections/1-billing" });
   });
 
   it("reads one in a folder of the team's site, and keeps what only some people may read a draft", async () => {
@@ -860,17 +996,19 @@ describe("a help center from Intercom", () => {
       routes.set(api + path, { json });
     }
     routes.set(at, text("<html></html>"));
-    routes.set(`${at}/en/articles/5-page`, text("<html></html>"));
+    const publicPage = text("<html><h1>Get a refund</h1><p>Read <a>this</a>.</p></html>");
+    routes.set(`${at}/en/articles/5-page`, publicPage);
     // Someone with no account gets the sign-in page.
-    routes.set(`${at}/en/articles/6-page`, { status: 302, location: `${at}/en/login` });
-    routes.set(`${at}/en/login`, text("<html></html>"));
+    const signIn = text("<html><h1>Sign in to read this article</h1></html>");
+    routes.set(`${at}/en/articles/6-page`, signIn);
     const { space, start, job, call } = await team();
-    const { id: jobId } = await start({
+    const body = {
       source: "intercom",
       credential: { workspaceId: id, token: "token" },
       bring: ["helpCenter"],
       appUserIdsConfirmed: false,
-    });
+    };
+    const { id: jobId } = await start(body);
     await runAll();
     expect(await job(jobId)).toMatchObject({
       status: "done",
@@ -897,5 +1035,46 @@ describe("a help center from Intercom", () => {
     await call("PATCH", "/help-center", { folderUrl: at });
     expect((await page()).headers.get("x-robots-tag")).toBeNull();
     expect(await (await page()).text()).toContain(`${at}/en/articles/5-page`);
+
+    // Each way that a page can answer without showing the article to everyone.
+    const list = `${api}/articles?page=1&per_page=10`;
+    const words = "Only for partners: the discount is 40 percent.";
+    routes.set(list, {
+      json: {
+        data: [
+          {
+            id: "5",
+            title: "Get a refund",
+            body: `<p>${words}</p>`,
+            state: "published",
+            url: `${at}/en/articles/5-page`,
+          },
+        ],
+      },
+    });
+    const own = `<h1>Get a refund</h1><p>${words}</p>`;
+    routes.set(`${at}/en/articles/56-page`, text(own));
+    routes.set(`${at}/login?next=/en/articles/5-page`, text(own));
+    for (const answer of [
+      signIn,
+      { status: 302, location: `${at}/en/articles/56-page` },
+      { status: 302, location: `${at}/login?next=/en/articles/5-page` },
+      // The copy that is public here says nothing about the old one.
+      text(`${own}<script src="/_/site.js?v=1"></script>`),
+    ]) {
+      routes.set(`${at}/en/articles/5-page`, answer);
+      const { id: again } = await start(body);
+      await runAll();
+      expect((await job(again)).skipped).toEqual([
+        { name: "Get a refund", reason: "stays_public" },
+      ]);
+      const [, live] = await articlesOf(space.id);
+      expect(live?.body).not.toContain("partners");
+      expect(live?.publishedAt).not.toBeNull();
+    }
+    routes.set(`${at}/en/articles/5-page`, text(own));
+    await start(body);
+    await runAll();
+    expect((await articlesOf(space.id))[1]?.body).toContain("partners");
   });
 });

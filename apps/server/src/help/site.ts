@@ -22,6 +22,7 @@ import { VERSIONED_CACHE } from "../static-files.ts";
 import { homeNamedBy, homePath, Locale, normalPath, pathInside } from "./addresses.ts";
 import {
   baseOf,
+  type HelpCenter,
   type HelpDns,
   type HelpHosts,
   helpCenterAt,
@@ -92,10 +93,16 @@ const ASSETS = {
 };
 const VERSIONS = { css: ASSETS["/_/site.css"].hash, js: ASSETS["/_/site.js"].hash };
 
-/** Whether the team's domain shows its help center here now, with a certificate that browsers take. */
-export const isLiveAt = (http: ImportHttp, hostname: string): Promise<boolean> =>
-  http.page(`https://${hostname}/_/site.js`).then(
-    ({ text }) => text === ASSETS["/_/site.js"].contents,
+/** Answers the token of the help center that a domain shows, which its TXT record holds too. */
+const TOKEN_PATH = "/_/domain";
+/** Whether the team's domain shows this help center now, with a certificate that browsers take. */
+export const isLiveAt = (
+  http: ImportHttp,
+  { hostname, hostnameToken }: Pick<HelpCenter, "hostname" | "hostnameToken">,
+): Promise<boolean> =>
+  http.page(`https://${hostname}${TOKEN_PATH}`).then(
+    // A domain that forwards to the right one is not the right one.
+    ({ url, text }) => new URL(url).hostname === hostname && text === hostnameToken,
     () => false,
   );
 
@@ -470,6 +477,12 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       const hasOwnDomain = center.folderUrl === null && center.hostnameVerifiedAt !== null;
       if (hasOwnDomain && !reached.isOwnDomain) {
         return forward(c, site.base + (path ?? "/") + new URL(c.req.url).search);
+      }
+      if (asked === TOKEN_PATH && center.hostnameToken !== null) {
+        return c.body(center.hostnameToken, 200, {
+          "content-type": TEXT_TYPE,
+          "cache-control": "no-store",
+        });
       }
       const missing = async (locale = center.defaultLocale) =>
         show(

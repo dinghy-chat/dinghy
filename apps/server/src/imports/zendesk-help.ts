@@ -197,8 +197,8 @@ export async function zendeskHelpPage(
         description: "",
         body: markdownOf(one.body ?? "", at.url),
         categorySourceId: one.section_id == null ? null : `${locale}/section/${one.section_id}`,
-        // An article that only some people may read comes in as a draft.
-        isPublished: one.draft !== true && isForAll && !at.isRestricted,
+        isPublished: one.draft !== true,
+        isRestricted: !isForAll || at.isRestricted,
         updatedAt: changed ? new Date(changed) : null,
       };
     });

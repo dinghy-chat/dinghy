@@ -60,6 +60,7 @@ const SKIP_TEXT: Record<SkipReason, TextId> = {
   empty: "importSkipEmpty",
   not_public: "importSkipNotPublic",
   deleted_here: "importSkipDeletedHere",
+  stays_public: "importSkipStaysPublic",
   address_unknown: "importSkipAddressUnknown",
 };
 

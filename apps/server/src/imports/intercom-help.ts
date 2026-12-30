@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { isToolHost } from "../help/addresses.ts";
-import { markdownOf } from "../help/html.ts";
+import { markdownOf, missingWords, readHtml, textOf } from "../help/html.ts";
 import { fromSeconds } from "./read.ts";
 import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
@@ -85,28 +85,56 @@ function baseOf(url: string, locales: string[]) {
   };
 }
 
-/**
- * Whether someone with no account can open a page. Intercom's API does not say who may read an
- * article, and one for some people only must not become public here. `part` is what the page's
- * address holds in every language.
- */
-async function isOpenToAll(http: ImportHttp, url: string, part: string): Promise<boolean> {
+/** A page as someone with no account sees it, or null when it does not open. */
+async function publicPage(http: ImportHttp, url: string) {
   try {
-    // A sign-in page answers at another address.
-    return (await http.page(url)).url.includes(part);
+    return await http.page(url);
   } catch (error) {
-    if (error instanceof SourceError) return false;
+    if (error instanceof SourceError) return null;
     throw error;
   }
 }
+
+/** A page has captions and buttons of its own, and may write a few words in another way. */
+const MISSING_WORDS_SHARE = 0.1;
+/**
+ * Whether someone with no account can read an article. Intercom's API does not say who may read one,
+ * and one for some people only must not become public here. So the page must be the article's own, at
+ * its own address, with its title and its text. A sign-in page has neither.
+ */
+async function isReadByAll(
+  http: ImportHttp,
+  article: { id: string; url: string; title: string; body: string },
+): Promise<boolean> {
+  const page = await publicPage(http, article.url);
+  if (page === null) return false;
+  const name = new URL(page.url).pathname.split("/articles/").at(-1) ?? "";
+  if (name.split(/[-/]/)[0] !== article.id) return false;
+  // Once the domain is Dinghy's, the page is the copy here, which says nothing about the old one.
+  if (page.text.includes("/_/site.js?v=")) return false;
+  const wanted = `${article.title} ${textOf(readHtml(article.body))}`;
+  const { missing, total } = missingWords(wanted, textOf(readHtml(page.text)));
+  return missing <= total * MISSING_WORDS_SHARE;
+}
+
+const collectionsPath = (page: number) =>
+  `/help_center/collections?page=${page}&per_page=${COLLECTIONS_PER_STEP}`;
 
 async function helpCenterOf(read: Read) {
   const { data } = await read("/help_center/help_centers", HelpCenters);
   const own =
     data.find((one) => one.default) ?? data.find((one) => one.website_turned_on) ?? data[0];
-  return own?.url && URL.canParse(own.url)
-    ? { ...own, ...baseOf(own.url, own.locales ?? ["en"]) }
-    : null;
+  if (!own?.url || !URL.canParse(own.url)) return null;
+  const at = baseOf(own.url, own.locales ?? ["en"]);
+  const whole = own.url.replace(/\/$/, "");
+  if (at.isToolAddress || at.url === whole) return { ...own, ...at };
+  // The last name may be the language or a folder with a language's name, such as acme.com/en. Only
+  // the address of a page inside tells: a folder has the language after it.
+  const { data: collections } = await read(collectionsPath(1), Collections);
+  const isFolder = collections.some(({ url }) =>
+    /^\/[a-z-]+\/collections\//i.test(url?.startsWith(whole) ? url.slice(whole.length) : ""),
+  );
+  return { ...own, ...at, url: isFolder ? whole : at.url };
 }
 
 /** The workspace's help center for Check, or null when it has none that the token can read. */
@@ -119,7 +147,7 @@ export async function checkIntercomHelp(read: Read, http: ImportHttp) {
       z.object({ total_count: z.number().nullish() }),
     );
     const { url, isToolAddress } = own;
-    const isRestricted = !(await isOpenToAll(http, url, url));
+    const isRestricted = !(await publicPage(http, url))?.url.startsWith(url);
     return { articles: count ?? null, helpCenter: { url, isToolAddress, isRestricted } };
   } catch (error) {
     if (error instanceof SourceError && [401, 403, 404].includes(error.status ?? 0)) return null;
@@ -181,10 +209,7 @@ export async function intercomHelpPage(
   const items: Imported[] = [];
   let pages: number;
   if (at.part === "collections") {
-    const list = await read(
-      `/help_center/collections?page=${at.page}&per_page=${COLLECTIONS_PER_STEP}`,
-      Collections,
-    );
+    const list = await read(collectionsPath(at.page), Collections);
     pages = list.pages?.total_pages ?? 1;
     const here = list.data.filter(
       (one) => one.help_center_id == null || one.help_center_id === at.helpCenterId,
@@ -227,13 +252,16 @@ export async function intercomHelpPage(
         url: words.url ?? (locale === own ? one.url : null),
         isPublished: (words.state ?? one.state) === "published",
       }));
-      const shown = texts.filter((text) => text.isPublished);
       // Who may read it is the same in every language.
-      const page = shown.find((text) => text.url)?.url;
-      const isForAll = page ? await isOpenToAll(http, page, `/articles/${one.id}`) : false;
-      if (shown.length > 0 && !isForAll) {
-        items.push({ kind: "skipped", name: one.title ?? one.id, reason: "not_public" });
-      }
+      const page = texts.find((text) => text.isPublished && text.url);
+      const isForAll =
+        page?.url != null &&
+        (await isReadByAll(http, {
+          id: one.id,
+          url: page.url,
+          title: page.words.title || one.title || "",
+          body: page.words.body ?? "",
+        }));
       for (const { locale, words, url, isPublished } of texts) {
         const changed = words.updated_at ?? one.updated_at;
         items.push({
@@ -248,7 +276,8 @@ export async function intercomHelpPage(
           position: 0,
           path: pathOf(url),
           code: one.id,
-          isPublished: isPublished && isForAll,
+          isPublished,
+          isRestricted: !isForAll,
           updatedAt: changed == null ? null : fromSeconds(changed),
         });
       }

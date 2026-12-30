@@ -441,12 +441,12 @@ function centerView(hosts: HelpHosts, center: HelpCenter) {
   };
 }
 
-/** Has the worker compare every old address again. */
+/** Has the worker compare every old address again, also the ones that it opens now. */
 const checkAgain = (tx: Transaction, workspaceId: string) =>
   tx
     .update(helpOldPage)
     .set({ problems: null, checkedAt: null })
-    .where(and(eq(helpOldPage.workspaceId, workspaceId), isNotNull(helpOldPage.problems)));
+    .where(eq(helpOldPage.workspaceId, workspaceId));
 
 export interface HelpRoutesOptions {
   db: Database;
@@ -593,8 +593,8 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     const isVerified = center?.hostnameVerifiedAt != null;
     const http = createImportHttp({ api: null, transport });
     const isLive =
-      isVerified && center?.hostname != null
-        ? await Promise.race([isLiveAt(http, center.hostname), delay(LIVE_CHECK_MS, false)])
+      center?.hostnameVerifiedAt != null
+        ? await Promise.race([isLiveAt(http, center), delay(LIVE_CHECK_MS, false)])
         : false;
     return c.json({ ...records, isVerified, isLive }, 200);
   });

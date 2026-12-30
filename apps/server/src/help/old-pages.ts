@@ -1,14 +1,23 @@
 import type { Document, Element } from "domhandler";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { articleHtml, parseArticle } from "../../../../packages/widget/src/article-markdown.ts";
-import { type HelpPageProblem, helpOldPage } from "../db/schema.ts";
+import { type HelpPageProblem, helpCenter, helpOldPage } from "../db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
 import { createImportHttp, type Transport } from "../imports/http.ts";
 import { type ImportHttp, RetryLater, SourceError } from "../imports/source.ts";
 import { homeNamedBy, normalPath, pageNamedBy } from "./addresses.ts";
 import { type HelpCenter, readCenter } from "./center.ts";
-import { type ArticlePage, findPage, localesOf } from "./content.ts";
-import { elementsIn, findElement, hasClass, readHtml, textOf } from "./html.ts";
+import { type ArticlePage, findPage, localesOf, shownCollections } from "./content.ts";
+import {
+  elementsIn,
+  findElement,
+  hasClass,
+  missingWords,
+  readHtml,
+  sameWords,
+  textOf,
+  words,
+} from "./html.ts";
 
 // Opens each address of the old help center and compares it with the page here, so a team sees what
 // is missing before it moves its domain.
@@ -22,28 +31,15 @@ const RETRY_AFTER = sql`now() - interval '10 minutes'`;
 /** Old and new pages never have the very same words: a tool adds a caption or a button of its own. */
 const MISSING_WORDS_SHARE = 0.05;
 const MISSING_WORDS_MIN = 5;
+/** Forwards of one address that are followed here. */
+const FORWARDS_MAX = 5;
 /** Links of one old article that are followed here. */
 const LINKS_MAX = 100;
 
-const words = (text: string) =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
-const sameWords = (one: string, other: string) => words(one).join(" ") === words(other).join(" ");
-
 /** Whether more than a few words of `old` are not in `now`. */
 function lacksWords(old: string, now: string): boolean {
-  const left = new Map<string, number>();
-  for (const word of words(now)) left.set(word, (left.get(word) ?? 0) + 1);
-  const wanted = words(old);
-  let missing = 0;
-  for (const word of wanted) {
-    const count = left.get(word) ?? 0;
-    if (count === 0) missing += 1;
-    else left.set(word, count - 1);
-  }
-  return missing >= MISSING_WORDS_MIN && missing > wanted.length * MISSING_WORDS_SHARE;
+  const { missing, total } = missingWords(old, now);
+  return missing >= MISSING_WORDS_MIN && missing > total * MISSING_WORDS_SHARE;
 }
 
 /** The article's own part of an old page: Crisp's, then Zendesk's, then any page's. */
@@ -119,11 +115,21 @@ async function pageAt(
 ): Promise<PageHere | null> {
   const home = homeNamedBy(path);
   if (path === "/" || (home !== null && locales.includes(home))) return { article: null, to: null };
-  const find = (at: string) => findPage(tx, center.workspaceId, at, center.defaultLocale);
-  let found = await find(path);
-  const to = found?.kind === "redirect" ? found.to : null;
-  if (to?.startsWith("/")) found = await find(to);
-  if (found === null) return null;
+  let to: string | null = null;
+  let found = await findPage(tx, center.workspaceId, path, center.defaultLocale);
+  for (let forwards = 0; found?.kind === "redirect" && forwards < FORWARDS_MAX; forwards += 1) {
+    to = found.to;
+    // A page of another site has nothing here to compare.
+    if (!to.startsWith("/")) return { article: null, to };
+    found = await findPage(tx, center.workspaceId, to, center.defaultLocale);
+  }
+  if (found === null || found.kind === "redirect") return null;
+  if (found.kind === "collection") {
+    // One with no published article has no page.
+    const { id, locale } = found;
+    const shown = await shownCollections(tx, center.workspaceId, locale);
+    if (!shown.some((one) => one.id === id)) return null;
+  }
   return { article: found.kind === "article" ? found.article : null, to };
 }
 
@@ -224,12 +230,20 @@ async function checkWorkspace(db: Database, http: ImportHttp, workspaceId: strin
     for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
       try {
         const problems = await checkPage(db, http, center, locales, path);
-        await withWorkspace(db, workspaceId, (tx) =>
-          tx
+        await withWorkspace(db, workspaceId, async (tx) => {
+          // A change of the domain has every page checked again, so what this one saw is void. The
+          // lock waits for such a change to end.
+          const [now] = await tx
+            .select({ hostname: helpCenter.hostname, formerOrigin: helpCenter.formerOrigin })
+            .from(helpCenter)
+            .where(eq(helpCenter.workspaceId, workspaceId))
+            .for("share");
+          if (now?.hostname !== center.hostname || now.formerOrigin !== center.formerOrigin) return;
+          await tx
             .update(helpOldPage)
             .set({ problems })
-            .where(and(eq(helpOldPage.workspaceId, workspaceId), eq(helpOldPage.path, path))),
-        );
+            .where(and(eq(helpOldPage.workspaceId, workspaceId), eq(helpOldPage.path, path)));
+        });
       } catch (error) {
         // The old help center asked to wait. These come again after RETRY_AFTER.
         if (error instanceof RetryLater) return;

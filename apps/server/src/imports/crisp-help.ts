@@ -90,7 +90,7 @@ async function allPages<T extends z.ZodType>(read: Read, path: string, schema: T
 
 /** Whether not everyone can read it, which is also what an answer without the setting means here. */
 const isRestrictedBy = (settings: z.infer<typeof Settings> | null) =>
-  settings === null || (settings.access?.restrict_mode ?? "none") !== "none";
+  settings?.access?.restrict_mode !== "none";
 
 const originOf = (url: string) => new URL(url).origin;
 const isCrispAddress = (url: string) => isToolHost(new URL(url).hostname);
@@ -296,7 +296,8 @@ export async function helpPage(read: Read, http: ImportHttp, at: HelpAt): Promis
         position: at.position - at.files.length + index,
         path: pagePath,
         code: codeIn(pagePath) ?? null,
-        isPublished: isShown && !at.isRestricted,
+        isPublished: isShown,
+        isRestricted: at.isRestricted,
         updatedAt: about.updated_at ? new Date(about.updated_at) : null,
       });
     }

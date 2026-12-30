@@ -114,7 +114,7 @@ Dinghy imports a help center from Crisp, Intercom and Zendesk: articles, categor
 
 Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited or deleted here as they are.
 
-Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. An Intercom article that only some people can read comes in as a draft too.
+Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. Intercom does not say who can read an article, so Dinghy opens its public page. Without the article's text on that page, it comes in as a draft too. An article that is already public here stays as it is, and the import names it.
 
 The import lists what it left out, such as an article over 200,000 characters or with no text.
 

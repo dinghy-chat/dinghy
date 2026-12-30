@@ -311,3 +311,26 @@ export function markdownOf(html: string, origin?: string): string {
   }
   return blocks(root.children).join("\n\n");
 }
+
+/** The words of a text, with no case and no marks between them. */
+export const words = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu) ?? [];
+export const sameWords = (one: string, other: string) =>
+  words(one).join(" ") === words(other).join(" ");
+
+/** How many words of `wanted` are not in `text`. A word that comes twice must be there twice. */
+export function missingWords(wanted: string, text: string): { missing: number; total: number } {
+  const left = new Map<string, number>();
+  for (const word of words(text)) left.set(word, (left.get(word) ?? 0) + 1);
+  const all = words(wanted);
+  let missing = 0;
+  for (const word of all) {
+    const count = left.get(word) ?? 0;
+    if (count === 0) missing += 1;
+    else left.set(word, count - 1);
+  }
+  return { missing, total: all.length };
+}

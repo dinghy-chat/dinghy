@@ -148,7 +148,7 @@ REVOKE ALL ON FUNCTION help_pages_due(integer) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION help_pages_due(integer) TO dinghy_worker;
 --> statement-breakpoint
--- The workspaces with images that a day ago were new, and that nobody looked for in an article since.
+-- The workspaces with images older than 30 days that nobody looked for in an article since then.
 CREATE FUNCTION help_images_due(max_rows integer)
   RETURNS TABLE (workspace_id uuid)
   LANGUAGE sql STABLE SECURITY DEFINER
@@ -156,7 +156,7 @@ CREATE FUNCTION help_images_due(max_rows integer)
   AS $$
     SELECT DISTINCT i.workspace_id FROM (
       SELECT h.workspace_id FROM help_image AS h
-      WHERE h.checked_at IS NULL AND h.created_at < now() - interval '1 day'
+      WHERE h.checked_at IS NULL AND h.created_at < now() - interval '30 days'
       ORDER BY h.created_at
       LIMIT max_rows
     ) AS i

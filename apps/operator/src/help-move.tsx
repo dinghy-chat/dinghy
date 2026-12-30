@@ -169,7 +169,7 @@ export function MoveTab({
       )}
     </Step>
   );
-  const isForwarding = former === null || forwarded > 0;
+  const isForwarding = former === null || (isChecked && forwarded > 0);
   const switchSteps = domain !== null && (
     <>
       {publishStep}
@@ -181,7 +181,22 @@ export function MoveTab({
       <Step isDone={status.found?.isLive === true} title={t("helpStepPoint", { domain: hostname })}>
         <p>{t("helpStepPointText", { domain: hostname })}</p>
         {isPublic && domain.isVerified && isForwarding ? (
-          <DomainRecord type="CNAME" domain={domain} status={status} />
+          <>
+            {former !== null && forwarded < total && (
+              <p className="help-warning">
+                <Icon name="warning" size={18} />
+                <span>
+                  {t("helpStepNotForwarded", {
+                    count: (total - forwarded).toLocaleString(),
+                    total: total.toLocaleString(),
+                    domain: hostname,
+                    tool,
+                  })}
+                </span>
+              </p>
+            )}
+            <DomainRecord type="CNAME" domain={domain} status={status} />
+          </>
         ) : (
           later
         )}
@@ -247,14 +262,12 @@ export function MoveTab({
           <ol className="import-steps">
             {compareStep}
             {publishStep}
-            <Step isDone={folderUrl !== null} title={t("helpStepFolder")}>
+            <Step isDone={folderUrl === formerOrigin} title={t("helpStepFolder")}>
               <p>{t("helpStepFolderText", { url: formerOrigin ?? "" })}</p>
-              {folderUrl === null && (isPublic ? settingsButton : later)}
+              {folderUrl !== formerOrigin && (isPublic ? settingsButton : later)}
             </Step>
             <Step title={t("helpStepProxy")}>
-              <p>
-                {t("helpStepProxyText", { from: folderUrl ?? formerOrigin ?? "", to: defaultUrl })}
-              </p>
+              <p>{t("helpStepProxyText", { from: formerOrigin ?? "", to: defaultUrl })}</p>
               <p>{t("helpStepKeepOld")}</p>
             </Step>
           </ol>

@@ -93,13 +93,13 @@ Dinghy imports your help center from Intercom: articles, categories, languages, 
 
 1. Import the help center in **Settings > Import**, with the same key as your history.
 2. In **Settings > Help center**, open **Move from your old tool**. Dinghy opens each old page and lists what differs from the new one: title, text, images, links and language.
-3. If your address is on Intercom's domain, [connect your own domain in Intercom](https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center) while your account is active. The old addresses then forward to yours. Dinghy counts the ones that do. Wait until Google shows your domain.
+3. If your address is on Intercom's domain, [connect your own domain in Intercom](https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center) while your account is active. Dinghy then checks whether each old address forwards to yours, and lists the ones that do not. Wait until Google shows your domain.
 4. Publish in Dinghy and look at your articles at their Dinghy address. Your readers still see the old help center, and search engines can't list the new one yet.
 5. Prove your domain with a TXT record. Your readers notice nothing.
 6. Replace the domain's DNS record with the CNAME record Dinghy shows, then check that your domain opens the new help center. To go back, restore the old record. Leave the domain set up in Intercom so you can.
 7. If your old address was on Intercom's domain, check the old addresses again after the switch, because Intercom can stop its forwards when the domain leaves it. Keep Intercom active for a year if you can.
 
-Nobody can promise the same rankings, because Google decides them. Dinghy keeps the addresses and the content the same, and its report shows which pages differ. Dinghy can't read redirects you made in Intercom, so open those yourself after the switch. Articles that only some people can read in Intercom come in as drafts. See [Help center](/docs/help-center#move-from-another-tool) for every step.
+Nobody can promise the same rankings, because Google decides them. Dinghy keeps the addresses and the content the same, and its report shows which pages differ. Dinghy can't read redirects you made in Intercom, so open those yourself after the switch. An article comes in as a draft unless Dinghy can open its public page and find its text there. See [Help center](/docs/help-center#move-from-another-tool) for every step.
 
 ## Questions
 
