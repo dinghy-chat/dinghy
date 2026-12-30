@@ -42,6 +42,7 @@ prices: 1 or 2 people = $0 | 3 or 4 people = $45 | 5 people = $95
 | 1 to 2 people | $9 a month | $0 on Free, with 100 contacts |
 | 3 to 4 people | $9 a month | $45 a month on Mini |
 | 5 people | $9 a month | $95 a month on Essentials |
+| Free trial | 14 days, no card | 14 days, on any paid plan |
 | Shared chat inbox | Included | Included from Free |
 | Screenshots and files in chat | Included | From Mini, $45 a month |
 | Webhooks | Included | From Essentials, $95 a month |

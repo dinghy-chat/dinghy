@@ -38,6 +38,7 @@ Gorgias charges by ticket, not by person. Every chat or email that a person, a r
 | Up to 50 conversations a month | $9 a month | $10 a month on Starter, 3 seats |
 | 300 conversations a month | $9 a month | $60 a month on Basic |
 | 1,000 conversations a month | $9 a month | $340 a month on Basic with overage, or $360 on Pro |
+| Free trial | 14 days, no card | 7 days, no card |
 | Team size | Up to 5 people | 3 seats on Starter, 500 from Basic |
 | AI | None built in. Bring your own agent, no AI fee | Paid AI Agent add-on, priced by package. A conversation it resolves alone also counts as a ticket |
 | Self-hosting | Free, open source | Not possible |

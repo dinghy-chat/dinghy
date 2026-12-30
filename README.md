@@ -34,7 +34,7 @@ One Hetzner CX23 ran the full install with 5,000 open streams in under 600 MB. [
 
 ## Self-hosted or cloud
 
-The code is the same. [Dinghy Cloud](https://dinghy.chat/pricing) costs $9 a month for up to 5 people, $19 for up to 15 and $39 for up to 50.
+The code is the same. [Dinghy Cloud](https://dinghy.chat/pricing) costs $9 a month for up to 5 people, $19 for up to 15 and $39 for up to 50. A new account gets the first 14 days free, with no card.
 
 |                      | Self-hosted    | Cloud                                                     |
 | -------------------- | -------------- | --------------------------------------------------------- |

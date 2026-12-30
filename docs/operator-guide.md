@@ -487,7 +487,7 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 Owners can check usage in **Settings > Billing**. Admins can check it in **Settings > Workspace**. The **Team** page counts pending invites. If you need more space or team members, an owner can select **Change plan** in Billing. Dinghy never upgrades a workspace automatically or charges for extra usage.
 
 - **Team members**: pending invites count toward the limit, because each one can still become a member. An invite stops counting once it is used, canceled or expired, after 7 days. To free a place, remove someone in **Settings > Team**, or cancel a pending invite.
-- **File storage**: the images and files sent in chats count, by their stored size. Dinghy Cloud deletes each one automatically 12 months after it was sent, and the conversation shows "Image removed after 12 months" or "File removed after 12 months" in its place. The text stays. To free space now, an owner or admin deletes conversations that hold images or files. When an image or a file does not fit in the space left, Dinghy refuses it, for your team and for visitors, and text still sends.
+- **File storage**: the images and files sent in chats and the images of your [help center](help-center.md) count, by their stored size. Dinghy Cloud deletes each one sent in a chat automatically 12 months after it was sent, and the conversation shows "Image removed after 12 months" or "File removed after 12 months" in its place. The text stays. To free space now, an owner or admin deletes conversations that hold images or files. When an image or a file does not fit in the space left, Dinghy refuses it, for your team and for visitors, and text still sends.
 
 ## Billing
 
@@ -514,7 +514,7 @@ An owner has a **Billing** page in **Settings**. It shows the plan, its price an
 
 If a payment fails, the workspace keeps working for 7 days, and the owners get emails about it. A banner asks the owner to update the card. If no payment succeeds in those 7 days, Dinghy ends the subscription.
 
-When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After a free trial with no payment, the button is **Subscribe**. After the 90 days, Dinghy deletes the workspace and its data.
+When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. The public help center stays online. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After a free trial with no payment, the button is **Subscribe**. After the 90 days, Dinghy deletes the workspace and its data.
 
 Deleting a workspace yourself ends its subscription that day, with no refund.
 
