@@ -7,13 +7,41 @@
 .help-status .text-button {
   min-height: 0;
 }
+.help-address {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.help-address p {
+  min-width: 0;
+}
+.help-address .hint {
+  display: block;
+  margin: 0;
+}
+.help-address a {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.help-address a svg {
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+.page-body > .help-address {
+  margin-block: 18px;
+}
 .page-body > .choices.tabs + .page-row {
   border-top: 0;
 }
 .page-body > .choices.tabs + .hint {
   margin-block: 18px 12px;
 }
-.help-status + .saved-reply-tools > :last-child {
+.page-body > :is(.help-status, .help-address) + .saved-reply-tools > :last-child {
   margin-left: auto;
 }
 .help-category,

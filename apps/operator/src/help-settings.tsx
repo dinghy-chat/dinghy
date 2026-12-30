@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { useState } from "react";
 import type { HelpCenterOverview, HelpCenterSettings, WorkspaceApi } from "./api.ts";
-import { DomainRecord, localeChoices, toolAt, useDomainCheck } from "./help-parts.tsx";
+import { DomainRecord, HelpAddress, localeChoices, toolAt, useDomainCheck } from "./help-parts.tsx";
 import { useAction } from "./load.ts";
 import { Confirm, Select } from "./popup.tsx";
 import { t } from "./text.ts";
@@ -267,7 +267,9 @@ export function HelpSettingsTab({
       <PageRow title={t("helpPublicTitle")} help={t("helpPublicHelp")}>
         <Switch
           label={t("helpPublic")}
-          hint={t("helpPublicHint", { url: center?.url ?? defaultUrl })}
+          {...(center?.isPublic !== true && {
+            hint: t("helpPublicHint", { url: center?.url ?? defaultUrl }),
+          })}
           checked={center?.isPublic ?? false}
           onChange={(isPublic) => {
             setFailure(null);
@@ -275,6 +277,7 @@ export function HelpSettingsTab({
             else void save({ isPublic });
           }}
         />
+        {center?.isPublic && <HelpAddress url={center.url} />}
         <Switch
           label={t("helpIndexed")}
           hint={t("helpIndexedHint")}

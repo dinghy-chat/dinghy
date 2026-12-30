@@ -32,6 +32,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "help-center-address",
+    date: "2026-12-30",
+    kind: "improvement",
+    title: "Open or copy the address of your help center",
+    text: "When your help center is public, Settings > Help center shows its address as a link with a Copy button. It is in the Articles and Settings tabs.",
+    docs: "help-center",
+    opens: { settings: "articles" },
+  },
+  {
     id: "help-center-templates",
     date: "2026-12-30",
     kind: "feature",

@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Settings > Help center** shows the address of a public help center as a link with a **Copy** button, in the **Articles** and **Settings** tabs.
+
 ## [0.106.0] - 2026-12-30
 
 ### Added

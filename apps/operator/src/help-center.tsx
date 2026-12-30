@@ -12,7 +12,7 @@ import { timeOrDate } from "./format.ts";
 import { HelpDesignTab } from "./help-design.tsx";
 import { ArticleEditor, type ArticleSource } from "./help-editor.tsx";
 import { MoveTab } from "./help-move.tsx";
-import { localeChoices, localeLabel } from "./help-parts.tsx";
+import { HelpAddress, localeChoices, localeLabel } from "./help-parts.tsx";
 import { HelpSettingsTab } from "./help-settings.tsx";
 import { Icon } from "./icons.tsx";
 import { type Action, useAction, useLoad } from "./load.ts";
@@ -415,12 +415,7 @@ function ArticlesTab({
   return (
     <>
       {center?.isPublic ? (
-        <p className="note help-status">
-          {t("helpIsPublic")}{" "}
-          <a href={center.url} target="_blank" rel="noopener noreferrer">
-            {center.url}
-          </a>
-        </p>
+        <HelpAddress url={center.url} />
       ) : (
         <p className="note help-status">
           {t("helpNotPublic")}{" "}
