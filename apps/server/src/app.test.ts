@@ -405,10 +405,13 @@ describe("/v1", () => {
             expectAnswers(operation, [415], responses);
         }
         const read = method === "get";
-        // The logo answers an <img>, which sends no Origin, and the appearance answers any site,
-        // so both run before the widget's checks.
-        const beforeChecks =
-          path === "/v1/widget/{key}/logo" || path === "/v1/widget/{key}/appearance";
+        // The logo and an article's image answer an <img>, which sends no Origin, and the appearance
+        // answers any site, so they run before the widget's checks.
+        const beforeChecks = [
+          "/v1/widget/{key}/logo",
+          "/v1/widget/{key}/article-images/{imageId}",
+          "/v1/widget/{key}/appearance",
+        ].includes(path);
         if (path.startsWith("/v1/widget/{key}/") && !beforeChecks) {
           expectAnswers(operation, [403, 429], responses);
         }
