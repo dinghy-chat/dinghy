@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-30
+
 ### Changed
 
 - The private Dinghy Cloud dashboard opens from **Admin** in your account menu, for the one operator who has access. The main menu has no item for it, and the app opens on the Inbox.
@@ -1631,7 +1633,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...HEAD
+[0.104.0]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0
