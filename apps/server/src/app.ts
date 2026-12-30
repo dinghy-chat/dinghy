@@ -78,8 +78,11 @@ import {
 import { imageUrls, registerPublicImages } from "./public-images.ts";
 import { createRateLimit, createSlots } from "./rate-limit.ts";
 import { registerSavedReplyRoutes } from "./saved-replies.ts";
+import { registerSenderAddressRoutes } from "./sender-address.ts";
+import { registerSenderEvents } from "./sender-events.ts";
 import { createSetup, registerSetupRoutes } from "./setup.ts";
 import { registerShipmailInbound } from "./shipmail-inbound.ts";
+import { createShipmailSending, type ShipmailSending } from "./shipmail-sending.ts";
 import { type StaticFile, sendStatic } from "./static-files.ts";
 import { DEFAULT_STREAM, type StreamOptions } from "./stream.ts";
 import { type Role, registerTeamRoutes } from "./team.ts";
@@ -146,6 +149,8 @@ export interface AppOptions {
   uploads?: Uploads | undefined;
   /** Visitors' replies by email. Without it, their routes are off. */
   inboundEmail?: InboundEmail | undefined;
+  /** Shipmail for the teams' own sender addresses. Without it, no team can have one. */
+  shipmailSending?: ShipmailSending | undefined;
   stream?: StreamOptions;
   valkey?: Redis | null;
   /** How many proxies in front of the server may add to X-Forwarded-For. */
@@ -260,6 +265,13 @@ function isBusy(error: unknown): boolean {
   return false;
 }
 
+/** The routes that read the body's bytes themselves. */
+const RAW_BODY_PATHS = new Set([
+  "/v1/inbound-email/shipmail",
+  "/v1/sender-events/shipmail",
+  "/v1/mcp",
+]);
+
 export function createApp({
   alerts,
   appReview,
@@ -270,6 +282,7 @@ export function createApp({
   db,
   uploads,
   inboundEmail,
+  shipmailSending,
   live = noLive,
   logger,
   lastSeen = createLastSeen(db, logger),
@@ -482,6 +495,10 @@ export function createApp({
       registerShipmailInbound(app, intake, inboundEmail.shipmail);
     }
   }
+  if (shipmailSending !== undefined) {
+    const { webhookSecret } = shipmailSending;
+    registerSenderEvents(app, { db, mailer, logger, notice: cloud?.notice, webhookSecret });
+  }
   if (auth !== undefined) {
     const twoFactorCodes = createTwoFactorCodeChecker({
       db,
@@ -653,6 +670,14 @@ export function createApp({
     registerAutomationRoutes(app, db);
     // Without outgoing mail, nobody who writes there would get an answer.
     registerEmailInboxRoutes(app, db, alerts?.emailAvailable ? inboundEmail?.domain : undefined);
+    registerSenderAddressRoutes(app, {
+      db,
+      shipmail: shipmailSending && createShipmailSending(shipmailSending),
+      mailer,
+      logger,
+      rateLimit,
+      publicUrl: publicUrl ?? baseUrl,
+    });
     registerAuditRoute(app, db);
     // Dinghy Cloud updates itself.
     if (cloudSettings === undefined) {
@@ -724,7 +749,7 @@ export function createApp({
     // Hono checks the media type before it validates JSON and form fields. Raw webhook
     // and MCP handlers read the bytes themselves and do not use that check.
     for (const [path, item] of Object.entries(document.paths ?? {})) {
-      if (path === "/v1/inbound-email/shipmail" || path === "/v1/mcp") continue;
+      if (RAW_BODY_PATHS.has(path)) continue;
       for (const method of ["post", "put", "patch", "delete"] as const) {
         const operation = item[method];
         const body = operation?.requestBody;

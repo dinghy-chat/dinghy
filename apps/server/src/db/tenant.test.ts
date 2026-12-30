@@ -264,6 +264,7 @@ describe("migrations", () => {
       campaign_author_operator_fk: "a member's removal, which only the purge does",
       import_job_created_by_fk: "a member's removal, which only the purge does",
       imported_message_operator_fk: "a member's removal, which the purge does after the messages",
+      sender_address_created_by_operator_id_fk: "at most 1 address per workspace",
     };
     const result = await owner.execute<{ name: string }>(sql`
       select c.conname as name from pg_constraint c

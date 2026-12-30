@@ -250,6 +250,7 @@ export function Settings({
             endsSubscription={billing !== null && billing.state !== "free"}
             deletion={settings.data?.deletion ?? null}
             usage={hasBilling ? null : usage}
+            allowedOrigins={settings.data?.allowedOrigins ?? []}
             team={team}
             onDeleted={() => onWorkspaceDeleted(workspaceName)}
           />

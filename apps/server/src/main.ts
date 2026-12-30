@@ -20,6 +20,7 @@ import {
   loadConfig,
   nativePushFromConfig,
   pushKeysFromConfig,
+  sendingFromConfig,
   smtpFromConfig,
   telemetryLocked,
 } from "./config.ts";
@@ -38,6 +39,7 @@ import { createPresence } from "./presence.ts";
 import { createPush } from "./push.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { mailboxSweep } from "./shipmail-inbound.ts";
+import { createShipmailSending } from "./shipmail-sending.ts";
 import { storeFromConfig } from "./storage.ts";
 import { createTelegramBot } from "./telegram-bot.ts";
 import { createUploads } from "./uploads.ts";
@@ -106,6 +108,7 @@ const telegram =
     : createTelegramBot({ token: config.TELEGRAM_ALERT_BOT_TOKEN, publicUrl: config.PUBLIC_URL });
 const webhooks = { allowPrivate: config.WEBHOOK_ALLOW_PRIVATE };
 const inboundEmail = inboundEmailFromConfig(config);
+const shipmailSending = sendingFromConfig(config);
 const uploadsFor = () =>
   createUploads({
     store: storeFromConfig(config),
@@ -165,6 +168,7 @@ if (role === "web" || role === "all") {
     db,
     uploads: uploadsFor(),
     inboundEmail,
+    shipmailSending,
     webhooks,
     live,
     lastSeen,
@@ -259,6 +263,7 @@ if (role === "worker" || role === "all") {
     store: storeFromConfig(config),
     uploads: uploadsFor(),
     inboundDomain: inboundEmail?.domain,
+    shipmail: shipmailSending && createShipmailSending(shipmailSending),
     sweepMailbox: sweep?.run,
     webhooks,
   });

@@ -175,6 +175,10 @@ services:
       SHIPMAIL_API_KEY: ${SHIPMAIL_API_KEY:-}
       SHIPMAIL_WEBHOOK_SECRET: ${SHIPMAIL_WEBHOOK_SECRET:-}
       SHIPMAIL_MAILBOX_ID: ${SHIPMAIL_MAILBOX_ID:-}
+      # Optional, both or none. Lets each team send its emails to visitors from its own domain,
+      # through Shipmail. See docs/self-hosting.md.
+      SHIPMAIL_SENDER_API_KEY: ${SHIPMAIL_SENDER_API_KEY:-}
+      SHIPMAIL_SENDER_WEBHOOK_SECRET: ${SHIPMAIL_SENDER_WEBHOOK_SECRET:-}
       # Optional. A domain whose every subdomain reaches this server. See docs/help-center.md.
       HELP_DOMAIN: ${HELP_DOMAIN:-}
       # Optional. true lets webhooks go over http and to private addresses on your own network.

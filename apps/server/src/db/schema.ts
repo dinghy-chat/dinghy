@@ -199,6 +199,9 @@ export const workspace = pgTable(
     // The secret part of the address that turns an email into a new chat. Null while that is off.
     // It is kept as it is, and not as a hash, because owners read the address again to forward to it.
     emailInboxToken: text("email_inbox_token"),
+    // Set when too many of the workspace's emails to visitors bounced or were reported as spam. Until
+    // the server's admin clears it, they go from the server's own address, without outbound messages.
+    emailsRestrictedAt: timestamp("emails_restricted_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1113,6 +1116,10 @@ export const alertDelivery = pgTable(
     coveredToSeq: bigint("covered_to_seq", { mode: "bigint" }),
     // The hash of the address an email to a visitor went to, for the daily limits.
     recipientHash: text("recipient_hash"),
+    // The email went from the workspace's own address, for which Shipmail reports bounces and spam.
+    fromOwnAddress: boolean("from_own_address").notNull().default(false),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -2121,6 +2128,45 @@ export const helpCenter = pgTable(
       .where(sql`${table.hostnameVerifiedAt} is not null`),
     index("help_center_claim_idx").on(table.hostname),
   ],
+);
+
+/**
+ * How far a team's sender address is: `waiting` for the DNS records, `ready`, or `broken`, when
+ * records that were there are gone.
+ */
+export const SENDER_STATUSES = ["waiting", "ready", "broken"] as const;
+export type SenderStatus = (typeof SENDER_STATUSES)[number];
+
+/** A DNS record that lets Shipmail send from the team's domain. */
+export interface SenderRecord {
+  type: string;
+  host: string;
+  value: string;
+  /** Only for an MX record. */
+  priority: number | null;
+  isFound: boolean;
+}
+
+/** The team's own address that emails to visitors come from. */
+export const senderAddress = pgTable(
+  "sender_address",
+  {
+    workspaceId: ownedByWorkspace().primaryKey(),
+    address: text("address").notNull(),
+    name: text("name").notNull(),
+    // The part of the address after the @. One workspace has it.
+    domain: text("domain").notNull().unique("sender_address_domain_key"),
+    // Who set it up, and hears when it is ready.
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => operator.id),
+    status: text("status").$type<SenderStatus>().notNull().default("waiting"),
+    // Null while Shipmail makes the domain.
+    shipmailDomainId: text("shipmail_domain_id"),
+    records: jsonb("records").$type<SenderRecord[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (table) => [enumCheck("sender_address_status", table.status, SENDER_STATUSES)],
 );
 
 /** What an article and a collection share: a language, an address and where an import found them. */

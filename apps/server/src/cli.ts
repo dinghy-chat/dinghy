@@ -28,6 +28,7 @@ async function main(): Promise<number> {
     case "workspaces":
     case "suspend":
     case "unsuspend":
+    case "allow-emails":
     case "free":
     case "demo": {
       const { adminCommand } = await import("./cli-app.ts");

@@ -22,6 +22,7 @@ import {
   message,
   operator,
   replyAddress,
+  senderAddress,
   visitor,
   workspace,
   workspaceMember,
@@ -763,6 +764,24 @@ describe("an email to the workspace's own address", () => {
       expect((await visitorsOf(space)).map((one) => one.email)).toEqual([from]);
     },
   );
+
+  test("from the team's own sender address starts nothing", async () => {
+    const { space, to } = await inbox();
+    const from = "support@chat.acme.example";
+    const [creator] = await owner
+      .insert(operator)
+      .values({ name: "Maya", email: `${randomUUID()}@example.com` })
+      .returning({ id: operator.id });
+    await owner.insert(senderAddress).values({
+      workspaceId: space.id,
+      createdBy: creator?.id ?? "",
+      address: from,
+      name: "Acme",
+      domain: "chat.acme.example",
+    });
+    expect((await post(forwarded(to, { from }))).status).toBe(200);
+    expect(await chatsOf(space)).toEqual([]);
+  });
 
   test.each(["pat@example..com", "pat@-example.com", "pat@example-.com", "pat@10.0.0.10"])(
     "from %s starts nothing, as no answer could reach it",

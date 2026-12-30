@@ -521,6 +521,7 @@ const en = {
   helpDnsRecord: "{type} record",
   helpDnsName: "Name",
   helpDnsValue: "Value",
+  dnsPriority: "Priority",
   helpDnsFound: "Found",
   helpDnsMissing: "Not found yet",
   helpDnsCheck: "Check record",
@@ -730,6 +731,8 @@ const en = {
   historySecret: "Replaced the signing secret",
   historyEmailOn: "Turned on the support email address",
   historyEmailOff: "Turned off the support email address",
+  historySenderOn: "Set up the sender address {target}",
+  historySenderOff: "Removed the sender address {target}",
   historyKeyCreated: "Created the API key {target}",
   historyKeyChanged: "Changed the API key {target}",
   historyKeyRevoked: "Revoked the API key {target}",
@@ -750,6 +753,41 @@ const en = {
     "This address will stop working. If you turn support email back on, update your forwarding rule with the new address. People can still reply to emails you've sent.",
   emailInboxUnavailable:
     "This server needs to send and receive email first. Its administrator can set that up.",
+  senderTitle: "Sender address",
+  senderHelp:
+    "Send emails to visitors from your own address. Without one, they come from Dinghy's address. Replies come to your inbox here either way.",
+  senderDocs: "How to send from your domain",
+  senderAddress: "Email address",
+  senderAddressPlaceholder: "support@chat.example.com",
+  senderAddressHint:
+    "We suggest a subdomain, such as chat.example.com. Spam reports about chat emails then do less harm to the email you send from your main domain. You can use your main domain too.",
+  senderAddressInvalid: "Enter a full email address, such as support@chat.example.com.",
+  senderName: "Sender name",
+  senderNameHint: "Visitors see this name next to the address.",
+  senderSetUp: "Get DNS records",
+  senderWaiting: "Waiting for DNS",
+  senderWaitingText:
+    "Add these records where you manage the DNS for {domain}. Dinghy checks every 5 minutes for 7 days, and emails you when the address is ready. You can close this page.",
+  senderReady: "Ready",
+  senderReadyText:
+    "Emails to visitors come from this address. Keep the DNS records, or they go back to Dinghy's address.",
+  senderBroken: "DNS records missing",
+  senderBrokenText:
+    "Emails to visitors come from Dinghy's address for now. Put the missing records back in the DNS for {domain}.",
+  senderRecords: "DNS records",
+  senderNotFound: "Some records aren't there yet. A new record can take up to an hour to show.",
+  senderCheck: "Check now",
+  senderTest: "Send me a test",
+  senderTestSent: "Sent. Check your inbox.",
+  senderRemove: "Remove address",
+  senderRemoveTitle: "Remove {address}?",
+  senderRemoveText:
+    "Emails to visitors will come from Dinghy's address. If you set this address up again, you'll need to add new DNS records.",
+  senderRestricted:
+    "Too many of your emails bounced or were reported as spam. For now, replies come from Dinghy's address, and campaigns don't go out by email. Contact support to have this lifted.",
+  senderDomainTaken: "This domain is already in use. Try a subdomain, such as chat.example.com.",
+  senderDomainInvalid: "Emails can't be sent from this domain. Use a domain you own.",
+  senderUnavailable: "The email service didn't answer. Try again in a minute.",
   telemetryTitle: "Usage reports",
   telemetryHelp:
     "Help Dinghy measure adoption. Once a day, this server can send a random installation ID, version, team size and chat volume ranges, and which features this workspace uses. Reports exclude chat content, names, email addresses and domains.",

@@ -11,6 +11,7 @@ import { Icon } from "./icons.tsx";
 import { CodeBlock } from "./install.tsx";
 import { useAction, useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
+import { SenderAddressRow } from "./sender-row.tsx";
 import { BlockedRow, type Team } from "./team.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -422,6 +423,7 @@ export function WorkspacePage({
   endsSubscription,
   deletion,
   usage,
+  allowedOrigins,
   team,
   onDeleted,
 }: {
@@ -435,6 +437,8 @@ export function WorkspacePage({
   deletion: Deletion | null;
   /** On Dinghy Cloud, with pending invites counted. Null with no limits, or on the Billing page. */
   usage: Usage | null;
+  /** The team's sites, once the settings have loaded. */
+  allowedOrigins: string[];
   team: Team;
   onDeleted(): void;
 }) {
@@ -459,6 +463,7 @@ export function WorkspacePage({
       </PageRow>
       <TypingPreviewRow api={api} />
       <EmailInboxRow api={api} />
+      <SenderAddressRow api={api} workspaceName={name} allowedOrigins={allowedOrigins} />
       {usage !== null && <PlanRow usage={usage} workspaceId={api.workspaceId} />}
       <BlockedRow api={api} team={team} />
       {isOwner && (

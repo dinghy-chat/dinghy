@@ -46,11 +46,19 @@ export function sendQuietly(
 // is about the sender and not the address.
 const POLICY_REFUSAL = /\b5\.7\.\d{1,3}\b/;
 
+/** The address of the person an email goes to takes no mail, such as one that bounced before. */
+export class RecipientRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("The address takes no mail", { cause });
+  }
+}
+
 /**
  * The mail server refused the address itself, such as a mailbox that does not exist or a reserved
  * test domain. Some servers refuse it only after the message, with a 550.
  */
 export function recipientRejected(err: unknown): boolean {
+  if (err instanceof RecipientRefusedError) return true;
   if (typeof err !== "object" || err === null || !("code" in err) || !("responseCode" in err)) {
     return false;
   }

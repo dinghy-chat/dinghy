@@ -121,17 +121,19 @@ export async function recordCoverage(
 /**
  * Ends a delivery. A sent transcript also moves its conversation's anchor, in the same transaction,
  * so the next close's transcript starts after what this one carried. A sent reply email moves the
- * position of a visitor who has only email in the same way.
+ * position of a visitor who has only email in the same way. `fromOwnAddress` says that it went from
+ * the workspace's sender address.
  */
 export async function finishDelivery(
   db: Database,
   row: ClaimedDelivery,
   outcome: "sent" | "skipped" | "failed",
+  { fromOwnAddress = false } = {},
 ): Promise<void> {
   const finish = (tx: Database | Transaction) =>
     tx
       .update(alertDelivery)
-      .set({ outcome, finishedAt: sql`now()`, claimedUntil: null })
+      .set({ outcome, fromOwnAddress, finishedAt: sql`now()`, claimedUntil: null })
       .where(held(row))
       .returning({ toSeq: alertDelivery.coveredToSeq });
   const { workspaceId, visitorId, channel } = row;

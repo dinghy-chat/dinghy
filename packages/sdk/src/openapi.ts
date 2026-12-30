@@ -8111,6 +8111,11 @@ export interface components {
           | "rewrites_off"
           | "saved_reply_limit"
           | "saved_reply_shortcut_taken"
+          | "sender_address_exists"
+          | "sender_domain_invalid"
+          | "sender_domain_taken"
+          | "sender_not_ready"
+          | "sender_unavailable"
           | "send_as_member_required"
           | "send_email_required"
           | "first_payment_required"
@@ -10229,6 +10234,28 @@ export interface components {
       /** @description Forward support email to this address. Null when support email is off */
       address: string | null;
     };
+    SenderAddress: {
+      /** @description False on a server without the `SHIPMAIL_SENDER_` settings, where emails to visitors come from the server's own address */
+      isAvailable: boolean;
+      /** @description Too many emails bounced or were reported as spam, so they come from the server's own address and leave out outbound messages */
+      isRestricted: boolean;
+      sender: {
+        address: string;
+        name: string;
+        /**
+         * @description waiting: the DNS records are not all found yet. ready: emails to visitors come from the address. broken: records that were there are gone, so emails come from the server's own address
+         * @enum {string}
+         */
+        status: "waiting" | "ready" | "broken";
+        records: {
+          type: string;
+          host: string;
+          value: string;
+          priority: number | null;
+          isFound: boolean;
+        }[];
+      } | null;
+    };
     AuditEntry: {
       id: string;
       /** @enum {string} */
@@ -10245,6 +10272,8 @@ export interface components {
         | "signing_secret.rotated"
         | "email_inbox.created"
         | "email_inbox.deleted"
+        | "sender_address.created"
+        | "sender_address.deleted"
         | "api_key.created"
         | "api_key.updated"
         | "api_key.revoked"
@@ -10259,7 +10288,7 @@ export interface components {
         kind: "operator" | "key";
         name: string;
       } | null;
-      /** @description The member's name, invitee's email address, API key name, webhook host or new workspace name */
+      /** @description The member's name, invitee's email address, API key name, webhook host, sender address or new workspace name */
       target: string | null;
       /** @description The role given, a key's access level or the allowed sites after the change */
       detail: string | null;

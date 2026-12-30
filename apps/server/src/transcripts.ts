@@ -53,14 +53,14 @@ export const TRANSCRIPT_DELAY_MS = 5 * MINUTE_MS;
 const TRANSCRIPT_MESSAGES = 100;
 
 /**
- * The chat messages of a conversation after a position, as a transcript holds them. A free trial's
- * transcript leaves out outbound messages, which it may not send by email.
+ * The chat messages of a conversation after a position, as a transcript holds them. With
+ * `onlyReplies`, it leaves out outbound messages, which the workspace may not send by email now.
  */
 const transcriptRange = (
   workspaceId: string,
   conversationId: string,
   after: bigint | null,
-  isFromTrial = false,
+  onlyReplies = false,
 ) =>
   and(
     eq(message.workspaceId, workspaceId),
@@ -68,7 +68,7 @@ const transcriptRange = (
     after === null ? undefined : gt(message.seq, after),
     isChat(),
     isNull(message.deletedAt),
-    isFromTrial ? isNotOutbound() : undefined,
+    onlyReplies ? isNotOutbound() : undefined,
   );
 
 /** How many messages a range has, its last one, and whether someone on the team wrote in it. */
@@ -203,7 +203,7 @@ export async function transcriptPlan(
   visitorId: string,
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
-  isFromTrial: boolean,
+  onlyReplies: boolean,
 ): Promise<AlertPlan | null> {
   const { workspaceId, conversationId, messageId, eventSeq } = row;
   const [state] = await tx
@@ -223,7 +223,7 @@ export async function transcriptPlan(
   if (await emailStopped(tx, workspaceId, state.email)) return null;
   if ((await sentToday(tx, workspaceId, visitorId)).length >= VISITOR_EMAILS_PER_DAY) return null;
   const after = state.fromClose ? state.sentSeq : null;
-  const range = transcriptRange(workspaceId, conversationId, after, isFromTrial);
+  const range = transcriptRange(workspaceId, conversationId, after, onlyReplies);
   const stats = await rangeStats(tx, range);
   if (state.fromClose && !stats.replied) return null;
   // The key share lock makes an edit wait until this transcript's range is recorded, as for a reply

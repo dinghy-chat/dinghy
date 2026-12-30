@@ -30,6 +30,7 @@ import { type SetupAnswers, widgetSnippet, writePushKeys } from "./install.ts";
 import { testMail, twoFactorOffMail } from "./letter.ts";
 import { createSignals } from "./live.ts";
 import { createMailer } from "./mailer.ts";
+import { allowEmails } from "./sender-events.ts";
 import { type ObjectStore, storeFromConfig } from "./storage.ts";
 import { setSuspended, signalSuspension } from "./suspension.ts";
 import { exportArchive, ImportError, importArchive } from "./transfer.ts";
@@ -49,7 +50,7 @@ function printLink(url: string, email: string): void {
 
 /** The commands that run with the admin's settings, in the migrate service. */
 export async function adminCommand(
-  command: "signups" | "workspaces" | "suspend" | "unsuspend" | "free" | "demo",
+  command: "signups" | "workspaces" | "suspend" | "unsuspend" | "allow-emails" | "free" | "demo",
   args: string[],
 ): Promise<number> {
   const admin = await adminSettings();
@@ -64,6 +65,8 @@ export async function adminCommand(
     case "suspend":
     case "unsuspend":
       return suspendCommand(admin, args, command === "suspend");
+    case "allow-emails":
+      return allowEmailsCommand(admin, args);
     case "free":
       return freeCommand(admin, args);
     case "demo":
@@ -116,6 +119,20 @@ async function suspendCommand(
         : `Suspended ${workspaceId}. Without VALKEY_URL, its open chats close within 15 minutes.`
       : `Lifted the suspension of ${workspaceId}.`,
   );
+  return 0;
+}
+
+async function allowEmailsCommand({ withOwner }: AdminSettings, args: string[]): Promise<number> {
+  const [workspaceId] = args;
+  if (workspaceId === undefined || args.length > 1 || !z.uuid().safeParse(workspaceId).success) {
+    console.error(USAGE);
+    return 2;
+  }
+  if (!(await withOwner((client) => allowEmails(client, workspaceId)))) {
+    console.error(`No workspace has the ID ${workspaceId}.`);
+    return 1;
+  }
+  console.log(`Lifted the email limits of ${workspaceId}.`);
   return 0;
 }
 

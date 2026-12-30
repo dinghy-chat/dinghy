@@ -1008,6 +1008,7 @@ const ROUTES: Route[] = [
     at("/email-inbox"),
     (): Answer<"emailInbox"> => ({ isAvailable: true, address: settings.inboxAddress }),
   ],
+  ["GET", at("/sender-address"), (): Answer<"senderAddress"> => settings.senderAddress],
   ["GET", at("/api-keys"), (): Answer<"apiKeys"> => ({ apiKeys: settings.apiKeys })],
   ["GET", at("/webhooks"), (): Answer<"webhooks"> => ({ webhooks: settings.webhooks })],
   [

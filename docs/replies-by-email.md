@@ -14,7 +14,7 @@ Each email to a visitor then has its own reply address, `reply+<workspace>.<toke
 
 Other mail providers post their own formats, so they need an adapter that turns their post into the forwarder's.
 
-The same receiver handles [support email](operator-guide.md#support-email). An owner or admin creates an address in **Settings > Workspace** and forwards the team's support email to it. Dinghy groups messages by sender. Forwarded email can still show the original mailbox in `To`. Include the Dinghy address in `Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`. The Worker below uses the first one. To prevent loops, Dinghy ignores mail sent from `MAIL_FROM` to the support address.
+The same receiver handles [support email](operator-guide.md#support-email). An owner or admin creates an address in **Settings > Workspace** and forwards the team's support email to it. Dinghy groups messages by sender. Forwarded email can still show the original mailbox in `To`. Include the Dinghy address in `Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`. The Worker below uses the first one. To prevent loops, Dinghy ignores mail sent from `MAIL_FROM`, or from the team's own [sender address](operator-guide.md#sender-address), to the support address.
 
 ## Receive replies through Cloudflare
 

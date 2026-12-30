@@ -39,6 +39,9 @@ import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
 import type { Push } from "./push.ts";
+import { checkSenders } from "./sender-address.ts";
+import { senderReference } from "./sender-events.ts";
+import type { ShipmailSender } from "./shipmail-sending.ts";
 import { rollUpHours } from "./site-hours.ts";
 import {
   type ClaimedDeletion,
@@ -106,6 +109,8 @@ interface WorkerOptions {
   secret: string;
   /** The domain of reply addresses. Without it, emails to visitors take no replies. */
   inboundDomain?: string | undefined;
+  /** Sends from the teams' own addresses. Without it, every email comes from the server's own. */
+  shipmail?: ShipmailSender | undefined;
   /** Sweeps the Shipmail mailbox for replies still to come in. Without it, Shipmail is off. */
   sweepMailbox?: ((stopping: AbortSignal) => Promise<void>) | undefined;
   /** How often the subscription lifecycle and the purge of deleted workspaces run. */
@@ -151,6 +156,8 @@ const PRUNE_EVERY_MS = 60 * MINUTE_MS;
 const LIFECYCLE_EVERY_MS = MINUTE_MS;
 /** How often the site's hours go from Valkey to Postgres, which is how far behind Postgres can be. */
 const ROLL_UP_EVERY_MS = MINUTE_MS;
+/** How often Shipmail is asked about the teams' domains, as often as it checks a new one's DNS. */
+const CHECK_SENDERS_EVERY_MS = 5 * MINUTE_MS;
 const MAIL_TIMEOUT_MS = 20_000;
 /** How long an idle loop waits before it looks again, unless a wake ends the wait. */
 const POLL_MS = 2000;
@@ -240,6 +247,7 @@ export function startWorker({
   publicUrl,
   secret,
   inboundDomain,
+  shipmail,
   sweepMailbox,
   lifecycleMs = LIFECYCLE_EVERY_MS,
   pollMs = POLL_MS,
@@ -284,9 +292,38 @@ export function startWorker({
   const hooksIdle = idleWait(stopping.signal);
   const importsIdle = idleWait(stopping.signal);
 
+  /** Sends a visitor's email from the team's own address, and says whether it went. */
+  const sendFromOwnAddress = async (
+    row: ClaimedDelivery,
+    plan: Extract<AlertPlan, { channel: "email" }>,
+    headers: Record<string, string> | undefined,
+  ): Promise<boolean> => {
+    // The last try goes from the server's address, so an outage at Shipmail loses no email.
+    if (shipmail === undefined || !plan.from || !plan.carries) return false;
+    if (row.attempts >= MAX_ATTEMPTS) return false;
+    const mail = {
+      from: plan.from,
+      to: plan.to,
+      subject: plan.subject,
+      body: plan.text,
+      html: plan.html ?? "",
+      headers,
+      replyTo: plan.replyTo,
+      reference: senderReference(row.workspaceId, row.id, plan.carries.toSeq),
+    };
+    const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(mailTimeoutMs)]);
+    if ((await shipmail.send(mail, signal)) === "sent") return true;
+    logger.warn(
+      { workspaceId: row.workspaceId },
+      "Shipmail refused an email from a team's address",
+    );
+    return false;
+  };
+
   const send = async (
+    row: ClaimedDelivery,
     plan: Exclude<AlertPlan, { channel: "later" }>,
-  ): Promise<"sent" | "skipped"> => {
+  ): Promise<"sent" | "sent_from_own_address" | "skipped"> => {
     if (plan.channel === "push") {
       const result = await sendToOperator(
         db,
@@ -309,6 +346,7 @@ export function startWorker({
             "list-unsubscribe": `<${plan.stopUrl}>`,
             "list-unsubscribe-post": "List-Unsubscribe=One-Click",
           };
+    if (await sendFromOwnAddress(row, plan, headers)) return "sent_from_own_address";
     await bounded.send(plan.to, plan.subject, plan.text, {
       html: plan.html,
       headers,
@@ -343,13 +381,17 @@ export function startWorker({
         secret,
         uploadsOrigin: uploads?.origin ?? publicUrl,
         inboundDomain,
+        hasOwnSenders: shipmail !== undefined,
       });
       if (plan?.channel === "later") {
         if (plan.isTrialFull) await tellTrialFull(row.workspaceId, plan.until);
         await postponeDelivery(db, row, plan.until);
         return;
       }
-      await finishDelivery(db, row, plan === null ? "skipped" : await send(plan));
+      const outcome = plan === null ? "skipped" : await send(row, plan);
+      if (outcome === "sent_from_own_address") {
+        await finishDelivery(db, row, "sent", { fromOwnAddress: true });
+      } else await finishDelivery(db, row, outcome);
       tellReceipts(row);
     } catch (err) {
       if (stopping.signal.aborted) {
@@ -632,6 +674,7 @@ export function startWorker({
     let pruneAt = 0;
     let lifecycleAt = 0;
     let rollUpAt = 0;
+    let checkSendersAt = 0;
     let purging = false;
     while (!stopping.signal.aborted) {
       startStep("file deletions", deleteFiles);
@@ -653,6 +696,12 @@ export function startWorker({
       if (valkey !== undefined && Date.now() >= rollUpAt) {
         rollUpAt = Date.now() + ROLL_UP_EVERY_MS;
         await stage("site hours", () => rollUpHours(db, valkey));
+      }
+      if (shipmail !== undefined && Date.now() >= checkSendersAt) {
+        checkSendersAt = Date.now() + CHECK_SENDERS_EVERY_MS;
+        startStep("sender addresses", () =>
+          checkSenders({ db, shipmail, mailer: bounded, logger, publicUrl }),
+        );
       }
       // One batch a pass, so a large workspace's purge never holds up the other stages. Its uploads
       // go through the deletions above, and the purge keeps the workspace row until they are done.

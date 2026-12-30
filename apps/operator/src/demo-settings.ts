@@ -19,6 +19,7 @@ import type {
   ListedWebhook,
   OperatorAppearance,
   PendingInvite,
+  SenderAddress,
   SuggestedReply,
   WebhookDelivery,
 } from "./api.ts";
@@ -326,6 +327,39 @@ export const history: AuditEntry[] = [
 
 /** The address has the server's own form: the workspace, then a random part. */
 export const inboxAddress = `reply+${WORKSPACE_ID.replaceAll("-", "")}.7k2m9x4q1w8e3r6t5y0u2i4o7@in.harborcoffee.example`;
+
+export const senderAddress: SenderAddress = {
+  isAvailable: true,
+  isRestricted: false,
+  sender: {
+    address: "support@chat.harborcoffee.example",
+    name: harbor.WORKSPACE_NAME,
+    status: "ready",
+    records: [
+      {
+        type: "TXT",
+        host: "shipmail._domainkey.chat.harborcoffee.example",
+        value: "v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC7",
+        priority: null,
+        isFound: true,
+      },
+      {
+        type: "MX",
+        host: "bounce.chat.harborcoffee.example",
+        value: "feedback-smtp.eu-central-1.amazonses.com",
+        priority: 10,
+        isFound: true,
+      },
+      {
+        type: "TXT",
+        host: "bounce.chat.harborcoffee.example",
+        value: "v=spf1 include:amazonses.com -all",
+        priority: null,
+        isFound: true,
+      },
+    ],
+  },
+};
 
 export const imports: ImportJob[] = [
   {
