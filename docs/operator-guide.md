@@ -497,9 +497,9 @@ This applies to Dinghy Cloud only. A self-hosted server has no billing.
 
 ### Free trial
 
-A new account gets one free trial of 14 days, on any plan and with no card. If you already pay for a workspace, a new one starts with a payment. The trial starts when you select **Start free trial** and finish the Stripe page. **Settings > Billing** shows the day it ends.
+A new account gets one free trial of 14 days, on any plan. No credit card is required. If you already pay for a workspace, a new one starts with a payment. The trial starts when you select **Start free trial** and finish the Stripe page. **Settings > Billing** shows the day it ends.
 
-To keep the chat after the trial, select **Add a payment method** in **Billing** before that day. Your first payment is then on the day the trial ends. If you add none, the subscription ends, Stripe charges nothing, and the workspace becomes read-only, as below.
+To keep the chat after the trial, select **Add a payment method** in **Billing** before that day. In the last 3 days, a banner above the inbox reminds the owners who have not added one. Your first payment is then on the day the trial ends. If you add none, the subscription ends, Stripe charges nothing, and the workspace becomes read-only, as below.
 
 Until the first payment succeeds, the workspace has these limits:
 
@@ -516,7 +516,7 @@ An owner has a **Billing** page in **Settings**. It shows the plan, its price an
 
 If a payment fails, the workspace keeps working for 7 days, and the owners get emails about it. A banner asks the owner to update the card. If no payment succeeds in those 7 days, Dinghy ends the subscription.
 
-When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After the 90 days, Dinghy deletes the workspace and its data.
+When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After a free trial with no payment, the button is **Subscribe**. After the 90 days, Dinghy deletes the workspace and its data.
 
 Deleting a workspace yourself ends its subscription that day, with no refund.
 

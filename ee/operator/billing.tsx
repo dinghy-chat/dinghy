@@ -36,8 +36,17 @@ const STATE_TEXT: Record<BillingState["state"], TextId> = {
   read_only: "billingReadOnly",
 };
 
+const day = (date: string) =>
+  new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
 const withDate = (id: TextId, date: string | null) =>
-  t(id, { date: date === null ? "" : new Date(date).toLocaleDateString() });
+  t(id, { date: date === null ? "" : day(date) });
+
+/** The days until a trial's end, with the last one counted whole. */
+const daysLeft = (date: string | null) =>
+  date === null ? 0 : Math.ceil((new Date(date).getTime() - Date.now()) / 86_400_000);
+/** The inbox asks for a payment method in the trial's last days. */
+const TRIAL_WARNING_DAYS = 3;
 
 /**
  * The owner's billing state, on a server with billing on. Null until it loads, or for others. A
@@ -68,6 +77,7 @@ function PayButton({
   className,
   submitLabel = "payButton",
   changePlan = false,
+  isTrial = false,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
@@ -77,6 +87,8 @@ function PayButton({
   /** The button under the plans, before Checkout. */
   submitLabel?: TextId;
   changePlan?: boolean;
+  /** Checkout starts a free trial. */
+  isTrial?: boolean;
 }) {
   const [error, setError] = useState<TextId | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,7 +132,7 @@ function PayButton({
             setError(null);
           }}
         >
-          <PlanChoice value={plan} onChange={setPlan} disabled={busy} />
+          <PlanChoice value={plan} onChange={setPlan} disabled={busy} isTrial={isTrial} />
         </FormDialog>
       ) : (
         <ErrorNote text={error} />
@@ -177,6 +189,7 @@ export function WaitingBanner({
         billing={state ?? { state: "pending", date: null, payWith: "checkout" }}
         label={canTry ? "trialStart" : "turnOnButton"}
         submitLabel={canTry ? "trialStart" : "payButton"}
+        isTrial={canTry}
         className="btn light small"
       />
     </div>
@@ -186,26 +199,62 @@ export function WaitingBanner({
 const hasEnded = (billing: BillingState) =>
   billing.state === "ending" && billing.payWith === "checkout";
 
+/** Asks for a payment method in the last days of a trial that has none. */
+function TrialEndBanner({
+  api,
+  workspaceId,
+  billing,
+}: {
+  api: WorkspaceApi;
+  workspaceId: string;
+  billing: BillingState;
+}) {
+  const details = useLoad(() => api.billingDetails(), [api]);
+  if (details.data?.hasPaymentMethod !== false) return null;
+  return (
+    <div className="banner billing-banner" role="status">
+      <span>{withDate("trialEndsSoon", billing.date)}</span>
+      <PayButton
+        api={api}
+        workspaceId={workspaceId}
+        billing={billing}
+        label="billingAddMethod"
+        className="btn light small"
+      />
+    </div>
+  );
+}
+
 /** Above the inbox for a read-only workspace or an owner who needs to pay. */
 export function BillingBanner({
   api,
   workspaceId,
   readOnly,
+  isTrial,
   billing,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
   readOnly: boolean;
+  /** Had a free trial and no payment yet. */
+  isTrial: boolean;
   billing: BillingState | null;
 }) {
+  if (billing?.state === "trial" && daysLeft(billing.date) <= TRIAL_WARNING_DAYS) {
+    return <TrialEndBanner api={api} workspaceId={workspaceId} billing={billing} />;
+  }
   if (
     billing &&
     (billing.state === "read_only" || billing.state === "payment_failed" || hasEnded(billing))
   ) {
     const message = hasEnded(billing)
-      ? "billingEnded"
+      ? isTrial
+        ? "trialEnded"
+        : "billingEnded"
       : billing.state === "read_only"
-        ? "readOnlyBanner"
+        ? isTrial
+          ? "trialEndedBanner"
+          : "readOnlyBanner"
         : "paymentFailedBanner";
     return (
       <div className="banner billing-banner" role="status">
@@ -214,7 +263,9 @@ export function BillingBanner({
           api={api}
           workspaceId={workspaceId}
           billing={billing}
-          label={billing.payWith === "checkout" ? "payAgain" : "updateCard"}
+          label={
+            billing.payWith === "portal" ? "updateCard" : isTrial ? "trialSubscribe" : "payAgain"
+          }
           className="btn light small"
         />
       </div>
@@ -223,7 +274,7 @@ export function BillingBanner({
   if (!readOnly) return null;
   return (
     <div className="banner billing-banner" role="status">
-      {t("readOnlyMember")}
+      {t(isTrial ? "trialEndedMember" : "readOnlyMember")}
     </div>
   );
 }
@@ -261,13 +312,14 @@ function perPeriod({ interval, intervalCount }: NonNullable<BillingDetails["pric
   return intervalCount === 1 ? t(text.one) : t(text.many, { count: String(intervalCount) });
 }
 
-const day = (date: string) =>
-  new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-
 /** What the owner can do about the plan now: manage it, fix the card or pay again. */
-function planAction(billing: BillingState, hasPaymentMethod: boolean | null): TextId | null {
+function planAction(
+  billing: BillingState,
+  hasPaymentMethod: boolean | null,
+  isTrial: boolean,
+): TextId | null {
   if (billing.state === "pending" || billing.state === "free") return null;
-  if (billing.payWith === "checkout") return "payAgain";
+  if (billing.payWith === "checkout") return isTrial ? "trialSubscribe" : "payAgain";
   if (billing.state === "trial") {
     return hasPaymentMethod === false ? "billingAddMethod" : "billingManage";
   }
@@ -279,22 +331,54 @@ function PlanCard({
   api,
   workspaceId,
   billing,
+  isTrial,
   price,
   hasPaymentMethod,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
   billing: BillingState;
+  /** Had a free trial and no payment yet. */
+  isTrial: boolean;
   price: BillingDetails["price"];
   /** Null until Stripe answers. */
   hasPaymentMethod: boolean | null;
 }) {
   const chip = STATE_CHIP[billing.state];
-  const action = planAction(billing, hasPaymentMethod);
-  const isTrial = billing.state === "trial";
+  const action = planAction(billing, hasPaymentMethod, isTrial);
+  const inTrial = billing.state === "trial";
+  const left = inTrial ? daysLeft(billing.date) : 0;
   // The main button is then the one that keeps the chat on after the trial.
   const needsMethod = action === "billingAddMethod";
-  const changeablePlan = billing.state === "active" || isTrial ? billing.plan : null;
+  const changeablePlan = billing.state === "active" || inTrial ? billing.plan : null;
+  const state = hasEnded(billing)
+    ? isTrial
+      ? "trialEnded"
+      : "billingEnded"
+    : billing.state === "read_only" && isTrial
+      ? "trialEndedExport"
+      : STATE_TEXT[billing.state];
+  const change = changeablePlan && (
+    <PayButton
+      key="change"
+      api={api}
+      workspaceId={workspaceId}
+      billing={billing}
+      changePlan
+      label="changePlan"
+      className={needsMethod ? "pill" : "pill dark"}
+    />
+  );
+  const pay = action !== null && (
+    <PayButton
+      key="pay"
+      api={api}
+      workspaceId={workspaceId}
+      billing={billing}
+      label={action}
+      className={changeablePlan && !needsMethod ? "pill" : "pill dark"}
+    />
+  );
   return (
     <section className="plan-card" aria-labelledby="plan-name">
       <div className="plan-top">
@@ -302,45 +386,35 @@ function PlanCard({
           <p className="plan-eyebrow">{t("billingPlanLabel")}</p>
           <h3 id="plan-name">{planName(billing.plan ?? "cloud")}</h3>
         </div>
-        <span className={`chip ${chip.tone}`}>{t(chip.text)}</span>
+        <span className={`chip ${chip.tone}`}>
+          {left === 1
+            ? t("billingChipTrialDay")
+            : left > 1
+              ? t("billingChipTrialDays", { count: String(left) })
+              : t(chip.text)}
+        </span>
       </div>
       {billing.state !== "free" && price !== null && (
         <p className="plan-price">
           <strong className="plan-amount">{formatMoney(price)}</strong>
-          <span>{perPeriod(price)}</span>
+          <span>
+            {inTrial ? t("billingAfterTrial", { period: perPeriod(price) }) : perPeriod(price)}
+          </span>
         </p>
       )}
       {changeablePlan && <ComparePlans current={changeablePlan} />}
       <div className="plan-event">
         <p className="plan-state">
-          {withDate(hasEnded(billing) ? "billingEnded" : STATE_TEXT[billing.state], billing.date)}
-          {isTrial &&
+          {withDate(state, billing.date)}
+          {inTrial &&
             hasPaymentMethod !== null &&
             ` ${t(hasPaymentMethod ? "billingTrialPays" : "billingTrialAddMethod")}`}
         </p>
-        {isTrial && (
+        {inTrial && (
           <p className="hint">{t("billingTrialLimits", { storageGB: TRIAL_STORAGE_GB })}</p>
         )}
         {action !== null && (
-          <div className="actions">
-            {changeablePlan && (
-              <PayButton
-                api={api}
-                workspaceId={workspaceId}
-                billing={billing}
-                changePlan
-                label="changePlan"
-                className={needsMethod ? "pill" : "pill dark"}
-              />
-            )}
-            <PayButton
-              api={api}
-              workspaceId={workspaceId}
-              billing={billing}
-              label={action}
-              className={changeablePlan && !needsMethod ? "pill" : "pill dark"}
-            />
-          </div>
+          <div className="actions">{needsMethod ? [pay, change] : [change, pay]}</div>
         )}
       </div>
     </section>
@@ -446,7 +520,7 @@ export function BillingPage({
   workspaceId: string;
   /** The inbox's copy of the billing state, which its live events load again. Null until it loads. */
   inboxBilling: BillingState | null;
-  /** In a free trial that has not been paid yet. */
+  /** Had a free trial and no payment yet. */
   isTrial: boolean;
   usage: ReactNode;
 }) {
@@ -479,6 +553,7 @@ export function BillingPage({
           api={api}
           workspaceId={workspaceId}
           billing={latest}
+          isTrial={isTrial}
           price={details.data?.price ?? null}
           hasPaymentMethod={details.data?.hasPaymentMethod ?? null}
         />

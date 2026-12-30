@@ -63,7 +63,7 @@ For ten or twenty people, check LiveChat's reports, routing and integrations.
 
 Dinghy Cloud is $9 a month for the workspace, up to 5 people. Your third or fifth person costs nothing. And your history doesn't stop at 60 days.
 
-Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. On Dinghy Cloud, the first 14 days are free, with no card, and you can cancel anytime.
+Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. On Dinghy Cloud, the first 14 days are free, with no credit card required, and you can cancel anytime.
 
 ## Moving over
 

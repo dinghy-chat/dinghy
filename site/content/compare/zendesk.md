@@ -55,7 +55,7 @@ Zendesk prices are from [Zendesk’s pricing page](https://www.zendesk.com/prici
 
 ## What Dinghy does differently
 
-Dinghy Cloud is $9 a month for the workspace, up to 5 people. No per-agent price, no AI billing. The first 14 days are free, with no card, and you can cancel anytime. Change the widget in Settings > Appearance, then invite your team. If you want AI answers, connect your own agent. Its replies wait as drafts for a person to send.
+Dinghy Cloud is $9 a month for the workspace, up to 5 people. No per-agent price, no AI billing. The first 14 days are free, with no credit card required, and you can cancel anytime. Change the widget in Settings > Appearance, then invite your team. If you want AI answers, connect your own agent. Its replies wait as drafts for a person to send.
 
 ## Moving over
 

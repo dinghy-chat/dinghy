@@ -1,7 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 /** @jsxImportSource react */
 import { type TextId, t } from "../../apps/operator/src/text.ts";
-import { CLOUD_CONTACT, PLAN_IDS, PLANS, type Plan } from "../plans.ts";
+import { CLOUD_CONTACT, PLAN_IDS, PLANS, type Plan, TRIAL_DAYS } from "../plans.ts";
 import { formatMoney } from "./money.ts";
 
 export type { Plan } from "../plans.ts";
@@ -54,18 +54,56 @@ function PlanSummary({ plan, current = false }: { plan: Plan; current?: boolean 
   );
 }
 
+/** The day a trial that starts now ends. */
+const trialEnd = () =>
+  new Date(Date.now() + TRIAL_DAYS * 86_400_000).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+  });
+
+/** What the plan costs now and after the trial. */
+export function TrialCost({ plan }: { plan: Plan }) {
+  return <p className="hint">{t("trialCost", { date: trialEnd(), price: monthlyPrice(plan) })}</p>;
+}
+
+/** What happens today, before the trial ends and on its last day. */
+export function TrialSteps({ plan }: { plan: Plan }) {
+  const date = trialEnd();
+  return (
+    <section className="trial-steps" aria-labelledby="trial-steps">
+      <h2 id="trial-steps">{t("trialSteps")}</h2>
+      <ol>
+        <li>
+          <strong>{t("trialToday")}</strong>
+          <p>{t("trialTodayText")}</p>
+        </li>
+        <li>
+          <strong>{t("trialBefore", { date })}</strong>
+          <p>{t("trialBeforeText")}</p>
+        </li>
+        <li>
+          <strong>{date}</strong>
+          <p>{t("trialEndText", { price: monthlyPrice(plan) })}</p>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 export function PlanChoice({
   value,
   onChange,
   disabled,
+  isTrial = false,
 }: {
   value: Plan;
   onChange(plan: Plan): void;
   disabled: boolean;
+  isTrial?: boolean;
 }) {
   return (
     <fieldset className="cloud-choices" disabled={disabled}>
-      <legend>{t("choosePlan")}</legend>
+      <legend>{t(isTrial ? "choosePlanTrial" : "choosePlan")}</legend>
       {PLAN_IDS.map((plan) => (
         <label key={plan} className="cloud-choice">
           <input

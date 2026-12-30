@@ -1526,11 +1526,30 @@ const en = {
     "A live chat for your website. Your visitors write, and your team answers from one inbox.",
   haveAccount: "I already have an account",
   trialTitle: "Start your free trial",
-  trialHelp:
-    "Free for {days} days, with no card. You pay only if you add a payment method before the trial ends.",
+  trialHelp: "Free for {days} days. No credit card required.",
+  trialPlanHelp: "Try {plan} free for {days} days. No credit card required.",
+  trialReady: "{name} is set up. Try it free for {days} days, no credit card required.",
+  trialCost: "You pay $0 today. From {date}, it's {price} a month if you add a payment method.",
   trialStart: "Start free trial",
+  trialSteps: "How the free trial works",
+  trialToday: "Today",
+  trialTodayText: "You get the inbox and the chat for your site. You pay $0.",
+  trialBefore: "Before {date}",
+  trialBeforeText: "To keep the chat after the trial, add a payment method on the Billing page.",
+  trialEndText:
+    "Your first payment is {price} plus any tax. If you added no payment method, we charge nothing and the chat turns off.",
   trialEmailsWait:
-    "Your free trial sent its emails to visitors for today. Replies that go by email wait until {date}. This limit ends with your first payment.",
+    "Your free trial reached today's limit of 100 emails to visitors. The other replies go out after {date}. The limit ends with your first payment.",
+  trialEndsSoon:
+    "Your free trial ends on {date}. Add a payment method to keep the chat on your site.",
+  trialEnded: "Your free trial has ended. Subscribe to turn the chat back on.",
+  trialEndedBanner:
+    "Your free trial has ended, so the chat is off. Subscribe before {date} to keep this workspace.",
+  trialEndedExport:
+    "Your free trial has ended, so the chat is off. Subscribe before {date} to keep this workspace. Until then, you can read every conversation and export your data.",
+  trialEndedMember:
+    "The free trial has ended, so the chat is off. You can still read conversations. Ask a workspace owner to subscribe.",
+  trialSubscribe: "Subscribe",
   payTitle: "Activate your workspace",
   payHelp:
     'Activate this workspace from $9 per month. Select "Pay on Stripe" to enter your payment details.',
@@ -1541,17 +1560,19 @@ const en = {
   checkoutRetryLater: "Dinghy could not open Stripe. Try again in a few minutes.",
   payInProgress:
     "A payment is already in progress. If you finished paying, wait a moment and reload this page.",
-  payPending: "Waiting for Stripe to confirm...",
+  payPending: "This takes a few seconds.",
   payStillProcessing: "Stripe has not confirmed yet. Reload this page in a minute.",
   reload: "Reload",
   crashedTitle: "This page stopped",
   crashedText: "Dinghy may have just updated. Reload the page to continue.",
   billingActive: "Active. Renews on {date}.",
-  billingTrial: "Your free trial runs until {date}.",
-  billingTrialAddMethod: "Add a payment method before then to keep visitor chat available.",
+  billingTrial: "Your free trial ends on {date}.",
+  billingTrialAddMethod:
+    "Add a payment method before then to keep the chat on your site. We charge nothing until that day.",
   billingTrialPays: "Your first payment is on that day.",
   billingTrialLimits:
-    "Until your first payment, you have {storageGB} GB for files and 100 emails to visitors a day, and campaigns send no email.",
+    "Until your first payment, you get {storageGB} GB of files and 100 emails to visitors a day. Campaigns show on your site but don't go out by email.",
+  billingAfterTrial: "{period} after the trial",
   billingAddMethod: "Add a payment method",
   teamChanged: "Someone left one of your workspaces just now. Try again.",
   billingUnavailable: "A subscription could not be canceled, so nothing was deleted. Try again.",
@@ -1571,11 +1592,12 @@ const en = {
   billingPlus: "Cloud Plus",
   billingBusiness: "Cloud Business",
   choosePlan: "Choose a monthly plan",
+  choosePlanTrial: "Choose a plan to try",
   planCapacity: "{operators} teammates · {storageGB} GB of files",
   planPrice: "{price}/month",
   comparePlans: "Compare Cloud plans",
   contactUs: "Contact us",
-  beyondBusiness: "Need more than {operators} teammates or {storageGB} GB of storage?",
+  beyondBusiness: "More than {operators} teammates or {storageGB} GB?",
   teamAtCapacity: "To free a place, remove a teammate or cancel a pending invite.",
   planChangeHelp:
     "Stripe shows the upgrade cost before you pay. A smaller plan starts at your next renewal. Existing members and files stay. You can add people or files only when they fit.",
@@ -1593,6 +1615,8 @@ const en = {
   billingChipFree: "Free",
   billingChipActive: "Active",
   billingChipTrial: "Free trial",
+  billingChipTrialDay: "1 day left",
+  billingChipTrialDays: "{count} days left",
   billingChipEnding: "Canceled",
   billingChipFailed: "Payment failed",
   billingChipReadOnly: "Read-only",
@@ -1623,7 +1647,7 @@ const en = {
     "Visitor chat is not available yet. We'll email {email} when you can activate this workspace.",
   waitingBannerShort: "Visitor chat is not available yet. We'll email you when it is ready.",
   turnOnBanner: "Activate this workspace from $9 per month",
-  turnOnTrial: "Try this workspace free for {days} days, with no card",
+  turnOnTrial: "Try this workspace free for {days} days. No credit card required.",
   turnOnButton: "Continue to payment",
   turnOnMember:
     "This workspace is ready to activate. Ask a workspace owner to start its subscription.",

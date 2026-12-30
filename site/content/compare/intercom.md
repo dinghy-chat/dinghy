@@ -65,7 +65,7 @@ See [Intercom’s annual rates](https://www.intercom.com/pricing), [monthly rate
 
 ## What Dinghy does differently
 
-Intercom's bill grows with every seat, and with every Fin outcome if you use Fin. Dinghy Cloud is $9 a month for the workspace, up to 5 people. Your second support person costs nothing. The first 14 days are free, with no card, and you can cancel anytime.
+Intercom's bill grows with every seat, and with every Fin outcome if you use Fin. Dinghy Cloud is $9 a month for the workspace, up to 5 people. Your second support person costs nothing. The first 14 days are free, with no credit card required, and you can cancel anytime.
 
 Dinghy has no AI of its own. If you want a bot, connect your own agent through MCP or the API. Its replies wait as drafts until a person sends them, unless you let it send on its own. And you pay your model provider, not me. For the setup, see [Bring your own AI agent](/blog/bring-your-own-ai-agent). It's open source, so you can always leave: export your conversations, contacts and settings to a file and import them into a [self-hosted Dinghy](/open-source-live-chat), which is free.
 

@@ -82,6 +82,6 @@ These are bills for two example months. They leave out taxes and any model bill 
 
 Dinghy Cloud is $9 a month for website chat and a shared inbox for up to five people. [Proactive campaigns](/blog/proactive-live-chat) and site analytics are included. Dinghy has no built-in AI bot, full email inbox or public help center.
 
-The first 14 days are free, with no card, and you can cancel anytime. The software is free to [run on your own server](/blog/self-host-live-chat).
+The first 14 days are free, with no credit card required, and you can cancel anytime. The software is free to [run on your own server](/blog/self-host-live-chat).
 
 Count the seats and add-ons you'll need over the next year. The [comparison table](/compare/) has the same tools for teams of one and five.

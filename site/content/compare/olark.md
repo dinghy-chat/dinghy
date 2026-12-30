@@ -53,7 +53,7 @@ Olark prices are from [Olark’s pricing page](https://www.olark.com/pricing/). 
 
 ## What Dinghy does differently
 
-Dinghy has no AI of its own. Your team answers from a shared inbox, with push alerts on their phones. Connect your own through MCP or the API. Its replies wait as drafts for a person to send, unless you let it send on its own. See [Bring your own AI agent](/blog/bring-your-own-ai-agent). Dinghy Cloud is $9 a month for up to 5 people. The first 14 days are free, with no card, and you can cancel anytime.
+Dinghy has no AI of its own. Your team answers from a shared inbox, with push alerts on their phones. Connect your own through MCP or the API. Its replies wait as drafts for a person to send, unless you let it send on its own. See [Bring your own AI agent](/blog/bring-your-own-ai-agent). Dinghy Cloud is $9 a month for up to 5 people. The first 14 days are free, with no credit card required, and you can cancel anytime.
 
 ## Moving over
 

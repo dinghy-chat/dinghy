@@ -32,7 +32,7 @@ All plans include every feature and unlimited conversations.
 <details id="how-does-cloud-billing-work">
 <summary>How does Cloud billing work?</summary>
 
-The workspace owner chooses a plan at signup. For a new account, the first 14 days are free, with no card. After that, the owner pays through Stripe. Each workspace has a flat monthly price, plus VAT or sales tax where applicable. To change plans, the owner opens **Billing** and selects a new plan in Stripe. When you upgrade, Stripe charges the difference for the rest of the billing period. A smaller plan starts at the next renewal. Cancel anytime.
+The workspace owner chooses a plan at signup. For a new account, the first 14 days are free, with no credit card required. After that, the owner pays through Stripe. Each workspace has a flat monthly price, plus VAT or sales tax where applicable. To change plans, the owner opens **Billing** and selects a new plan in Stripe. When you upgrade, Stripe charges the difference for the rest of the billing period. A smaller plan starts at the next renewal. Cancel anytime.
 
 </details>
 <details id="how-does-the-free-trial-work">
