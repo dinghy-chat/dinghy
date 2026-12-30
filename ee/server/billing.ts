@@ -20,7 +20,7 @@ import {
   stripeSubscription,
 } from "./stripe.ts";
 
-interface BillingKeys {
+export interface BillingKeys {
   secretKey: string;
   webhookSecret: string;
   priceId: string;

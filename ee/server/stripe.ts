@@ -51,6 +51,7 @@ export const stripeSubscription = z
     id: z.string(),
     customer: z.string(),
     status: z.string(),
+    ended_at: z.number().nullish(),
     pause_collection: pause,
     schedule: z.string().nullish(),
     // An unfamiliar survey answer must never prevent billing reconciliation.
