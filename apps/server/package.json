@@ -19,7 +19,7 @@
     "jose": "^6.3.0",
     "marked": "^18.4.4",
     "mmdb-lib": "^3.0.5",
-    "nodemailer": "^10.6.4",
+    "nodemailer": "^11.4.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "postal-mime": "^4.3.0",
