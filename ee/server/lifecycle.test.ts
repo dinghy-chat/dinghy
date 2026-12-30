@@ -1038,6 +1038,32 @@ describe("the subscription lifecycle", () => {
     expect((await row(id(4)))?.readOnlyAt).toEqual(clock);
   });
 
+  test("trials that stay unpaid never fill the batch ahead of a row that is due", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+    for (const n of [1, 2, 3]) {
+      await owner.insert(workspace).values({ ...workspaceKeys(), id: id(n), name: `Row ${n}` });
+      stripe.customers.push(`cus_unpaid_${n}`);
+      await owner.insert(subscription).values({
+        workspaceId: id(n),
+        stripeCustomerId: `cus_unpaid_${n}`,
+        activatedAt: new Date(clock.getTime() - 60 * DAY_MS),
+        // The first two are trials that ended, and a check of them changes nothing.
+        ...(n === 3
+          ? { status: "canceled" }
+          : {
+              status: "active",
+              stripeSubscriptionId: `sub_unpaid_${n}`,
+              trialEndsAt: new Date(clock.getTime() - DAY_MS),
+            }),
+      });
+    }
+    await lifecycle({ batch: 2 });
+    expect((await row(id(3)))?.readOnlyAt).toBeNull();
+    clock = new Date(clock.getTime() + 11 * 60_000);
+    await lifecycle({ batch: 2 });
+    expect((await row(id(3)))?.readOnlyAt).toEqual(clock);
+  });
+
   test("an email that reaches one owner is sent, and a bad address never repeats it", async () => {
     const paid = await paidWorkspace();
     // A second owner whose address the mail server rejects.

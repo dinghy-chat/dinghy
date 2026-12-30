@@ -358,7 +358,8 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       .where(
         and(or(isNull(subscription.claimedUntil), lt(subscription.claimedUntil, now)), dueBy(now)),
       )
-      .orderBy(subscription.workspaceId)
+      // An unpaid trial stays due, so the rows that waited longest go first.
+      .orderBy(sql`${subscription.claimedUntil} asc nulls first`, subscription.workspaceId)
       .limit(batch)
       .for("update", { skipLocked: true });
     if (rows.length > 0) {

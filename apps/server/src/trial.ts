@@ -2,11 +2,11 @@
 // without these limits anyone could use it to email strangers from Dinghy's address. A self-hosted
 // workspace has no subscription, so none of this applies to it.
 
-import { and, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { alertDelivery, conversation, invite, message, subscription } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { recordBillingChange } from "./messages.ts";
-import { DAY_MS } from "./time.ts";
+import { DAY_MS, MINUTE_MS } from "./time.ts";
 
 /** The emails to visitors that a trial sends in a day: replies and transcripts together. */
 export const TRIAL_VISITOR_EMAILS_PER_DAY = 100;
@@ -126,7 +126,9 @@ export async function releaseTrialEmails(tx: Transaction, workspaceId: string): 
         eq(alertDelivery.workspaceId, workspaceId),
         isNotNull(alertDelivery.visitorId),
         isNull(alertDelivery.finishedAt),
-        eq(alertDelivery.nextAttemptAt, row.resetAt),
+        // A reply behind a transcript that waits is due up to a minute after it.
+        gte(alertDelivery.nextAttemptAt, row.resetAt),
+        lte(alertDelivery.nextAttemptAt, new Date(row.resetAt.getTime() + MINUTE_MS)),
       ),
     );
 }

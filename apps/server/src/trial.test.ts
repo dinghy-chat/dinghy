@@ -292,6 +292,10 @@ test("a trial's emails past the day's number wait, and the inbox hears until whe
   expect(row?.until?.getTime()).toBeGreaterThan(Date.now() + 22 * 3_600_000);
   expect(await lastEvent()).toBe(before + 1);
 
+  // Another reply waits behind a transcript, a little after it.
+  await owner
+    .update(alertDelivery)
+    .set({ nextAttemptAt: sql`${alertDelivery.nextAttemptAt} + interval '30 seconds'` });
   // The first payment ends the limit, and the waiting email goes at once.
   await payFirst();
   await withWorkspace(workerDb, space.id, (tx) => releaseTrialEmails(tx, space.id));

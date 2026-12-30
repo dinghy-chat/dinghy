@@ -266,6 +266,7 @@ export function Settings({
             api={api}
             workspaceId={workspaceId}
             inboxBilling={billing}
+            isTrial={isTrial}
             usage={usage !== null && <PlanRow usage={usage} workspaceId={workspaceId} />}
           />
         );

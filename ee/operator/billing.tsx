@@ -439,12 +439,15 @@ export function BillingPage({
   api,
   workspaceId,
   inboxBilling,
+  isTrial,
   usage,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
   /** The inbox's copy of the billing state, which its live events load again. Null until it loads. */
   inboxBilling: BillingState | null;
+  /** In a free trial that has not been paid yet. */
+  isTrial: boolean;
   usage: ReactNode;
 }) {
   // The page reads the state when it opens, and the inbox's live events bring each change after.
@@ -458,8 +461,8 @@ export function BillingPage({
   useEffect(() => {
     if (loaded.data !== null) setLatest(loaded.data);
   }, [loaded.data]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change refreshes the displayed price and limits.
-  const details = useLoad(() => api.billingDetails(), [api, latest?.plan ?? "cloud"]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change or a first payment refreshes the displayed price and invoices.
+  const details = useLoad(() => api.billingDetails(), [api, latest?.plan ?? "cloud", isTrial]);
   return (
     <Page
       title={t("pageBilling")}
