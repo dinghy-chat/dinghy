@@ -1,6 +1,6 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { PLAN_IDS, type Plan } from "../plans.ts";
-import type { RevenueChange } from "../server/admin-report.ts";
+import type { Payment, RevenueChange } from "../server/admin-report.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -36,6 +36,13 @@ export function revenueDays(changes: RevenueChange[], today: string, count: numb
     }
     return { day, plans: { ...plans }, changes: onDay };
   });
+}
+
+/** The money customers paid since a day after refunds, and the refunds alone. */
+export function receivedSince(payments: Payment[], from: string) {
+  const amounts = payments.filter(({ day }) => day >= from).map(({ usd }) => usd);
+  const sum = (some: number[]) => toCents(some.reduce((total, usd) => total + usd, 0));
+  return { net: sum(amounts), refunded: -sum(amounts.filter((usd) => usd < 0)) };
 }
 
 /** The top of a scale whose middle is a whole number too. */

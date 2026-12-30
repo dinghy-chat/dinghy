@@ -18,9 +18,9 @@ export type CloudReport = Json<ServerReport>;
 export type Customer = CloudReport["teams"][number];
 export type CloudDay = CloudReport["now"];
 
-/** "$9", or "$7.50" for an amount with cents. */
+/** "$9", "−$9", or "$7.50" for an amount with cents. */
 export const usd = (amount: number) =>
-  `$${amount.toLocaleString("en-US", {
+  `${amount < 0 ? "−" : ""}$${Math.abs(amount).toLocaleString("en-US", {
     minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;

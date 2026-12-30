@@ -4998,6 +4998,18 @@ input.option-radio {
   box-shadow: inset 0 -2px 0 var(--navy);
   color: var(--navy);
 }
+/* Inside the tab and above its underline, as a row that scrolls cuts off a ring around it. */
+.choices.tabs label:has(:focus-visible) {
+  outline: 0;
+}
+.choices.tabs label:has(:focus-visible)::after {
+  position: absolute;
+  inset: 3px 2px 6px;
+  border: 2px solid var(--focus);
+  border-radius: 8px;
+  content: "";
+  pointer-events: none;
+}
 /* Reply or Note, over the box: a small segmented pill, the note one in the note's yellow. The
    8px under it clears the box's focus ring. */
 .compose > .choices {

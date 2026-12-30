@@ -155,11 +155,12 @@
   overflow: visible;
 }
 .band {
-  fill: color-mix(in srgb, var(--plan) 20%, transparent);
+  fill: color-mix(in srgb, var(--plan) 32%, transparent);
 }
-.band-line {
+/* In the plan's color when the chart has 1 plan. */
+.total-line {
   fill: none;
-  stroke: var(--plan);
+  stroke: var(--plan, var(--navy));
   stroke-width: 2;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;

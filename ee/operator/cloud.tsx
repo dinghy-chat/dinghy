@@ -208,7 +208,7 @@ export function CloudPage({
   const revenue =
     report === null || report.revenue === null
       ? null
-      : revenueDays(report.revenue, report.now.day, Number(period));
+      : revenueDays(report.revenue.changes, report.now.day, Number(period));
   const open = (next: Tab) => onTab(next === "overview" ? null : next);
   return (
     <div className="cloud-page private">

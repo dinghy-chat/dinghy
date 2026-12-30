@@ -9,12 +9,11 @@ import { addOperator } from "../../apps/server/test/operators.ts";
 import { signInOn } from "../../tests/e2e/links.ts";
 import {
   invoiceLine,
-  LARGER_PRICES,
   listedSubscription,
   paidInvoice,
-  STRIPE_PRICE_ID,
-  startFakeStripe,
-} from "../server/test/fake-stripe.ts";
+  refundOf,
+} from "../server/test/fake-account.ts";
+import { LARGER_PRICES, STRIPE_PRICE_ID, startFakeStripe } from "../server/test/fake-stripe.ts";
 
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 
@@ -22,8 +21,10 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
   const email = "founder@example.com";
   let adminId = "";
   const stripe = await startFakeStripe();
+  const deleted = paidInvoice("sub_deleted", daysAgo(5), invoiceLine(STRIPE_PRICE_ID, 900));
+  stripe.account.refunds.push(refundOf(deleted, daysAgo(1), { amount: 400 }));
   stripe.account.invoices.push(
-    paidInvoice("sub_deleted", daysAgo(5), invoiceLine(STRIPE_PRICE_ID, 900)),
+    deleted,
     paidInvoice("sub_pier", daysAgo(3), invoiceLine(LARGER_PRICES.plus, 1900)),
     paidInvoice("sub_free", daysAgo(2), invoiceLine(STRIPE_PRICE_ID, 900, { discount: 900 })),
   );
@@ -160,6 +161,8 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
     await expect(plans.getByRole("row", { name: "Cloud $9/month 1 $0" })).toBeVisible();
     await expect(plans.getByRole("row", { name: "Plus $19/month 1 $19" })).toBeVisible();
     await expect(plans.getByRole("row", { name: "Total 2 $19" })).toBeVisible();
+    await expect(stat("Money received").getByText("$24", { exact: true })).toBeVisible();
+    await expect(stat("Money received")).toContainText("After $4 in refunds");
     await page.reload();
     await expect(plans).toBeVisible();
 
