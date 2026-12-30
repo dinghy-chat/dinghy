@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-30
+
 ### Added
 
 - **A picture for each link to the help center.** A link to an article, a category or a home page shows a picture in chats and on social networks, with the title, your logo and name, and shapes in your color. A title in letters such as Japanese or Russian ones shows your logo, as before. See [Pictures for shared links](docs/help-center.md#pictures-for-shared-links).
@@ -1696,7 +1698,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...HEAD
+[0.108.0]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...v0.105.0
