@@ -24,8 +24,13 @@ const FILTERS = [
   { value: "all", label: "cloudAll", holds: () => true },
   { value: "attention", label: "cloudAttention", holds: (team) => team.issues.length > 0 },
   { value: "paying", label: "cloudPaying", holds: (team) => team.paying },
-  { value: "unpaid", label: "cloudUnpaid", holds: (team) => team.paidAt === null },
-  { value: "ended", label: "cloudEnded", holds: (team) => team.paidAt !== null && !team.paying },
+  { value: "trial", label: "cloudTrial", holds: (team) => team.trialing },
+  { value: "unpaid", label: "cloudUnpaid", holds: (team) => team.activatedAt === null },
+  {
+    value: "ended",
+    label: "cloudEnded",
+    holds: (team) => team.activatedAt !== null && !team.paying && !team.trialing,
+  },
   {
     value: "failed",
     label: "cloudIssuePayment",
@@ -41,7 +46,8 @@ export type CustomerFilter = (typeof FILTERS)[number]["value"];
 
 /** Where a team without a problem is. */
 function statusText(team: Customer): TextId {
-  if (!team.paying) return team.paidAt === null ? "cloudUnpaid" : "cloudEnded";
+  if (team.trialing) return "cloudTrial";
+  if (!team.paying) return team.activatedAt === null ? "cloudUnpaid" : "cloudEnded";
   if (team.installed === null) return "cloudNew";
   if (team.chats === 0) return "cloudNoChats";
   return team.answered > 0 ? "cloudAnswersChats" : "cloudNoReply";
@@ -55,6 +61,7 @@ function widgetText(team: Customer): string {
 }
 
 const BILLING_DATES: Partial<Record<Customer["billing"]["state"], TextId>> = {
+  trial: "cloudTrialEnds",
   active: "cloudRenews",
   ending: "cloudEnds",
   payment_failed: "cloudGraceEnds",
@@ -166,7 +173,7 @@ function CustomerRow({ team, me }: { team: Customer; me: Me }) {
           title="cloudBilling"
           facts={[
             ["cloudSignedUp", shortDate(team.created)],
-            ["cloudFirstPayment", day(team.paidAt)],
+            ["cloudFirstPayment", day(team.firstPaidAt)],
             ["cloudNextDate", billingText(team)],
             ["cloudReason", known(team.feedback)],
             ["cloudFoundBy", reportedText(team)],

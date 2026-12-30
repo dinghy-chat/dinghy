@@ -42,6 +42,7 @@ interface FakeSubscription {
   customer: string;
   status: string;
   current_period_end: number;
+  trial_end?: number;
   schedule?: string;
   items: { data: [{ price: ReturnType<typeof priceFor> }] };
   cancellation_details?: { feedback: string; comment: string };
@@ -221,6 +222,8 @@ export async function startFakeStripe() {
             ? one.subscription === params.get("subscription")
             : one.customer === params.get("customer"),
         )
+        .filter((one) => !params.has("status") || one.status === params.get("status"))
+        .filter((one) => one.created >= Number(params.get("created[gte]") ?? 0))
         .reverse()
         .slice(0, Number(params.get("limit") ?? 10))
         .map((one) => ({
@@ -275,7 +278,8 @@ export async function startFakeStripe() {
       counts.subscriptionFetches++;
       const subscription = subscriptions.get(found[1] ?? "");
       if (subscription === undefined) return [404, { error: { type: "invalid_request_error" } }];
-      // As Stripe answers with the expansions billing asks for: the card is the customer's default.
+      // As Stripe answers with the expansions billing asks for: the card is the customer's default,
+      // and a trial starts with none.
       const card = { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 };
       const expand = params.getAll("expand[]");
       return [
@@ -288,7 +292,10 @@ export async function startFakeStripe() {
           ...(expand.includes("customer.invoice_settings.default_payment_method") && {
             customer: {
               id: subscription.customer,
-              invoice_settings: { default_payment_method: { id: "pm_1", card } },
+              invoice_settings: {
+                default_payment_method:
+                  subscription.trial_end === undefined ? { id: "pm_1", card } : null,
+              },
             },
           }),
         },
@@ -419,6 +426,35 @@ export async function startFakeStripe() {
         },
       );
       return subscription;
+    },
+    /**
+     * Starts the trial that the session asks for, with the $0 invoice that Stripe settles at once.
+     */
+    startTrial(sessionId: string, now: Date): FakeSubscription {
+      const session = sessions.get(sessionId);
+      const days = Number(session?.params.get("subscription_data[trial_period_days]") ?? 0);
+      if (session === undefined || days === 0) throw new Error(`No trial in ${sessionId}`);
+      const subscription = this.pay(sessionId, "trialing");
+      const start = Math.floor(now.getTime() / 1000);
+      subscription.trial_end = start + days * 86_400;
+      subscription.current_period_end = subscription.trial_end;
+      const zero = invoices.at(-1);
+      if (zero !== undefined) Object.assign(zero, { created: start, amount_paid: 0 });
+      return subscription;
+    },
+    /** Settles the first invoice after a trial, as Stripe does about an hour after its end. */
+    settleTrial(subscriptionId: string) {
+      const found = subscriptions.get(subscriptionId);
+      if (found?.trial_end === undefined) throw new Error(`No trial in ${subscriptionId}`);
+      invoices.push({
+        id: `in_${++next}`,
+        customer: found.customer,
+        subscription: subscriptionId,
+        created: found.trial_end,
+        status: "paid",
+        amount_paid: found.items.data[0].price.unit_amount,
+        discounts: [],
+      });
     },
     /** Deletes a customer, as someone can in Stripe's dashboard. */
     deleteCustomer(customerId: string) {

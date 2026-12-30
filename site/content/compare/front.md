@@ -3,7 +3,7 @@ title: Front alternative for website chat: Dinghy vs Front
 nav: Dinghy vs Front
 description: Front is a shared email inbox from $25 a seat. If you only use Front for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 14
 card: A shared email inbox, or a small website chat
@@ -45,7 +45,7 @@ If agents need one queue for both channels, three Front Professional seats cost 
 | Channels | Website chat | One channel type, either email, chat or SMS |
 | AI | None built in. Bring your own agent, no AI fee | Copilot $20 a seat a month, Autopilot $0.39 a handoff or $0.89 a resolution |
 | Self-hosting | Free, open source | Not possible |
-| Free trial | None | 14 days |
+| Free trial | 14 days, no card | 14 days |
 
 Front prices are from [Front's pricing page](https://front.com/pricing), per seat billed annually. Starter goes up to 10 seats and supports a single channel type, so email and chat together need Professional at $65 a seat. More detail on the [Front pricing page](/compare/front-pricing). [All the prices side by side](/compare/).
 

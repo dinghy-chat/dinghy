@@ -40,6 +40,7 @@ import { cancelWhere, keyState } from "./outbound-rules.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { insertTestVisitor } from "./test-visitors.ts";
 import { DAY_MS, iso } from "./time.ts";
+import { readTrial } from "./trial.ts";
 
 // Campaigns: saved rules that make outbound messages. The REST routes, MCP and the operator app go
 // through this service. A save never changes the status: only pause, resume and end do.
@@ -178,6 +179,9 @@ async function authorRefusal(
   const key = actor.kind === "key" ? await keyState(tx, workspaceId, actor.apiKeyId) : null;
   const refused = keyRefusal(key, sendsEmail(definition.delivery));
   if (refused !== null) return refused;
+  if (sendsEmail(definition.delivery) && (await readTrial(tx, workspaceId)) !== null) {
+    return "first_payment_required";
+  }
   for (const { sender } of messagesOf(definition)) {
     const as = await sendsAs(tx, workspaceId, actor, key, sender);
     if (typeof as === "string") return as;

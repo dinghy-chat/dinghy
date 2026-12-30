@@ -614,6 +614,8 @@ export interface OutboundMessage {
 export interface Me {
   cloudAdmin?: true;
   hasCreatedWorkspace?: true;
+  /** On Dinghy Cloud, the account did not use its one free trial yet. */
+  canTry?: true;
   id: string;
   name: string;
   email: string;
@@ -645,6 +647,11 @@ export interface Me {
     /** For an only owner: who becomes the owner if they delete their account, or null when the
      * workspace goes with it. */
     heir: string | null;
+    /**
+     * In a cloud free trial that has not been paid yet. Campaigns send no email then, and emails to
+     * visitors wait until this time once the day's number was sent.
+     */
+    trial?: { emailsWaitUntil: string | null };
   }[];
   /** True on the cloud plan, where a workspace waits for payment. */
   billing: boolean;
@@ -940,6 +947,8 @@ export interface Money {
 export interface BillingDetails {
   /** What the subscription costs per `intervalCount` intervals. Null with no flat amount. */
   price: (Money & { interval: string; intervalCount: number }) | null;
+  /** Whether Stripe has anything to charge: a card, or a method that shows none, such as Link. */
+  hasPaymentMethod: boolean;
   card: { brand: string; last4: string; expMonth: number; expYear: number } | null;
   invoices: (Money & {
     id: string;

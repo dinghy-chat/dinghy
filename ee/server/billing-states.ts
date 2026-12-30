@@ -7,6 +7,7 @@
 export const BILLING_STATES = [
   "pending",
   "free",
+  "trial",
   "active",
   "ending",
   "payment_failed",

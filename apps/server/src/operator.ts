@@ -37,6 +37,7 @@ import { WORKSPACE_PREFIX } from "./member.ts";
 import { type AppReview, registerNativeAuthRoutes } from "./native-auth.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { type RateLimit, SIGNUP_LINKS, tooManyRequests } from "./rate-limit.ts";
+import { readTrial } from "./trial.ts";
 import { type TwoFactorCodeChecker, type TwoFactorState, twoFactorStateOf } from "./two-factor.ts";
 import { waitingRemoval } from "./two-factor-removal.ts";
 import {
@@ -100,11 +101,16 @@ const meRoute = createRoute({
               // For an only owner: who becomes the owner if they delete their account. Null
               // when nobody else is in the workspace, which is then deleted with the account.
               heir: z.string().nullable(),
+              // Only in a cloud free trial that has not been paid yet. Campaigns send no email then,
+              // and emails to visitors wait until this time once the day's number was sent.
+              trial: z.object({ emailsWaitUntil: z.string().nullable() }).optional(),
             }),
           ),
           billing: z.boolean(),
           cloudAdmin: z.literal(true).optional(),
           hasCreatedWorkspace: z.literal(true).optional(),
+          // On the cloud, the account did not use its one free trial yet.
+          canTry: z.literal(true).optional(),
           // How this account's delete is confirmed: `email`, by a link sent to it, or `typed`,
           // at once after the operator types their email. The app review account is `typed`,
           // because the reviewer cannot read its mail.
@@ -471,6 +477,7 @@ export function registerOperatorRoutes(
         removalCompletesAt: twoFactorRemoval.completesAt,
         asksTwoFactorAgain: operator.asksTwoFactorAgain,
         hasCreatedWorkspace: operator.hasCreatedWorkspace,
+        trialStartedAt: operator.trialStartedAt,
       })
       .from(operator)
       .leftJoin(twoFactorRemoval, waitingRemoval(id))
@@ -487,14 +494,19 @@ export function registerOperatorRoutes(
           (hasPassedCheck ? await operatorWorkspaces(db, id) : []).map(
             async ({ access, ...membership }) => {
               const { workspaceId, role } = membership;
-              const { face, soleOwner, heir } = await withWorkspace(db, workspaceId, async (tx) => {
-                const sole = await isSoleOwner(tx, workspaceId, role);
-                return {
-                  face: await readWorkspaceFace(tx, imageUrls, workspaceId),
-                  soleOwner: sole,
-                  heir: sole ? ((await heirOf(tx, workspaceId, id))?.name ?? null) : null,
-                };
-              });
+              const { face, soleOwner, heir, trial } = await withWorkspace(
+                db,
+                workspaceId,
+                async (tx) => {
+                  const sole = await isSoleOwner(tx, workspaceId, role);
+                  return {
+                    face: await readWorkspaceFace(tx, imageUrls, workspaceId),
+                    soleOwner: sole,
+                    trial: billing ? await readTrial(tx, workspaceId) : null,
+                    heir: sole ? ((await heirOf(tx, workspaceId, id))?.name ?? null) : null,
+                  };
+                },
+              );
               return {
                 ...membership,
                 ...accessFlags(access),
@@ -505,6 +517,9 @@ export function registerOperatorRoutes(
                 botsPausedAt: face?.botsPausedAt ?? null,
                 soleOwner,
                 heir,
+                ...(trial !== null && {
+                  trial: { emailsWaitUntil: trial.emailsWaitUntil?.toISOString() ?? null },
+                }),
               };
             },
           ),
@@ -512,6 +527,9 @@ export function registerOperatorRoutes(
         billing,
         ...(hasPassedCheck &&
           account?.hasCreatedWorkspace && { hasCreatedWorkspace: true as const }),
+        ...(billing &&
+          hasPassedCheck &&
+          account?.trialStartedAt === null && { canTry: true as const }),
         ...(id === cloudAdminId && c.get("twoFactor") === "on" && { cloudAdmin: true as const }),
         deleteConfirmation:
           mailer !== undefined && c.get("operatorEmail").toLowerCase() !== appReview?.email

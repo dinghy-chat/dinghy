@@ -1,10 +1,10 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 
 import { z } from "@hono/zod-openapi";
-import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, isNull, or, sql, TransactionRollbackError } from "drizzle-orm";
 import type { Logger } from "pino";
 import type { Config } from "../../apps/server/src/config.ts";
-import { stripeEvent, subscription, workspace } from "../../apps/server/src/db/schema.ts";
+import { operator, stripeEvent, subscription, workspace } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { noLive, OPERATORS, type Signals } from "../../apps/server/src/live.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
@@ -226,6 +226,7 @@ export function createBilling(
           .select({
             revision: subscription.revision,
             subscriptionId: subscription.stripeSubscriptionId,
+            firstPaidAt: subscription.firstPaidAt,
           })
           .from(subscription)
           .where(eq(subscription.workspaceId, workspaceId));
@@ -234,6 +235,7 @@ export function createBilling(
           deleted: found?.deletedAt != null,
           revision: row?.revision ?? null,
           subscriptionId: row?.subscriptionId ?? null,
+          hasPaid: row?.firstPaidAt != null,
         };
       });
       // Applied already, or no such workspace here.
@@ -257,6 +259,13 @@ export function createBilling(
         seen.subscriptionId !== null &&
         seen.subscriptionId !== current.id &&
         ENDED.has(current.status);
+      // Without a trial, Checkout turns the subscription active only once the payment cleared.
+      const trialEnd = current.trial_end ?? null;
+      const paysFirst =
+        !seen.hasPaid &&
+        PAID.has(current.status) &&
+        (trialEnd === null ||
+          (current.status !== "trialing" && (await paidAfterTrial(current.id, trialEnd))));
       await billing.beforeCommit?.();
       const periodEnd =
         current.cancel_at ??
@@ -275,11 +284,14 @@ export function createBilling(
         status: current.status,
         currentPeriodEnd: periodEnd === undefined ? null : new Date(periodEnd * 1000),
         cancelAtPeriodEnd: (current.cancel_at_period_end ?? false) || current.cancel_at != null,
+        // A trial of the past stays on record when a subscription without one replaces it.
+        ...(trialEnd !== null && { trialEndsAt: new Date(trialEnd * 1000) }),
+        ...(paysFirst && { firstPaidAt: at }),
         // A payment ends a failure and a read-only time. A repeated failure keeps the first time.
         ...(PAID.has(current.status)
           ? {
               ...(plan && { plan }),
-              paidAt: sql`coalesce(${subscription.paidAt}, ${at.toISOString()}::timestamptz)`,
+              activatedAt: sql`coalesce(${subscription.activatedAt}, ${at.toISOString()}::timestamptz)`,
               paymentFailedAt: null,
               readOnlyAt: null,
             }
@@ -305,7 +317,9 @@ export function createBilling(
         const [before] = await tx
           .select({
             plan: subscription.plan,
-            paidAt: subscription.paidAt,
+            activatedAt: subscription.activatedAt,
+            trialEndsAt: subscription.trialEndsAt,
+            firstPaidAt: subscription.firstPaidAt,
             paymentFailedAt: subscription.paymentFailedAt,
             readOnlyAt: subscription.readOnlyAt,
             cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
@@ -321,7 +335,7 @@ export function createBilling(
                 .values({
                   workspaceId,
                   ...state,
-                  paidAt: PAID.has(current.status) ? at : null,
+                  activatedAt: PAID.has(current.status) ? at : null,
                   paymentFailedAt: FAILING.has(current.status) ? at : null,
                   readOnlyAt: null,
                   revision: 1,
@@ -339,9 +353,9 @@ export function createBilling(
                 )
                 .returning({ revision: subscription.revision });
         if (written.length === 0) tx.rollback();
-        const emails = billingEmails(before, state, at);
+        const emails = billingEmails(before, { ...state, paysFirst }, at);
         if (
-          before?.paidAt != null &&
+          before?.activatedAt != null &&
           !before.readOnlyAt &&
           PAID.has(current.status) &&
           plan &&
@@ -356,6 +370,15 @@ export function createBilling(
           }
         }
         await queueEmails(tx, workspaceId, emails);
+        if (current.status === "trialing") {
+          // The account used its trial, even if it deletes this workspace.
+          await tx
+            .update(operator)
+            .set({ trialStartedAt: at })
+            .where(
+              and(eq(operator.trialWorkspaceId, workspaceId), isNull(operator.trialStartedAt)),
+            );
+        }
         if (PAID.has(current.status)) {
           await tx
             .update(workspace)
@@ -396,6 +419,62 @@ export function createBilling(
         source?.coupon ? [{ code: promotion?.code ?? null, coupon: source.coupon }] : [],
       ),
     };
+  }
+
+  /**
+   * Whether Stripe settled an invoice that came after the trial. The subscription is active from the
+   * trial's last moment, about an hour before its first charge, so its status does not say this.
+   */
+  async function paidAfterTrial(subscriptionId: string, trialEnd: number): Promise<boolean> {
+    const invoices = stripeList.parse(
+      await stripe(
+        "GET",
+        `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=paid` +
+          `&created[gte]=${trialEnd}&limit=1`,
+      ),
+    ).data;
+    return invoices.length > 0;
+  }
+
+  /**
+   * Claims the account's one free trial for this workspace, before its Checkout. The claim moves
+   * here from a workspace that never used it, once its open Checkouts are closed and Stripe has no
+   * subscription for it. So two Checkouts cannot both start a trial.
+   */
+  async function claimTrial(operatorId: string, workspaceId: string): Promise<boolean> {
+    const claim = async (from: string | null) => {
+      const claimed = await db
+        .update(operator)
+        .set({ trialWorkspaceId: workspaceId })
+        .where(
+          and(
+            eq(operator.id, operatorId),
+            isNull(operator.trialStartedAt),
+            from === null
+              ? or(isNull(operator.trialWorkspaceId), eq(operator.trialWorkspaceId, workspaceId))
+              : eq(operator.trialWorkspaceId, from),
+          ),
+        )
+        .returning({ id: operator.id });
+      return claimed.length > 0;
+    };
+    if (await claim(null)) return true;
+    const [account] = await db
+      .select({ holder: operator.trialWorkspaceId, startedAt: operator.trialStartedAt })
+      .from(operator)
+      .where(eq(operator.id, operatorId));
+    if (!account?.holder || account.startedAt !== null) return false;
+    const { holder } = account;
+    const [other] = await withWorkspace(db, holder, (tx) =>
+      tx
+        .select({ customerId: subscription.stripeCustomerId })
+        .from(subscription)
+        .where(eq(subscription.workspaceId, holder)),
+    );
+    if (other && (await settleSubscriptions(other.customerId, "cancel_unpaid")) !== undefined) {
+      return false;
+    }
+    return claim(holder);
   }
 
   // Only an expired session is safely abandoned. An open one can be in use in another tab.
@@ -477,6 +556,7 @@ export function createBilling(
   return {
     stripe,
     abandonedCheckout,
+    claimTrial,
     planNotice,
     fetchSubscription,
     now,

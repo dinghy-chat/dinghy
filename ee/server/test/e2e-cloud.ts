@@ -80,6 +80,12 @@ export async function startCloudE2EServer({
       const paid = stripe.pay(sessionId);
       await sendWebhook(stripe.completed(paid.metadata.workspace_id ?? "", paid.id));
     },
+    /** Starts the trial that a Checkout Session asks for, with no card. */
+    async startTrial(sessionId: string) {
+      if (stripe === null) throw new Error("Billing is off");
+      const started = stripe.startTrial(sessionId, new Date());
+      await sendWebhook(stripe.completed(started.metadata.workspace_id ?? "", started.id));
+    },
     /** Ends a workspace's subscription at Stripe before the worker runs. */
     async endSubscription(workspaceId: string) {
       if (stripe === null || keys === undefined) throw new Error("Billing is off");

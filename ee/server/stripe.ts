@@ -77,6 +77,8 @@ export const stripeSubscription = z
     cancel_at_period_end: z.boolean().optional(),
     // With flexible billing, which Managed Payments uses, the portal cancels by setting this date.
     cancel_at: z.number().nullish(),
+    // Stays set after the trial.
+    trial_end: z.number().nullish(),
     items: z
       .object({
         data: z.array(

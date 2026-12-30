@@ -693,6 +693,9 @@ function CampaignPage({
                     api={api}
                     definition={definition}
                     members={members}
+                    isTrial={me.workspaces.some(
+                      (one) => one.workspaceId === workspace.id && one.trial,
+                    )}
                     language={language}
                     onLanguage={setLanguage}
                     onChange={setEdited}

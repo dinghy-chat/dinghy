@@ -204,6 +204,13 @@ export const SEND_REFUSALS = {
       "This key may not send email. Turn on May email visitors in Settings > API & webhooks.",
     ),
   },
+  first_payment_required: {
+    status: 403,
+    body: failure(
+      "first_payment_required",
+      "This workspace is in its free trial. Campaigns and outbound messages go by email after the first payment.",
+    ),
+  },
   bots_paused: { status: 409, body: BOTS_PAUSED },
   blocked: { status: 403, body: failure("blocked", "The team blocked this visitor.") },
   too_many_waiting: {

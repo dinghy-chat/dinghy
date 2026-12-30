@@ -377,7 +377,9 @@ beforeEach(() => {
 describe("the rules", () => {
   const base: LifecycleRow = {
     status: "active",
-    paidAt: new Date(0),
+    activatedAt: new Date(0),
+    trialEndsAt: null,
+    firstPaidAt: new Date(0),
     paymentFailedAt: null,
     readOnlyAt: null,
     currentPeriodEnd: null,
@@ -413,7 +415,7 @@ describe("the rules", () => {
   });
 
   test("a signup that never paid never goes read-only", () => {
-    expect(nextStep({ ...base, paidAt: null, status: "incomplete_expired" }, now)).toBeNull();
+    expect(nextStep({ ...base, activatedAt: null, status: "incomplete_expired" }, now)).toBeNull();
   });
 
   test("each step comes at its time", () => {
@@ -429,13 +431,19 @@ describe("the rules", () => {
 
   test("a Stripe change queues the emails of what changed, and nothing for a repeat", () => {
     const before = {
-      paidAt: ago(40),
+      activatedAt: ago(40),
+      firstPaidAt: ago(40),
       paymentFailedAt: null,
       readOnlyAt: null,
       cancelAtPeriodEnd: false,
       currentPeriodEnd: null,
     };
-    const paid = { status: "active", cancelAtPeriodEnd: false, currentPeriodEnd: null };
+    const paid = {
+      status: "active",
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      paysFirst: false,
+    };
     const kinds = (emails: { kind: string }[]) => emails.map((email) => email.kind);
     expect(kinds(billingEmails(undefined, paid, now))).toEqual([
       "ready",
@@ -505,6 +513,7 @@ describe("the HTML version of a lifecycle email", () => {
       payUntil: new Date(),
       deleteOn: new Date(),
       endsOn: null,
+      unpaidTrialEndsOn: null,
     });
     const install = "https://app.dinghy.chat/settings/install?workspace=1&x=2";
     // The plain text keeps the address after the words.
@@ -1013,7 +1022,7 @@ describe("the subscription lifecycle", () => {
       await owner.insert(subscription).values({
         workspaceId: keys.id,
         stripeCustomerId: `cus_row_${n}`,
-        paidAt: new Date(clock.getTime() - 60 * DAY_MS),
+        activatedAt: new Date(clock.getTime() - 60 * DAY_MS),
         ...row,
       });
     };

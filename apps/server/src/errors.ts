@@ -130,6 +130,7 @@ export const ERROR_CODES = [
   "saved_reply_shortcut_taken",
   "send_as_member_required",
   "send_email_required",
+  "first_payment_required",
   "send_mode_required",
   "signed_in",
   "source_refused",

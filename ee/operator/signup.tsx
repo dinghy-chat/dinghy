@@ -18,7 +18,7 @@ import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
 import { FOLLOW_UPS, NOTE_LIMIT, SOURCE_NAMES, SOURCES, type Source } from "../discovery.ts";
-import { SIGNUP_SOURCES } from "../plans.ts";
+import { SIGNUP_SOURCES, TRIAL_DAYS } from "../plans.ts";
 import { trackEvent } from "./analytics.ts";
 import { CHECKOUT_FAILURES } from "./billing.tsx";
 import { type Plan, PlanChoice, requestedPlan } from "./plans.tsx";
@@ -120,6 +120,7 @@ export function Onboarding({
     largerPlans ? (requestedPlan() ?? "cloud") : "cloud",
   );
   const [busy, setBusy] = useState(false);
+  const canTry = !early && me.canTry === true;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -167,7 +168,11 @@ export function Onboarding({
           </p>
         )}
         <h1>{t("onboardingTitle")}</h1>
-        {!early && !largerPlans && <p className="note">{t("signupHelp")}</p>}
+        {canTry ? (
+          <p className="note">{t("trialHelp", { days: TRIAL_DAYS })}</p>
+        ) : (
+          !early && !largerPlans && <p className="note">{t("signupHelp")}</p>
+        )}
         <div className="onboarding-body">
           <div className="onboarding-fields">
             <Field
@@ -238,7 +243,7 @@ export function Onboarding({
         {error !== "signupSourceRequired" && <ErrorNote text={error} />}
         <div className="onboarding-actions">
           <button type="submit" className="btn primary large" disabled={busy}>
-            {t(early ? "onboardingCreate" : "onboardingPay")}
+            {t(early ? "onboardingCreate" : canTry ? "trialStart" : "onboardingPay")}
           </button>
           {/* An operator who already has a workspace came here from the workspace menu, and goes back
             to it. A new account has nowhere to go back to, so it can only sign out. */}
@@ -290,6 +295,7 @@ export function FinishPayment({
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isOwner = workspace.role === "owner";
+  const canTry = isOwner && me.canTry === true;
   const pay = async () => {
     setError(null);
     setBusy(true);
@@ -302,14 +308,15 @@ export function FinishPayment({
   };
   return (
     <AuthPage time="afternoon">
-      <h1>{t("payTitle")}</h1>
+      <h1>{t(canTry ? "trialTitle" : "payTitle")}</h1>
       <p className="note">{workspace.name}</p>
       {isOwner ? (
         <>
+          {canTry && <p className="note">{t("trialHelp", { days: TRIAL_DAYS })}</p>}
           {largerPlans ? (
             <PlanChoice value={plan} onChange={setPlan} disabled={busy} />
           ) : (
-            <p className="note">{t("payHelp")}</p>
+            !canTry && <p className="note">{t("payHelp")}</p>
           )}
           <ErrorNote text={error} />
           <button
@@ -318,7 +325,7 @@ export function FinishPayment({
             disabled={busy}
             onClick={() => void pay()}
           >
-            {t("payButton")}
+            {t(canTry ? "trialStart" : "payButton")}
           </button>
         </>
       ) : (
@@ -372,11 +379,11 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
       const me = await currentOperator();
       if (stopped) return;
       // Paying again for a read-only workspace also lands here.
-      const ready = me?.workspaces.some(
+      const ready = me?.workspaces.find(
         (one) => one.workspaceId === workspaceId && one.active && !one.readOnly,
       );
       if (ready) {
-        trackEvent("subscription paid");
+        trackEvent(ready.trial ? "trial started" : "subscription paid");
         navigate(`/?workspace=${workspaceId}`);
         return;
       }

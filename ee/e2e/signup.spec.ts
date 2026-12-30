@@ -41,8 +41,8 @@ async function onboard(page: Page, workspaceName: string, first = true) {
   } else {
     await expect(page.getByRole("button", { name: /How did you find Dinghy/ })).toHaveCount(0);
   }
-  // Early signup creates the workspace at once, and paid signup goes on to Stripe.
-  await page.getByRole("button", { name: /^(Create workspace|Continue to payment)$/ }).click();
+  // Early signup creates the workspace at once, and with billing on, it goes on to Stripe.
+  await page.getByRole("button", { name: /^(Create workspace|Start free trial)$/ }).click();
 }
 
 async function signUp(page: Page, server: Server, workspaceName: string) {
@@ -87,16 +87,24 @@ test.describe("with billing on", () => {
     await server.stop();
   });
 
-  test("sign up, pay on Checkout, and land in the inbox @smoke", async ({ page }) => {
+  test("sign up, start the free trial, and land in the inbox @smoke", async ({ page }) => {
     await signUp(page, server, "Harbor Shop");
     const { sessionId, workspaceId } = await onCheckout(page, server);
 
     // Stripe sends the browser back before its webhook arrives.
     await page.goto(`${server.apiOrigin}/billing/return?workspace=${workspaceId}`);
-    await expect(page.getByText("Waiting for Stripe to confirm your payment...")).toBeVisible();
-    await server.completeCheckout(sessionId);
+    await expect(page.getByText("Waiting for Stripe to confirm...")).toBeVisible();
+    await server.startTrial(sessionId);
     await expect(page.getByRole("heading", { name: "Harbor Shop" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
+
+    await openSettings(page, "Billing");
+    const plan = page.getByRole("region", { name: "Cloud", exact: true });
+    await expect(plan).toContainText("Your free trial runs until");
+    await expect(plan).toContainText("Add a payment method before then");
+    await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
+    await plan.getByRole("button", { name: "Add a payment method" }).click();
+    await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
   });
 
   test("a pricing link carries the plan through email, checkout and billing", async ({ page }) => {
@@ -117,7 +125,7 @@ test.describe("with billing on", () => {
     await expect(source).toHaveText("Select an answer");
     await page.getByLabel("Your name").fill("Nora");
     await page.getByLabel("Workspace name").fill("Big Shop");
-    const submit = page.getByRole("button", { name: "Continue to payment" });
+    const submit = page.getByRole("button", { name: "Start free trial" });
     await submit.click();
     await expect(page.getByRole("alert")).toHaveText("Choose how you found Dinghy.");
     await expect(source).toBeFocused();
@@ -228,14 +236,14 @@ test.describe("with billing on", () => {
     expect(server.stripe?.subscriptions.get(id ?? "")?.metadata.workspace_id).toBe(workspaceId);
   });
 
-  test("an abandoned Checkout leaves the workspace waiting, with a way back to pay", async ({
+  test("an abandoned Checkout leaves the workspace waiting, with a way back to the trial", async ({
     page,
   }) => {
     await signUp(page, server, "Left Behind");
     await onCheckout(page, server);
     await page.goto(server.apiOrigin);
-    await expect(page.getByRole("heading", { name: "Activate your workspace" })).toBeVisible();
-    await page.getByRole("button", { name: "Pay on Stripe" }).click();
+    await expect(page.getByRole("heading", { name: "Start your free trial" })).toBeVisible();
+    await page.getByRole("button", { name: "Start free trial" }).click();
     await onCheckout(page, server);
   });
 
@@ -247,7 +255,7 @@ test.describe("with billing on", () => {
     await onboard(page, "Never Paid");
     await onCheckout(page, server);
     await page.goto(server.apiOrigin);
-    await expect(page.getByRole("heading", { name: "Activate your workspace" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start your free trial" })).toBeVisible();
 
     await page.getByRole("button", { name: "Delete workspace" }).click();
     const dialog = page.getByRole("alertdialog");
@@ -262,7 +270,7 @@ test.describe("with billing on", () => {
   test("an unpaid second workspace keeps a way back to the paid one", async ({ page }) => {
     await signUp(page, server, "Paid Shop");
     const { sessionId } = await onCheckout(page, server);
-    await server.completeCheckout(sessionId);
+    await server.startTrial(sessionId);
     await page.goto(server.apiOrigin);
     await expect(page.getByRole("heading", { name: "Paid Shop" })).toBeVisible();
 

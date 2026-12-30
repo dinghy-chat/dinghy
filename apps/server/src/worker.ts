@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
-import { type CloudSettings, cloudWorkerStep } from "../../../ee/server/index.ts";
+import { type CloudSettings, cloudNotice, cloudWorkerStep } from "../../../ee/server/index.ts";
 import {
   type AlertSender,
   type ClaimedDelivery,
@@ -30,13 +30,14 @@ import {
   sweepEndedJobs,
 } from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
-import { noLive, type Signals } from "./live.ts";
+import { noLive, OPERATORS, type Signals } from "./live.ts";
 import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
 import { recordHeartbeat } from "./metrics.ts";
 import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
 import type { Push } from "./push.ts";
+import { createRateLimit } from "./rate-limit.ts";
 import { rollUpHours } from "./site-hours.ts";
 import {
   type ClaimedDeletion,
@@ -48,6 +49,7 @@ import {
 import type { TelegramBot } from "./telegram-bot.ts";
 import { pruneReports, sendDueReport } from "./telemetry.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
+import { TRIAL_DAY_SECONDS, TRIAL_VISITOR_EMAILS_PER_DAY, trialEmailsWait } from "./trial.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
 import { alertLongWaits } from "./wait-alerts.ts";
@@ -257,6 +259,8 @@ export function startWorker({
     signals,
     inboundDomain,
   });
+  const noticeCloud = cloudNotice(cloud, db, logger);
+  const rateLimit = createRateLimit(valkey ?? null, logger);
   const removalStep = removalWorkerStep({
     db,
     logger,
@@ -318,6 +322,26 @@ export function startWorker({
     if (visitorId !== null) signals.tell(workspaceId, { kind: "receipts", visitorId });
   };
 
+  /**
+   * Counts a trial's email to a visitor. When the day's number is reached, answers the time to send
+   * it, and the inbox and the cloud's admins hear about the first one that waits.
+   */
+  const trialEmailWait = async (workspaceId: string): Promise<Date | null> => {
+    const wait = await rateLimit.hit(
+      "trial-visitor-email",
+      workspaceId,
+      TRIAL_VISITOR_EMAILS_PER_DAY,
+      TRIAL_DAY_SECONDS,
+    );
+    if (wait === null) return null;
+    const until = new Date(Date.now() + wait * 1000);
+    if (await trialEmailsWait(db, workspaceId, until)) {
+      signals.wake(workspaceId, OPERATORS);
+      noticeCloud?.({ kind: "trial_emails_full", workspaceId });
+    }
+    return until;
+  };
+
   const deliver = async (row: ClaimedDelivery) => {
     // This row's earlier claims ended in crashes, so it does not get another.
     if (row.attempts > MAX_ATTEMPTS) {
@@ -336,6 +360,13 @@ export function startWorker({
       if (plan?.channel === "later") {
         await postponeDelivery(db, row, plan.until);
         return;
+      }
+      if (plan?.channel === "email" && plan.isFromTrial === true) {
+        const until = await trialEmailWait(row.workspaceId);
+        if (until !== null) {
+          await postponeDelivery(db, row, until);
+          return;
+        }
       }
       await finishDelivery(db, row, plan === null ? "skipped" : await send(plan));
       tellReceipts(row);

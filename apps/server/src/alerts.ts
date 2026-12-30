@@ -40,7 +40,14 @@ import {
   workspace,
   workspaceMember,
 } from "./db/schema.ts";
-import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
+import {
+  type Database,
+  enterWorkspace,
+  type Transaction,
+  withWorkspace,
+  workspaceAccess,
+  writable,
+} from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
 import { waitingByWorkspace } from "./inbox-queries.ts";
@@ -53,6 +60,7 @@ import {
   conversationVisitor,
   filename,
   isChat,
+  isNotOutbound,
   joinVisitor,
   mayGoByEmail,
   messageAuthors,
@@ -69,6 +77,7 @@ import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
+import { readTrial, visitorWrote } from "./trial.ts";
 import {
   emailRoom,
   emailStopped,
@@ -706,6 +715,8 @@ export type AlertPlan =
       replyTo?: NamedAddress | undefined;
       /** The first and last message a visitor's email carries, which the plan records. */
       carries?: { fromSeq: bigint; toSeq: bigint };
+      /** A visitor's email from a Cloud free trial, which sends a limited number a day. */
+      isFromTrial?: boolean;
     }
   | { channel: "later"; until: Date };
 
@@ -756,6 +767,10 @@ export function planDelivery(
       logoUrl: imageUrls(options.uploadsOrigin).logo(written.publicKey, written.logoUpdatedAt),
     };
     if (row.visitorId !== null) {
+      // The workspace was suspended or closed while the email waited.
+      if (!writable(await workspaceAccess(tx, workspaceId))) return null;
+      const isFromTrial = (await readTrial(tx, workspaceId)) !== null;
+      if (isFromTrial && !(await visitorWrote(tx, workspaceId, row.visitorId))) return null;
       const [target] = await tx
         .select({ email: visitor.email, delay: replyDelay, isEmailOnly: isEmailOnly() })
         .from(visitor)
@@ -774,11 +789,12 @@ export function planDelivery(
       const plan =
         row.channel === "transcript"
           ? await transcriptPlan(tx, row, row.visitorId, from, options)
-          : await replyEmailPlan(tx, row, row.visitorId, from, options);
-      if (plan?.channel === "email" && plan.carries !== undefined) {
+          : await replyEmailPlan(tx, row, row.visitorId, from, options, isFromTrial);
+      if (plan?.channel !== "email") return plan;
+      if (plan.carries !== undefined) {
         await recordCoverage(tx, row, plan.carries, recipientHash);
       }
-      return plan;
+      return { ...plan, isFromTrial };
     }
     const threadUrl = new URL(threadPath(workspaceId, conversationId), publicUrl).href;
     const handoff = await handoffNote(tx, workspaceId, row.eventSeq);
@@ -890,6 +906,7 @@ async function replyEmailPlan(
   visitorId: string,
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
+  isFromTrial: boolean,
 ): Promise<AlertPlan | null> {
   const { workspaceId } = row;
   const sending = await otherReplyEmail(tx, row, visitorId);
@@ -926,7 +943,7 @@ async function replyEmailPlan(
           sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
         )
       : notExists(carriedByTranscript(workspaceId, visitorId)),
-    mayGoByEmail(),
+    isFromTrial ? isNotOutbound() : mayGoByEmail(),
   );
   // Every unread reply to this visitor, because other replies waited for this row to send. The key
   // share lock makes an edit or a delete wait until this email's range is recorded. It is no

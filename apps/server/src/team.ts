@@ -65,6 +65,7 @@ import { revokeGrantsOf } from "./oauth-grants.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { DAY_MS, HOUR_SECONDS, MINUTE_MS } from "./time.ts";
+import { readTrial, TRIAL_DAY_SECONDS, TRIAL_INVITE_EMAILS_PER_DAY } from "./trial.ts";
 import { removeTwoFactor, waitingRemoval } from "./two-factor-removal.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
 import { forgetWidgetWorkspaces } from "./workspaces.ts";
@@ -1002,6 +1003,16 @@ export function registerTeamRoutes(
           HOUR_SECONDS,
         ));
       if (wait !== null) return tooManyRequests(c, wait);
+      const isTrial = (await withWorkspace(db, id, (tx) => readTrial(tx, id))) !== null;
+      const trialWait =
+        isTrial &&
+        (await rateLimit.hit(
+          "trial-invite-mail",
+          id,
+          TRIAL_INVITE_EMAILS_PER_DAY,
+          TRIAL_DAY_SECONDS,
+        ));
+      if (trialWait) return tooManyRequests(c, trialWait);
     }
     const token = `${id}.${randomBytes(32).toString("base64url")}`;
     const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS);

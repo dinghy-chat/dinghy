@@ -3980,7 +3980,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description send_mode_required: the key drafts replies. send_as_member_required: the key may not send as a member. send_email_required: the key may not send with `sendEmail: true`. blocked: the team blocked this visitor. suspended: the server's admin suspended the workspace */
+        /** @description send_mode_required: the key drafts replies. send_as_member_required: the key may not send as a member. send_email_required: the key may not send with `sendEmail: true`. first_payment_required: `sendEmail: true` waits for the first payment after a Dinghy Cloud free trial. blocked: the team blocked this visitor. suspended: the server's admin suspended the workspace */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4507,7 +4507,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
+        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial */
         403: {
           headers: {
             [name: string]: unknown;
@@ -5025,7 +5025,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
+        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial */
         403: {
           headers: {
             [name: string]: unknown;
@@ -5256,7 +5256,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
+        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial */
         403: {
           headers: {
             [name: string]: unknown;
@@ -5569,7 +5569,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
+        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial */
         403: {
           headers: {
             [name: string]: unknown;
@@ -8107,6 +8107,7 @@ export interface components {
           | "saved_reply_shortcut_taken"
           | "send_as_member_required"
           | "send_email_required"
+          | "first_payment_required"
           | "send_mode_required"
           | "signed_in"
           | "source_refused"
@@ -8415,12 +8416,17 @@ export interface components {
         suspended: boolean;
         soleOwner: boolean;
         heir: string | null;
+        trial?: {
+          emailsWaitUntil: string | null;
+        };
       }[];
       billing: boolean;
       /** @enum {boolean} */
       cloudAdmin?: true;
       /** @enum {boolean} */
       hasCreatedWorkspace?: true;
+      /** @enum {boolean} */
+      canTry?: true;
       /** @enum {string} */
       deleteConfirmation: "email" | "typed";
       contact: string | null;

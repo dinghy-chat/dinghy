@@ -789,6 +789,7 @@ describe("the billing page", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       price: { amount: 900, currency: "usd", interval: "month", intervalCount: 1 },
+      hasPaymentMethod: false,
       card: null,
       invoices: [],
     });

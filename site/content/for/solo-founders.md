@@ -3,7 +3,7 @@ title: Live chat for solo founders | Dinghy
 nav: Solo founders
 description: A visitor writes at 2 a.m. You reply in the morning. Set business hours, collect an email address and answer from your phone.
 date: 2026-11-09
-updated: 2026-12-28
+updated: 2026-12-30
 order: 3
 card: Handle support alone, including questions that arrive after hours.
 ---
@@ -47,7 +47,7 @@ If you want help, connect your own agent, like Claude Code, through MCP. Its rep
 
 ## What it costs
 
-Dinghy Cloud starts at $9 a month per workspace. If you hire help later, up to 5 people fit in the same $9. You pay when you create the workspace and can cancel anytime. There's no free plan on the cloud.
+Dinghy Cloud starts at $9 a month per workspace. If you hire help later, up to 5 people fit in the same $9. The first 14 days are free, with no card, and you can cancel anytime. There's no free plan on the cloud.
 
 Self-host it if you want the data on your own machine or don't want to pay $9 a month. Run the widget and inbox on a small Linux server. The [self-hosting guide](/docs/self-hosting) has the one install script.
 

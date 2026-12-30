@@ -142,7 +142,7 @@ export async function checkUsage(db: Database, now: Date, batch: number, logger:
       if (activity?.lost || activity?.quiet)
         emails.push({
           kind: activity.lost ? "lost" : "quiet",
-          occurrenceAt: sub.paidAt ?? now,
+          occurrenceAt: sub.activatedAt ?? now,
           dueAt: now,
         });
       if (emails.length)

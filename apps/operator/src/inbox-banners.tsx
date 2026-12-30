@@ -92,12 +92,22 @@ function PlanBanner({
         email={me.email}
         owner={isOwner}
         billing={me.billing}
+        canTry={me.canTry === true}
         state={billing}
       />
     );
   }
+  const waitUntil =
+    me.workspaces.find((one) => one.workspaceId === workspaceId)?.trial?.emailsWaitUntil ?? null;
   return (
-    <BillingBanner api={api} workspaceId={workspaceId} readOnly={readOnly} billing={billing} />
+    <>
+      <BillingBanner api={api} workspaceId={workspaceId} readOnly={readOnly} billing={billing} />
+      {waitUntil !== null && new Date(waitUntil).getTime() > Date.now() && (
+        <div className="banner billing-banner" role="status">
+          {t("trialEmailsWait", { date: dayTime(waitUntil) })}
+        </div>
+      )}
+    </>
   );
 }
 

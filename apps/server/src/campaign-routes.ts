@@ -52,7 +52,7 @@ const SendAnswer = z.object({ outboundMessage: OutboundMessageSchema });
 const REFUSED_TEXT =
   "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change";
 const AUTHOR_TEXT =
-  "send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages";
+  "send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial";
 
 const CAMPAIGN_WRITE_ERRORS = {
   ...ROLE_WRITE_ERRORS,

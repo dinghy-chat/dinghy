@@ -103,6 +103,7 @@ export function CampaignSteps({
   api,
   definition,
   members,
+  isTrial,
   language,
   onLanguage,
   onChange,
@@ -110,6 +111,8 @@ export function CampaignSteps({
   api: WorkspaceApi;
   definition: CampaignDefinition;
   members: Member[];
+  /** In a cloud free trial, campaigns send no email. */
+  isTrial: boolean;
   language: Language;
   onLanguage(language: Language): void;
   onChange(definition: CampaignDefinition): void;
@@ -183,6 +186,7 @@ export function CampaignSteps({
           presentation={definition.presentation}
           delivery={definition.delivery}
           isPage={isPage}
+          isTrial={isTrial}
           onPresentation={(presentation) => change("presentation", presentation)}
           onChange={(delivery) => change("delivery", delivery)}
         />

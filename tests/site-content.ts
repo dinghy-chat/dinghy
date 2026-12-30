@@ -72,7 +72,8 @@ test("each generated page has breadcrumbs, and a page with an FAQ marks up every
       ),
     ].map((match) => match[1]?.replace(/<[^>]+>/g, "")),
   );
-  expect(answers[1]?.acceptedAnswer.text).toContain("no overage charges");
+  expect(answers[1]?.acceptedAnswer.text).toContain("free for 14 days");
+  expect(answers[2]?.acceptedAnswer.text).toContain("no overage charges");
 });
 
 test("readers can subscribe to all posts in publication order, even after an edit", () => {

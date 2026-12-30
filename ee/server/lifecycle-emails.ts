@@ -9,6 +9,7 @@ import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts
 import { link, type Paragraph, plainLetterHtml } from "../../apps/server/src/letter.ts";
 import { limitByIp, type RateLimit } from "../../apps/server/src/rate-limit.ts";
 import { escapeHtml } from "../../packages/widget/src/markdown.ts";
+import { TRIAL_DAYS } from "../plans.ts";
 
 /** The founder signs the cloud's lifecycle emails, and replies reach the founder too. */
 export const LIFECYCLE_SIGN_OFF = "Cheers,\nJulien from Dinghy";
@@ -39,6 +40,8 @@ export interface MailContext {
   payUntil: Date;
   deleteOn: Date;
   endsOn: Date | null;
+  /** When the free trial ends or ended, for a workspace that has not paid yet. */
+  unpaidTrialEndsOn: Date | null;
 }
 
 /** A date as people write it, such as "December 10, 2026". */
@@ -55,7 +58,9 @@ const date = (value: Date | null) =>
 const text = {
   readySubject: (name: string) => `${name} is ready`,
   readyBody: (c: MailContext): Paragraph[] => [
-    `Thanks for subscribing. ${c.name} is all set.`,
+    c.unpaidTrialEndsOn === null
+      ? `Thanks for subscribing. ${c.name} is all set.`
+      : `Your ${TRIAL_DAYS}-day free trial has started, and ${c.name} is all set.`,
     [
       "To put the chat on your site, add your site under Allowed sites, then paste the code into " +
         "your pages. Both are on ",
@@ -63,6 +68,22 @@ const text = {
       ".",
     ],
     ["If you get stuck, ", link("the setup guide", INSTALL_DOCS_URL), " walks you through it."],
+    ...(c.unpaidTrialEndsOn === null
+      ? []
+      : [
+          [
+            `The trial runs until ${date(c.unpaidTrialEndsOn)}. To keep the chat after that, `,
+            link("add a payment method", c.settingsUrl("billing")),
+            " before then. If you don't, the trial ends and we charge nothing.",
+          ],
+        ]),
+  ],
+  firstPaymentSubject: (name: string) => `Thanks for subscribing to ${name}`,
+  firstPaymentBody: (c: MailContext): Paragraph[] => [
+    `Your first payment for ${c.name} went through. Thank you!`,
+    "The limits of the free trial are gone. Your campaigns can go out by email, you can write " +
+      "first to people by email, and you have all the storage of your plan.",
+    ["Your invoices are on ", link("the Billing page", c.settingsUrl("billing")), "."],
   ],
   installSubject: "Need a hand adding the chat?",
   installBody: (c: MailContext): Paragraph[] => [
@@ -151,15 +172,20 @@ const text = {
   ],
   readOnlySubject: (name: string) => `${name} is now read-only`,
   readOnlyBody: (c: MailContext): Paragraph[] => [
-    `${c.name} no longer has a paid plan, so it's read-only now. The chat is off, and nobody ` +
-      "can reply.",
+    (c.unpaidTrialEndsOn === null
+      ? `${c.name} no longer has a paid plan`
+      : `The free trial of ${c.name} has ended`) +
+      ", so it's read-only now. The chat is off, and nobody can reply.",
     [
       "Your team can still sign in, read every conversation and ",
       link("download an export", c.settingsUrl("workspace")),
       ".",
     ],
     [
-      link("Subscribe again", c.settingsUrl("billing")),
+      link(
+        c.unpaidTrialEndsOn === null ? "Subscribe again" : "Subscribe",
+        c.settingsUrl("billing"),
+      ),
       " and everything comes back, with all its data. If not, we delete the workspace on " +
         `${date(c.deleteOn)}.`,
     ],
@@ -177,7 +203,14 @@ const text = {
   deletionBody: (c: MailContext): Paragraph[] => [
     `${c.name} is still read-only. On ${date(c.deleteOn)}, we delete it with all its ` +
       "conversations, images and files.",
-    ["To keep it, ", link("subscribe again", c.settingsUrl("billing")), "."],
+    [
+      "To keep it, ",
+      link(
+        c.unpaidTrialEndsOn === null ? "subscribe again" : "subscribe",
+        c.settingsUrl("billing"),
+      ),
+      ".",
+    ],
     [
       "Or, to keep a copy, ",
       link("download an export", c.settingsUrl("workspace")),
@@ -209,6 +242,10 @@ interface Mail {
 
 const MAILS = {
   ready: (c) => ({ subject: text.readySubject(c.name), body: text.readyBody(c) }),
+  first_payment: (c) => ({
+    subject: text.firstPaymentSubject(c.name),
+    body: text.firstPaymentBody(c),
+  }),
   install: (c) => ({ subject: text.installSubject, body: text.installBody(c) }),
   team: (c) => ({ subject: text.teamSubject, body: text.teamBody(c) }),
   check_in: (c) => ({ subject: text.checkInSubject, body: text.checkInBody(c) }),

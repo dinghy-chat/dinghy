@@ -1,0 +1,408 @@
+// Licensed under the Dinghy Enterprise License. See ee/LICENSE.
+import { randomUUID } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { Redis } from "iovalkey";
+import { pino } from "pino";
+import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { type App, createApp } from "../../apps/server/src/app.ts";
+import { type Auth, createAuth } from "../../apps/server/src/auth.ts";
+import { lifecycleEmail, operator, subscription } from "../../apps/server/src/db/schema.ts";
+import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { createSignals } from "../../apps/server/src/live.ts";
+import type { Mailer } from "../../apps/server/src/mailer.ts";
+import { createTestDatabase, type TestDatabase } from "../../apps/server/test/database.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
+import { signIn } from "../../apps/server/test/operators.ts";
+import { PLANS, TRIAL_DAYS, TRIAL_STORAGE_GB } from "../plans.ts";
+import { type BillingOptions, createBilling } from "./billing.ts";
+import { GRACE_DAYS, READ_ONLY_DAYS, runLifecycle } from "./lifecycle.ts";
+import { workspacePlan } from "./limits.ts";
+import type { Notice } from "./telegram.ts";
+import { type FakeStripe, LARGER_PRICES, startFakeStripe } from "./test/fake-stripe.ts";
+import { cloudRequests, deliver, sessionIdOf } from "./test/requests.ts";
+
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const logger = pino({ level: "silent" });
+const ok = async () => {};
+const request = cloudRequests();
+
+let database: TestDatabase;
+let db: Database;
+let workerDb: Database;
+let owner: Database;
+let valkey: Redis;
+let stripe: FakeStripe;
+let app: App;
+let auth: Auth;
+let clock: Date;
+const later = (ms: number) => {
+  clock = new Date(clock.getTime() + ms);
+};
+
+const mails: { to: string; subject: string; text: string }[] = [];
+const mailer: Mailer = {
+  async send(to, subject, text) {
+    mails.push({ to, subject, text });
+  },
+};
+const notices: Notice[] = [];
+const firstPayments: string[] = [];
+
+const keys = (): BillingOptions => ({
+  ...stripe.billing,
+  planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
+  now: () => clock,
+});
+
+/** One pass of the worker. The claim of an earlier pass ran out by then. */
+async function work() {
+  await owner.update(subscription).set({ claimedUntil: null });
+  await runLifecycle({
+    db: workerDb,
+    billing: createBilling(keys(), workerDb, logger, createSignals(valkey, logger)),
+    logger,
+    mailer,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    notify: async (_topic, notice) => {
+      notices.push(notice);
+    },
+    onFirstPayment: (workspaceId) => firstPayments.push(workspaceId),
+  });
+}
+
+interface Account {
+  email: string;
+  cookie: string;
+}
+async function newAccount(): Promise<Account> {
+  const email = `owner-${randomUUID()}@example.com`;
+  return { email, cookie: await signIn(app, auth, email) };
+}
+
+async function newWorkspace({ cookie }: Account, name = `Shop ${randomUUID().slice(0, 8)}`) {
+  const created = await request(app, "POST", "/v1/operator/workspaces", {
+    cookie,
+    body: {
+      name: "Ada",
+      workspaceName: name,
+      discovery: { source: "blog" },
+      reminderPlan: "cloud",
+    },
+  });
+  expect(created.status).toBe(200);
+  return { id: ((await created.json()) as { workspaceId: string }).workspaceId, name };
+}
+
+/** Opens Checkout, and answers the session's ID and whether it starts a trial. */
+async function checkout(workspaceId: string, { cookie }: Account, plan = "cloud") {
+  const response = await request(
+    app,
+    "POST",
+    `/v1/operator/workspaces/${workspaceId}/checkout?plan=${plan}`,
+    { cookie },
+  );
+  expect(response.status).toBe(200);
+  const id = sessionIdOf(await response.json());
+  const params = stripe.sessions.get(id)?.params;
+  return { id, params, isTrial: params?.has("subscription_data[trial_period_days]") === true };
+}
+
+/** A workspace in its free trial, with the emails after the first one dropped. */
+async function trialWorkspace(plan = "cloud") {
+  const account = await newAccount();
+  const { id, name } = await newWorkspace(account);
+  const started = stripe.startTrial((await checkout(id, account, plan)).id, clock);
+  expect((await deliver(app, stripe.completed(id, started.id))).status).toBe(200);
+  await work();
+  await owner
+    .delete(lifecycleEmail)
+    .where(and(eq(lifecycleEmail.workspaceId, id), isNull(lifecycleEmail.sentAt)));
+  return { ...account, id, name, stripeSubscription: started };
+}
+type Trial = Awaited<ReturnType<typeof trialWorkspace>>;
+
+/** Stripe's subscription changes, and its webhook arrives. */
+async function stripeSays(trial: Trial, status: string) {
+  trial.stripeSubscription.status = status;
+  const event = stripe.event("customer.subscription.updated", {
+    id: trial.stripeSubscription.id,
+    object: "subscription",
+    status,
+    metadata: { workspace_id: trial.id },
+  });
+  expect((await deliver(app, event)).status).toBe(200);
+}
+
+const rowOf = async (workspaceId: string) => {
+  const [row] = await owner
+    .select()
+    .from(subscription)
+    .where(eq(subscription.workspaceId, workspaceId));
+  if (row === undefined) throw new Error("No subscription");
+  return row;
+};
+const billingOf = async ({ id, cookie }: Pick<Trial, "id" | "cookie">) =>
+  (await (
+    await request(app, "GET", `/v1/operator/workspaces/${id}/billing`, { cookie })
+  ).json()) as { state: string; date: string | null };
+const meOf = async ({ cookie }: Account) =>
+  (await (await request(app, "GET", "/v1/operator/me", { cookie })).json()) as {
+    canTry?: true;
+    workspaces: { workspaceId: string; active: boolean; readOnly: boolean; trial?: unknown }[];
+  };
+const mailsTo = (email: string) => mails.filter((mail) => mail.to === email);
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  db = database.connect("app", 10).db;
+  workerDb = database.connect("worker", 5).db;
+  owner = database.connect("migrator").db;
+  valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+  stripe = await startFakeStripe();
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  app = createApp({
+    auth,
+    db,
+    logger,
+    valkey,
+    trustedProxyHops: 1,
+    limitScale: 100,
+    checks: { postgres: ok, valkey: ok },
+    cloud: { billing: keys() },
+  });
+}, 30_000);
+
+afterAll(async () => {
+  valkey.disconnect();
+  await stripe.stop();
+  await database.drop();
+});
+
+beforeEach(() => {
+  clock = new Date("2027-03-01T12:00:00Z");
+  mails.length = 0;
+  notices.length = 0;
+  firstPayments.length = 0;
+});
+
+test("Checkout asks for no card on every plan, and cancels a trial that ends without one", async () => {
+  for (const [plan, price] of [
+    ["cloud", stripe.billing.priceId],
+    ...Object.entries(LARGER_PRICES),
+  ] as const) {
+    const account = await newAccount();
+    const { params } = await checkout((await newWorkspace(account)).id, account, plan);
+    expect(params?.get("line_items[0][price]")).toBe(price);
+    expect(params?.get("payment_method_collection")).toBe("if_required");
+    expect(params?.get("subscription_data[trial_period_days]")).toBe(String(TRIAL_DAYS));
+    expect(
+      params?.get("subscription_data[trial_settings][end_behavior][missing_payment_method]"),
+    ).toBe("cancel");
+  }
+});
+
+test("a trial turns the workspace on, and its $0 invoice is not a payment", async () => {
+  const trial = await trialWorkspace("business");
+  const end = new Date(clock.getTime() + TRIAL_DAYS * DAY_MS);
+  expect(await rowOf(trial.id)).toMatchObject({
+    status: "trialing",
+    activatedAt: clock,
+    trialEndsAt: end,
+    firstPaidAt: null,
+  });
+  expect(await billingOf(trial)).toMatchObject({ state: "trial", date: end.toISOString() });
+  const me = await meOf(trial);
+  expect(me.canTry).toBeUndefined();
+  expect(me.workspaces).toMatchObject([{ active: true, trial: { emailsWaitUntil: null } }]);
+  expect(mailsTo(trial.email)).toHaveLength(1);
+  expect(mails[0]?.text).toContain(`Your ${TRIAL_DAYS}-day free trial has started`);
+  expect(mails[0]?.text).toContain("The trial runs until March 15, 2027.");
+  expect(notices).toEqual([
+    {
+      title: "⏳ Trial started",
+      fields: [
+        ["Workspace", { name: trial.name, id: trial.id }],
+        ["Owner", trial.email],
+        ["Trial ends", "2027-03-15"],
+      ],
+    },
+  ]);
+  const plan = () => withWorkspace(db, trial.id, (tx) => workspacePlan(tx, trial.id));
+  expect(await plan()).toEqual({ ...PLANS.business, storageGB: TRIAL_STORAGE_GB });
+  await owner
+    .update(subscription)
+    .set({ firstPaidAt: clock })
+    .where(eq(subscription.workspaceId, trial.id));
+  expect(await plan()).toEqual(PLANS.business);
+});
+
+test("the worker finds the first payment after the trial, with no webhook at all", async () => {
+  const trial = await trialWorkspace();
+  mails.length = 0;
+  notices.length = 0;
+  later(TRIAL_DAYS * DAY_MS);
+  // Stripe makes the subscription active at once, and charges about an hour later.
+  trial.stripeSubscription.status = "active";
+  await work();
+  expect(await rowOf(trial.id)).toMatchObject({ status: "active", firstPaidAt: null });
+  expect(mails).toEqual([]);
+
+  later(HOUR_MS);
+  stripe.settleTrial(trial.stripeSubscription.id);
+  await work();
+  expect((await rowOf(trial.id)).firstPaidAt).toEqual(clock);
+  expect((await billingOf(trial)).state).toBe("active");
+  expect((await meOf(trial)).workspaces[0]?.trial).toBeUndefined();
+  expect(mailsTo(trial.email).map((mail) => mail.subject)).toEqual([
+    `Thanks for subscribing to ${trial.name}`,
+  ]);
+  await expect.poll(() => notices.map((notice) => notice.title)).toEqual(["🎉 New customer"]);
+  expect(firstPayments).toEqual([trial.id]);
+
+  // It is found once.
+  later(HOUR_MS);
+  await work();
+  expect(mails).toHaveLength(1);
+});
+
+test("a trial that ends without a card closes the workspace, and says the trial ended", async () => {
+  const trial = await trialWorkspace();
+  mails.length = 0;
+  notices.length = 0;
+  later(TRIAL_DAYS * DAY_MS);
+  await stripeSays(trial, "canceled");
+  await work();
+  expect((await billingOf(trial)).state).toBe("read_only");
+  expect(mailsTo(trial.email)).toHaveLength(1);
+  expect(mails[0]?.text).toContain(`The free trial of ${trial.name} has ended`);
+  expect(mails[0]?.text).not.toContain("ubscribe again");
+  await expect
+    .poll(() => notices.map((notice) => notice.title))
+    .toEqual(["🔒 Trial ended without a payment"]);
+
+  // Paying later has no second trial, and it is a first payment.
+  const again = await checkout(trial.id, trial);
+  expect(again.isTrial).toBe(false);
+  mails.length = 0;
+  const paid = stripe.pay(again.id);
+  expect((await deliver(app, stripe.completed(trial.id, paid.id))).status).toBe(200);
+  await work();
+  expect(await rowOf(trial.id)).toMatchObject({ firstPaidAt: clock, readOnlyAt: null });
+  expect(mails.map((mail) => mail.subject)).toEqual([`Thanks for subscribing to ${trial.name}`]);
+});
+
+test("a first charge that fails keeps the trial's limits until a retry clears", async () => {
+  const trial = await trialWorkspace();
+  mails.length = 0;
+  later(TRIAL_DAYS * DAY_MS + HOUR_MS);
+  await stripeSays(trial, "past_due");
+  expect((await billingOf(trial)).state).toBe("payment_failed");
+  expect((await meOf(trial)).workspaces[0]?.trial).toBeDefined();
+  await work();
+  later(DAY_MS);
+  stripe.settleTrial(trial.stripeSubscription.id);
+  await stripeSays(trial, "active");
+  await work();
+  expect((await rowOf(trial.id)).firstPaidAt).toEqual(clock);
+  expect(mails.map((mail) => mail.subject)).toEqual([
+    `The payment for ${trial.name} didn't go through`,
+    `Thanks for subscribing to ${trial.name}`,
+  ]);
+});
+
+test("a first charge that never clears closes the workspace after the grace", async () => {
+  const trial = await trialWorkspace();
+  later(TRIAL_DAYS * DAY_MS);
+  await stripeSays(trial, "past_due");
+  later(GRACE_DAYS * DAY_MS);
+  await work();
+  expect(await billingOf(trial)).toMatchObject({
+    state: "read_only",
+    date: new Date(clock.getTime() + READ_ONLY_DAYS * DAY_MS).toISOString(),
+  });
+});
+
+test("a canceled trial shows its end, and undoing it promises no renewal", async () => {
+  const trial = await trialWorkspace();
+  mails.length = 0;
+  trial.stripeSubscription.cancel_at_period_end = true;
+  await stripeSays(trial, "trialing");
+  expect((await billingOf(trial)).state).toBe("ending");
+  await work();
+  trial.stripeSubscription.cancel_at_period_end = false;
+  await stripeSays(trial, "trialing");
+  expect((await billingOf(trial)).state).toBe("trial");
+  await work();
+  expect(mails.map((mail) => mail.subject)).toEqual([
+    `${trial.name} stays on until March 15, 2027`,
+  ]);
+});
+
+test("an account gets 1 trial, whichever workspace it starts in", async () => {
+  const account = await newAccount();
+  expect((await meOf(account)).canTry).toBe(true);
+  const first = await newWorkspace(account);
+  const second = await newWorkspace(account);
+  const left = await checkout(first.id, account);
+  expect(left.isTrial).toBe(true);
+
+  // The claim moves with the owner, and the first Checkout can no longer start a trial.
+  const used = await checkout(second.id, account);
+  expect(used.isTrial).toBe(true);
+  expect(stripe.sessions.get(left.id)?.expired).toBe(true);
+
+  const started = stripe.startTrial(used.id, clock);
+  // The other workspace asks before the webhook came. Stripe already has the trial.
+  expect((await checkout(first.id, account)).isTrial).toBe(false);
+  expect((await deliver(app, stripe.completed(second.id, started.id))).status).toBe(200);
+  expect((await meOf(account)).canTry).toBeUndefined();
+  const third = await newWorkspace(account);
+  expect((await checkout(third.id, account)).isTrial).toBe(false);
+});
+
+test("deleting the trial's workspace gives no second trial", async () => {
+  const trial = await trialWorkspace();
+  const [row] = await owner
+    .select({ startedAt: operator.trialStartedAt })
+    .from(operator)
+    .where(eq(operator.email, trial.email));
+  expect(row?.startedAt).toEqual(clock);
+  await owner.delete(subscription).where(eq(subscription.workspaceId, trial.id));
+  const next = await newWorkspace(trial);
+  expect((await checkout(next.id, trial)).isTrial).toBe(false);
+});
+
+test("a payment without a trial is a first payment at once", async () => {
+  const account = await newAccount();
+  await owner
+    .update(operator)
+    .set({ trialStartedAt: new Date(0) })
+    .where(eq(operator.email, account.email));
+  const { id, name } = await newWorkspace(account);
+  const session = await checkout(id, account);
+  expect(session.isTrial).toBe(false);
+  expect(session.params?.has("payment_method_collection")).toBe(false);
+  expect((await deliver(app, stripe.completed(id, stripe.pay(session.id).id))).status).toBe(200);
+  expect(await rowOf(id)).toMatchObject({ firstPaidAt: clock, trialEndsAt: null });
+  await work();
+  expect(mailsTo(account.email).map((mail) => mail.subject)).toEqual([`${name} is ready`]);
+  expect(mails[0]?.text).toContain("Thanks for subscribing.");
+  expect(firstPayments).toEqual([]);
+});
+
+test("the reminder of an abandoned Checkout offers the trial to an account that can still try", async () => {
+  const account = await newAccount();
+  const { id } = await newWorkspace(account);
+  stripe.expire((await checkout(id, account)).id);
+  const [queued] = await owner
+    .select({ dueAt: lifecycleEmail.dueAt })
+    .from(lifecycleEmail)
+    .where(and(eq(lifecycleEmail.workspaceId, id), eq(lifecycleEmail.kind, "checkout")));
+  clock = queued?.dueAt ?? clock;
+  await work();
+  const reminders = mailsTo(account.email).filter((mail) => mail.text.includes("free trial"));
+  expect(reminders).toHaveLength(1);
+  expect(reminders[0]?.text).toContain(`The trial is free for ${TRIAL_DAYS} days`);
+});

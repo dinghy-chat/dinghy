@@ -140,6 +140,7 @@
                   "saved_reply_shortcut_taken",
                   "send_as_member_required",
                   "send_email_required",
+                  "first_payment_required",
                   "send_mode_required",
                   "signed_in",
                   "source_refused",
@@ -1139,6 +1140,15 @@
                 },
                 "heir": {
                   "type": ["string", "null"]
+                },
+                "trial": {
+                  "type": "object",
+                  "properties": {
+                    "emailsWaitUntil": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["emailsWaitUntil"]
                 }
               },
               "required": [
@@ -1166,6 +1176,10 @@
             "enum": [true]
           },
           "hasCreatedWorkspace": {
+            "type": "boolean",
+            "enum": [true]
+          },
+          "canTry": {
             "type": "boolean",
             "enum": [true]
           },
@@ -22088,7 +22102,7 @@
             }
           },
           "403": {
-            "description": "send_mode_required: the key drafts replies. send_as_member_required: the key may not send as a member. send_email_required: the key may not send with `sendEmail: true`. blocked: the team blocked this visitor. suspended: the server's admin suspended the workspace",
+            "description": "send_mode_required: the key drafts replies. send_as_member_required: the key may not send as a member. send_email_required: the key may not send with `sendEmail: true`. first_payment_required: `sendEmail: true` waits for the first payment after a Dinghy Cloud free trial. blocked: the team blocked this visitor. suspended: the server's admin suspended the workspace",
             "content": {
               "application/json": {
                 "schema": {
@@ -22939,7 +22953,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
+            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial",
             "content": {
               "application/json": {
                 "schema": {
@@ -23498,7 +23512,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
+            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial",
             "content": {
               "application/json": {
                 "schema": {
@@ -23764,7 +23778,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
+            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial",
             "content": {
               "application/json": {
                 "schema": {
@@ -24178,7 +24192,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
+            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages. first_payment_required: `sendEmail` and `emailIfUnread` wait for the first payment after a Dinghy Cloud free trial",
             "content": {
               "application/json": {
                 "schema": {

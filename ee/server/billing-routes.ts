@@ -9,6 +9,7 @@ import { subscription, workspace } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { failure } from "../../apps/server/src/errors.ts";
 import { type RateLimit, tooManyRequests } from "../../apps/server/src/rate-limit.ts";
+import { TRIAL_DAYS } from "../plans.ts";
 import { type Billing, type BillingOptions, priceForPlan } from "./billing.ts";
 import {
   billingDetailsRoute,
@@ -81,6 +82,7 @@ export function registerBillingRoutes(
             customerId: subscription.stripeCustomerId,
             readOnlyAt: subscription.readOnlyAt,
             status: subscription.status,
+            activatedAt: subscription.activatedAt,
             plan: subscription.plan,
           })
           .from(workspace)
@@ -193,6 +195,9 @@ export function registerBillingRoutes(
       lastSession = newest?.id ?? "first";
     }
 
+    // A workspace that was ever on had its trial, or paid without one.
+    const hasTrial =
+      current.activatedAt === null && (await client.claimTrial(c.get("operatorId"), id));
     const back = publicUrl.replace(/\/$/, "");
     // Requests at the same moment see the same newest session and attempt, so they share a key and
     // Stripe makes one session. An expired session changes the key. Stripe keeps a 5xx under its
@@ -216,6 +221,12 @@ export function registerBillingRoutes(
         "metadata[dinghy_attempt]": String(attempt),
         "metadata[dinghy_plan]": plan,
         "subscription_data[metadata][workspace_id]": id,
+        // No card for the trial. Without one at its end, Stripe cancels and charges nothing.
+        ...(hasTrial && {
+          payment_method_collection: "if_required",
+          "subscription_data[trial_period_days]": String(TRIAL_DAYS),
+          "subscription_data[trial_settings][end_behavior][missing_payment_method]": "cancel",
+        }),
         success_url: `${back}/billing/return?workspace=${id}`,
         cancel_url: `${back}/?workspace=${id}${plan === "cloud" ? "" : `&plan=${plan}`}`,
       },
@@ -299,6 +310,7 @@ export function registerBillingRoutes(
     const card = method?.card ?? null;
     return {
       price: flatPrice(price),
+      hasPaymentMethod: method != null,
       card:
         card === null
           ? null

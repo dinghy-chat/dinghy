@@ -272,7 +272,7 @@ export function Settings({
         return (
           <TeamPage
             upgrade={
-              billing?.state === "active" &&
+              (billing?.state === "active" || billing?.state === "trial") &&
               billing.plan &&
               usage &&
               usage.operators.used >= usage.operators.limit

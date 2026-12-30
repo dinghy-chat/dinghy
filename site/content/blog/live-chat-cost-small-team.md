@@ -3,7 +3,7 @@ title: What a 3-person team pays for live chat in 2026
 nav: What 3 people pay for live chat
 description: What happens to a three-person team’s live chat bill after a new hire, a busy month and a request to remove the widget badge?
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-30
 topic: Choose a setup
 order: 4
 card: What a new hire, more chats and a badge do to the bill
@@ -82,6 +82,6 @@ These are bills for two example months. They leave out taxes and any model bill 
 
 Dinghy Cloud is $9 a month for website chat and a shared inbox for up to five people. [Proactive campaigns](/blog/proactive-live-chat) and site analytics are included. Dinghy has no built-in AI bot, full email inbox or public help center.
 
-You pay when you create the workspace and can cancel anytime. There’s no cloud trial. The software is free to [run on your own server](/blog/self-host-live-chat).
+The first 14 days are free, with no card, and you can cancel anytime. The software is free to [run on your own server](/blog/self-host-live-chat).
 
 Count the seats and add-ons you'll need over the next year. The [comparison table](/compare/) has the same tools for teams of one and five.
