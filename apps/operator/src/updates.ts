@@ -68,6 +68,13 @@ export const UPDATES: Update[] = [
     opens: { view: "inbox" },
   },
   {
+    id: "workspace-tab-dot",
+    date: "2026-12-30",
+    kind: "fix",
+    title: "Spot waiting chats across workspaces",
+    text: "The red dot on the workspace switcher now appears on your browser tab too. The number in the tab title still counts only chats in the workspace you have open.",
+  },
+  {
     id: "mobile-sign-in-fixes",
     date: "2026-12-30",
     kind: "fix",

@@ -54,29 +54,36 @@ function setFavicon(href: string) {
 }
 
 /**
- * Shows the conversations waiting for this operator outside the page: the count in the tab's title,
- * a red dot on the favicon, as a number at 16 pixels is hard to read, and the count on the
- * installed app's icon where the system supports it.
+ * The tab title and installed app count this workspace's chats. The favicon shows a red dot
+ * when any workspace needs a reply.
  */
-export function useWaitingBadge(waiting: number, workspace: string, view: string) {
+export function useWaitingBadge(
+  waiting: number,
+  hasWaitingElsewhere: boolean,
+  workspace: string,
+  view: string,
+) {
   useEffect(() => {
     document.title = `${waiting > 0 ? `(${waiting}) ` : ""}${view} · ${workspace} · ${t("appName")}`;
   }, [waiting, workspace, view]);
+  const showDot = waiting > 0 || hasWaitingElsewhere;
   useEffect(() => {
-    let current = true;
-    // Only an installed app shows the app badge, and a browser may refuse. Neither is worth a message.
-    if (waiting > 0) {
-      void dottedIcon().then((href) => {
-        if (current && href !== null) setFavicon(href);
-      });
-      navigator.setAppBadge?.(waiting).catch(() => {});
-    } else {
+    if (!showDot) {
       setFavicon(ICON);
-      navigator.clearAppBadge?.().catch(() => {});
+      return;
     }
+    let current = true;
+    void dottedIcon().then((href) => {
+      if (current && href !== null) setFavicon(href);
+    });
     return () => {
       current = false;
     };
+  }, [showDot]);
+  useEffect(() => {
+    // Only an installed app shows the app badge, and a browser may refuse. Neither is worth a message.
+    if (waiting > 0) navigator.setAppBadge?.(waiting).catch(() => {});
+    else navigator.clearAppBadge?.().catch(() => {});
   }, [waiting]);
   // Only on unmount, so a change of count does not swap the favicon twice.
   useEffect(
