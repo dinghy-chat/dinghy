@@ -42,6 +42,9 @@ import { failure, safeErrorFields, UNAUTHORIZED } from "./errors.ts";
 import { type CountryOf, NO_COUNTRIES } from "./geo.ts";
 import { registerGetStartedRoutes } from "./get-started.ts";
 import { registerHandlingRoutes } from "./handling.ts";
+import { type HelpDns, publicDns } from "./help/center.ts";
+import { registerHelpRoutes } from "./help/routes.ts";
+import { registerHelpSite } from "./help/site.ts";
 import { registerHistoryRoutes, registerImportRoutes, type Transport } from "./imports/index.ts";
 import { createEmailIntake, type InboundEmail, registerInboundEmail } from "./inbound-email.ts";
 import { registerInboxRoutes } from "./inbox.ts";
@@ -170,6 +173,10 @@ export interface AppOptions {
   importTransport?: Transport;
   /** Reads the newest release. Tests replace it, because GitHub is on the internet. */
   latestRelease?: LatestRelease;
+  /** A domain whose every subdomain is a help center's, such as dinghy.help. */
+  helpDomain?: string | undefined;
+  /** Reads the records of a help center's own domain. Tests replace it. */
+  helpDns?: HelpDns;
 }
 
 export interface AppEnv {
@@ -282,6 +289,8 @@ export function createApp({
   linkPreviewNetwork,
   importTransport,
   latestRelease,
+  helpDomain,
+  helpDns = publicDns(),
 }: AppOptions): App {
   const app: App = new OpenAPIHono({
     defaultHook: (result, c) => {
@@ -342,7 +351,7 @@ export function createApp({
   // First, so a separate image origin serves uploads and nothing else.
   if (uploads !== undefined) registerUploadFiles(app, db, uploads, logger);
   // Before the widget routes, whose access check would refuse an <img>'s request.
-  registerPublicImages(app, db, uploads?.origin);
+  registerPublicImages(app, db, uploads);
   // Logos and pictures come from the image origin, like every user image, or from this server's own.
   const urls = imageUrls(uploads?.origin ?? publicUrl ?? baseUrl);
 
@@ -402,6 +411,17 @@ export function createApp({
     c.set("clientIp", clientIp(c, trustedProxyHops));
     await next();
   });
+  // Before every route that answers on any host, so a help center's domain shows nothing else.
+  if (publicUrl !== undefined) {
+    registerHelpSite(app, {
+      db,
+      hosts: { publicUrl, domain: helpDomain },
+      dns: helpDns,
+      rateLimit,
+      urls,
+      uploadsOrigin: uploads?.origin,
+    });
+  }
   if (cloud !== undefined) registerReportIntake(app, db, rateLimit);
   const visitorPresence = createVisitorPresence(valkey, logger, presenceTtlMs);
   const liveVisitors = createLiveVisitors(valkey, logger);
@@ -431,6 +451,7 @@ export function createApp({
     liveVisitors,
     countryOf,
     ownOrigin,
+    helpDomain,
     sites: setup,
     notice: cloud?.notice,
     whoCanTake,
@@ -613,7 +634,18 @@ export function createApp({
     registerLabelRoutes(app, db, live);
     registerBulkRoute(app, db, live);
     if (uploads !== undefined) registerExportRoute(app, db, uploads.store, rateLimit);
-    registerArticleRoutes(app, db, live);
+    const helpHosts = { publicUrl: publicUrl ?? baseUrl, domain: helpDomain };
+    registerArticleRoutes(app, db, live, helpHosts);
+    registerHelpRoutes(app, {
+      db,
+      live,
+      hosts: helpHosts,
+      dns: helpDns,
+      limits,
+      uploads,
+      urls,
+      rateLimit,
+    });
     registerAutomationRoutes(app, db);
     // Without outgoing mail, nobody who writes there would get an answer.
     registerEmailInboxRoutes(app, db, alerts?.emailAvailable ? inboundEmail?.domain : undefined);

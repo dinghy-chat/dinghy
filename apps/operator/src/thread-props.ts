@@ -1,4 +1,11 @@
-import type { Conversation, Label, Member, SavedReply, WorkspaceApi } from "./api.ts";
+import type {
+  Conversation,
+  Label,
+  ListedArticle,
+  Member,
+  SavedReply,
+  WorkspaceApi,
+} from "./api.ts";
 import type { ComposerEditor } from "./composer.tsx";
 import type { Draft } from "./drafts.ts";
 import type { Outbox } from "./outbox.ts";
@@ -23,8 +30,9 @@ export interface ThreadProps {
   labels: Label[];
   onLabelAdded(): void;
   replying: string | null;
-  /** An admin of a writable workspace: deletes the conversation and anyone's message in it. */
-  mayDeleteAnyone: boolean;
+  /** An owner or admin of a writable workspace: deletes the conversation and anyone's message in it, and
+   * writes help articles. */
+  isAdmin: boolean;
   setupHint: React.ReactNode;
   emailAvailable: boolean;
   /** The subscription ended: replies are off, except text in the welcome chat. */
@@ -43,6 +51,8 @@ export interface ThreadProps {
   /** Goes up when this visitor read replies or got a reply email. */
   receiptsVersion(visitorId: string): number;
   savedReplies: SavedReply[];
+  /** The articles whose links the composer can insert. */
+  articles: ListedArticle[];
   /** Goes up when a bot's suggested reply here changed. */
   draftsVersion: number;
   typingDraft: string | null;

@@ -24,6 +24,7 @@ import type {
 import type { Condition } from "../../server/src/conditions.ts";
 import type {
   EventKind,
+  HelpPageProblem,
   ImportedSide,
   ImportStatus,
   LABEL_COLORS,
@@ -34,7 +35,14 @@ import { type InboxPage, type ListPosition, listQuery } from "./inbox-pages.ts";
 import { type LinkCard, type LinkPreview, sentPreview } from "./link-preview.ts";
 import type { ForwardPosition } from "./message-history.ts";
 
-export type { CampaignDefinition, CampaignResults, CampaignSettingsView, Condition, Quote };
+export type {
+  CampaignDefinition,
+  CampaignResults,
+  CampaignSettingsView,
+  Condition,
+  HelpPageProblem,
+  Quote,
+};
 export type Campaign = CampaignView;
 export type CampaignStatus = Campaign["status"];
 export type CampaignTrigger = CampaignDefinition["trigger"];
@@ -512,6 +520,13 @@ export interface ImportPreview {
   sampleAppUserIds: string[];
   /** The tool's teammates, with the member whose email matched, or null. */
   teammates: { sourceId: string; name: string; email: string | null; operatorId: string | null }[];
+  helpCenter?: {
+    url: string;
+    /** The address belongs to the tool, as acme.crisp.help does, and not to the team. */
+    isToolAddress: boolean;
+    /** Readers need a password or an account there. */
+    isRestricted: boolean;
+  };
 }
 
 /** A person from another tool. */
@@ -689,14 +704,26 @@ export interface SavedReply {
 
 export interface ListedArticle {
   id: string;
+  /** Its language, such as `en` or `pt-br`. */
+  locale: string;
+  /** The same in each translation of the article. */
+  groupId: string;
+  categoryId: string | null;
   title: string;
+  /** What search engines and lists show of it. */
+  description: string;
+  /** Its page on the public help center, or null while it has none. */
+  url: string | null;
+  /** Readers who said that it helped, and that it did not. */
+  helped: number;
+  notHelped: number;
   /** Null for a draft. */
   publishedAt: string | null;
   updatedAt: string;
 }
 
 export interface Article extends ListedArticle {
-  /** Markdown, as a message's. */
+  /** Markdown with headings, images, tables and callouts. See article-markdown.ts. */
   body: string;
 }
 
@@ -705,6 +732,75 @@ interface ArticleInput {
   title: string;
   body: string;
   isPublished: boolean;
+  description?: string;
+  categoryId?: string | null;
+}
+
+export interface HelpCategory {
+  id: string;
+  locale: string;
+  /** The same in each translation of the category. */
+  groupId: string;
+  /** The category of a section, or null for a category. */
+  parentId: string | null;
+  name: string;
+  description: string;
+  url: string | null;
+}
+
+export interface HelpCenterSettings {
+  name: string;
+  /** The name in the default address. */
+  slug: string;
+  isPublic: boolean;
+  /** Whether search engines may show it. */
+  isIndexed: boolean;
+  defaultLocale: string;
+  url: string;
+  /** The address it has without a domain. */
+  defaultUrl: string;
+  domain: {
+    hostname: string;
+    isVerified: boolean;
+    records: { type: "CNAME" | "TXT"; name: string; value: string }[];
+  } | null;
+  /** A folder of the team's own site that forwards here. */
+  folderUrl: string | null;
+  /** The old tool's own address for the help center, such as https://acme.crisp.help. */
+  formerOrigin: string | null;
+}
+
+export interface HelpCenterOverview {
+  /** Null before the first save. */
+  center: HelpCenterSettings | null;
+  suggested: { slug: string; name: string; url: string };
+  categories: HelpCategory[];
+  /** How many addresses of an old help center it has. */
+  oldPages: number;
+}
+
+/** What a save of the help center's settings sends. */
+type HelpCenterChange = Partial<
+  Pick<
+    HelpCenterSettings,
+    "name" | "slug" | "isPublic" | "isIndexed" | "defaultLocale" | "folderUrl"
+  > & { hostname: string | null }
+>;
+
+/** An image of an article, which its Markdown names as `image:<id>`. */
+export interface HelpImage {
+  markdown: string;
+  url: string;
+  width: number;
+  height: number;
+}
+
+/** The old help center's addresses, and what differs on the pages here. */
+export interface HelpOldPages {
+  total: number;
+  checked: number;
+  withProblems: number;
+  pages: { path: string; title: string; problems: HelpPageProblem[]; checkedAt: string }[];
 }
 
 /** What the workspace does with a new chat by itself. */
@@ -1252,6 +1348,7 @@ export const testTelegram = () =>
 
 export function workspaceApi(workspaceId: string) {
   const base = `/v1/operator/workspaces/${workspaceId}`;
+  const help = `${base}/help-center`;
   const conversation = (id: string) => `${base}/conversations/${id}`;
   return {
     workspaceId,
@@ -1459,11 +1556,37 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${base}/saved-replies/${id}`, { method: "DELETE" }),
     articles: () => call<{ articles: ListedArticle[] }>(`${base}/articles`),
     article: (id: string) => call<Article>(`${base}/articles/${id}`),
-    addArticle: (article: ArticleInput) => post<Article>(`${base}/articles`, article),
+    addArticle: (article: ArticleInput & { locale?: string; translationOf?: string }) =>
+      post<Article>(`${base}/articles`, article),
     changeArticle: (id: string, change: ArticleInput) =>
       patch<Article>(`${base}/articles/${id}`, change),
     deleteArticle: (id: string) =>
       call<{ ok: true }>(`${base}/articles/${id}`, { method: "DELETE" }),
+    helpCenter: () => call<HelpCenterOverview>(help),
+    changeHelpCenter: (change: HelpCenterChange) => patch<HelpCenterOverview>(help, change),
+    checkHelpDomain: () =>
+      post<{ cname: boolean; txt: boolean; isVerified: boolean }>(`${help}/domain/check`, {}),
+    addHelpCategory: (
+      category: Pick<HelpCategory, "name" | "description" | "locale"> & {
+        parentId?: string;
+        translationOf?: string;
+      },
+    ) => post<HelpCategory>(`${help}/categories`, category),
+    changeHelpCategory: (id: string, change: Pick<HelpCategory, "name" | "description">) =>
+      patch<HelpCategory>(`${help}/categories/${id}`, change),
+    deleteHelpCategory: (id: string) =>
+      call<{ ok: true }>(`${help}/categories/${id}`, { method: "DELETE" }),
+    orderHelp: (kind: "categories" | "articles", ids: string[]) =>
+      put<{ ok: true }>(`${help}/order`, { kind, ids }),
+    addHelpImage: (file: Blob) => upload<HelpImage>("POST", `${help}/images`, file),
+    articleImages: (id: string) => call<{ images: HelpImage[] }>(`${help}/articles/${id}/images`),
+    /** The searches of the last 90 days that found no article. */
+    helpSearches: () =>
+      call<{ searches: { query: string; locale: string; times: number; lastAt: string }[] }>(
+        `${help}/searches`,
+      ),
+    helpOldPages: () => call<HelpOldPages>(`${help}/old-pages`),
+    checkHelpOldPages: () => post<{ ok: true }>(`${help}/old-pages/check`, {}),
     automations: () => call<Automations>(`${base}/automations`),
     setAutomations: (automations: Automations) =>
       put<Automations>(`${base}/automations`, automations),

@@ -490,9 +490,10 @@ export const SAVED_REPLIES_MAX = 200;
 export const SAVED_REPLY_BODY_MAX = 5000;
 export const LABELS_MAX = 100;
 export const LABEL_NAME_MAX = 40;
-export const ARTICLES_MAX = 200;
-export const ARTICLE_TITLE_MAX = 120;
-export const ARTICLE_BODY_MAX = 20_000;
+/** Across every language of the help center. */
+export const ARTICLES_MAX = 2000;
+export const ARTICLE_TITLE_MAX = 300;
+export const ARTICLE_BODY_MAX = 200_000;
 /** The longest page pattern of a campaign or a page label. */
 export const URL_PATTERN_MAX = 500;
 /** The most pages that add a label to a new chat. */

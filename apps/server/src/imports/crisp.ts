@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { DAY_MS } from "../time.ts";
+import { checkCrispHelp, firstHelpPage, HelpAt, helpPage } from "./crisp-help.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -274,9 +275,39 @@ const firstConversations = (): ConversationsAt => ({
   through: null,
 });
 
+type Read = <T extends z.ZodType>(path: string, schema: T) => Promise<z.infer<T>>;
+
+/** The token has no access to this part of Crisp. */
+const isRefused = (error: unknown) =>
+  error instanceof SourceError && [401, 402, 403, 404].includes(error.status ?? 0);
+
+async function checkPeople(readSite: Read) {
+  const people = await readSite("/people/stats", z.object({ total: z.number() }));
+  return { contacts: people.total };
+}
+
+async function checkInbox(readSite: Read) {
+  const operators = await readSite("/operators/list", z.array(Operator));
+  const first = await readSite(
+    `/conversations/1?per_page=${CONVERSATIONS_PER_PAGE}`,
+    z.array(Conversation),
+  );
+  const isWhole = first.length < CONVERSATIONS_PER_PAGE;
+  return {
+    conversations: isWhole ? first.length : null,
+    labels: isWhole ? new Set(first.flatMap((one) => one.meta?.segments ?? [])).size : null,
+    teammates: operators.map(({ details }) => ({
+      sourceId: details.user_id,
+      name:
+        [details.first_name, details.last_name].filter(Boolean).join(" ") || (details.email ?? ""),
+      email: details.email ?? null,
+    })),
+  };
+}
+
 /**
  * Crisp's REST API, with a website token: people, conversations and their messages, notes and
- * files, segments as labels, and operators for the teammate match. Saved replies come from Crisp's
+ * files, segments as labels, operators for the teammate match, and the help center. Saved replies come from Crisp's
  * shortcut export through the CSV source, since the API has no read for them.
  */
 export const crispSource: ImportSource<CrispCredential> = {
@@ -290,46 +321,52 @@ export const crispSource: ImportSource<CrispCredential> = {
     },
   }),
   async check(credential, http) {
-    const operators = await read(http, `${site(credential)}/operators/list`, z.array(Operator));
-    const people = await read(
-      http,
-      `${site(credential)}/people/stats`,
-      z.object({ total: z.number() }),
-    );
-    const first = await read(
-      http,
-      `${site(credential)}/conversations/1?per_page=${CONVERSATIONS_PER_PAGE}`,
-      z.array(Conversation),
-    );
+    const readSite: Read = (path, schema) => read(http, `${site(credential)}${path}`, schema);
+    const [help, people, inbox] = await Promise.allSettled([
+      checkCrispHelp(readSite),
+      checkPeople(readSite),
+      checkInbox(readSite),
+    ]);
+    const found = help.status === "fulfilled" ? help.value : null;
+    // A token may open only the help center, or only the chats. One that opens nothing is refused.
+    if (inbox.status === "rejected" && people.status === "rejected" && found === null) {
+      throw inbox.reason;
+    }
+    for (const one of [help, people, inbox]) {
+      if (one.status === "rejected" && !isRefused(one.reason)) throw one.reason;
+    }
+    const { teammates = [], ...counts } = {
+      ...(people.status === "fulfilled" && people.value),
+      ...(inbox.status === "fulfilled" && inbox.value),
+    };
     return {
-      counts: {
-        contacts: people.total,
-        conversations: first.length < CONVERSATIONS_PER_PAGE ? first.length : null,
-        labels:
-          first.length < CONVERSATIONS_PER_PAGE
-            ? new Set(first.flatMap((one) => one.meta?.segments ?? [])).size
-            : null,
-      },
+      counts: { ...counts, ...(found !== null && { helpCenter: found.articles }) },
       sampleAppUserIds: [],
-      teammates: operators.map(({ details }) => ({
-        sourceId: details.user_id,
-        name:
-          [details.first_name, details.last_name].filter(Boolean).join(" ") ||
-          (details.email ?? ""),
-        email: details.email ?? null,
-      })),
+      teammates,
+      ...(found !== null && { helpCenter: found.helpCenter }),
     };
   },
   async page({ cursor, credential, bring, http }) {
+    const readSite: Read = (path, schema) => read(http, `${site(credential)}${path}`, schema);
+    // The help center comes first, because a team waits for it before it moves its domain.
+    if (cursor === null && bring.has("helpCenter")) {
+      const first = await firstHelpPage(readSite);
+      return { ...first, next: first.next ?? { stage: "chats" } };
+    }
+    if (cursor?.stage === "help") {
+      const page = await helpPage(readSite, http, HelpAt.parse(cursor));
+      return { ...page, next: page.next ?? { stage: "chats" } };
+    }
+    const isFirst = cursor === null || cursor.stage === "chats";
     const wantsConversations = bring.has("conversations") || bring.has("labels");
-    if (cursor === null && bring.has("contacts")) {
+    if (isFirst && bring.has("contacts")) {
       return peoplePage(http, credential, 1, wantsConversations);
     }
     if (cursor?.stage === "people") {
       return peoplePage(http, credential, Number(cursor.page), wantsConversations);
     }
     if (!wantsConversations) return { items: [], next: null };
-    const at = cursor === null ? firstConversations() : ConversationsAt.parse(cursor);
+    const at = isFirst ? firstConversations() : ConversationsAt.parse(cursor);
     if (!bring.has("conversations")) {
       return labelsOnly(
         await conversationsPage(http, credential, { ...at, sessions: [] }, true),

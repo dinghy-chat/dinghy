@@ -4,16 +4,17 @@ import { BillingPage } from "../../../ee/operator/billing.tsx";
 import { teamUpgrade } from "../../../ee/operator/plans.tsx";
 import type { BillingState, Me, Member, Role, WorkspaceApi } from "./api.ts";
 import { AppearancePage } from "./appearance.tsx";
-import { ArticlesPage } from "./articles-page.tsx";
 import { AutomationsPage } from "./automations-page.tsx";
 import { BusinessHoursPage } from "./business-hours.tsx";
 import { DevelopersPage } from "./developers.tsx";
+import { HelpCenterPage } from "./help-center.tsx";
 import { HistoryPage } from "./history-page.tsx";
 import { Icon } from "./icons.tsx";
 import { ImportPage } from "./import-page.tsx";
 import { InstallPage } from "./install.tsx";
 import { LabelsPage } from "./labels-page.tsx";
 import { useLoad } from "./load.ts";
+import { settingsAddress } from "./nav.ts";
 import { NotificationsPage } from "./notifications.tsx";
 import { ProfilePage } from "./profile.tsx";
 import { SavedRepliesPage } from "./saved-replies.tsx";
@@ -59,7 +60,7 @@ export const PAGE_TEXT = {
   import: "pageImport",
   history: "pageHistory",
   appearance: "pageAppearance",
-  articles: "pageArticles",
+  articles: "pageHelpCenter",
   "business-hours": "pageBusinessHours",
   install: "pageInstall",
   developers: "pageDevelopers",
@@ -91,13 +92,6 @@ export const settingsPagesFor = (me: Me, role: Role): readonly SettingsPage[] =>
         if (page === "billing") return me.billing && role === "owner";
         return page !== "history" || role === "owner";
       });
-
-/**
- * The address of a page, or of the list alone, which is what a phone shows first. It names the
- * workspace, so a copied link or a bookmark opens the same one.
- */
-export const settingsAddress = (page: SettingsPage | null, workspaceId: string) =>
-  `${page === null ? "/settings" : `/settings/${page}`}?workspace=${workspaceId}`;
 
 /** The page in the address: undefined outside Settings, and null for the list or an unknown page. */
 export function settingsInAddress(): SettingsPage | null | undefined {
@@ -298,7 +292,7 @@ export function Settings({
       case "history":
         return <HistoryPage api={api} />;
       case "articles":
-        return <ArticlesPage api={api} />;
+        return <HelpCenterPage api={api} />;
       case "import":
         return (
           <ImportPage api={api} role={role} members={members} emailAvailable={emailAvailable} />

@@ -10,11 +10,14 @@ import {
   writable,
 } from "../db/tenant.ts";
 import { allowedFileName, FILE_TYPE } from "../files.ts";
+import { checkImage, keepImage } from "../help/images.ts";
+import { decodeEntities } from "../html-entities.ts";
 import type { Limits } from "../limits.ts";
 import type { ObjectStore } from "../storage.ts";
 import { MINUTE_MS } from "../time.ts";
 import { createTurns } from "../turns.ts";
 import { imageFormat, MAX_BYTES, MAX_FILE_BYTES, processImage } from "../uploads.ts";
+import { imageSource, imageUrlsIn, knownImages } from "./help-writer.ts";
 import { sourceHttp, type Transport } from "./http.ts";
 import { openCredential } from "./secret.ts";
 import {
@@ -43,6 +46,7 @@ const MAX_FAILURES = 3;
 const RETRY_BASE_MS = 30_000;
 /** The summary lists at most this many distinct skipped things. */
 const SKIPPED_MAX = 200;
+const SKIPPED_NAME_MAX = 200;
 /** A tool's error is shown up to this length, which the workspace export also allows. */
 const ERROR_MAX = 1000;
 
@@ -370,6 +374,60 @@ async function stageFiles(
   return skipped;
 }
 
+/**
+ * Stores the images of the page's help articles before the write, and answers their IDs by the
+ * address each came from. An image is kept as soon as it is here, so a page that runs again finds it.
+ * One that cannot come stays at its old address, and the next Import again tries it again.
+ */
+async function storeHelpImages(
+  runner: ImportRunner,
+  job: Claimed,
+  items: Imported[],
+  download: Download,
+): Promise<{ images: Map<string, string>; skipped: Skipped[] }> {
+  const { store } = runner;
+  const skipped: Skipped[] = [];
+  const urls = [
+    ...new Set(
+      items.flatMap((item) => (item.kind === "helpArticle" ? imageUrlsIn(item.body) : [])),
+    ),
+  ];
+  if (store === undefined || urls.length === 0) return { images: new Map(), skipped };
+  const images = await withWorkspace(runner.db, job.workspaceId, (tx) =>
+    knownImages(tx, job.workspaceId, urls),
+  );
+  const deadline = Date.now() + PAGE_FILES_MS;
+  let tried = 0;
+  for (const url of urls) {
+    if (images.has(url)) continue;
+    const name = url.slice(0, SKIPPED_NAME_MAX);
+    if (tried === FILES_PER_PAGE_MAX || Date.now() > deadline) {
+      skipped.push(skippedEntry(name, "too_many_files"));
+      continue;
+    }
+    if (!(await isRunning(runner, job))) break;
+    tried += 1;
+    // An address in Markdown may hold characters that a request cannot, such as an entity.
+    const bytes = await download(decodeEntities(url), MAX_BYTES).catch(() => null);
+    const checked = bytes === null ? null : await inTurn(() => checkImage(bytes));
+    if (checked === null || typeof checked === "string") {
+      skipped.push(skippedEntry(name, checked === null ? "file_unavailable" : "file_not_allowed"));
+      continue;
+    }
+    const kept = await keepImage(
+      runner.db,
+      store,
+      runner.limits,
+      job.workspaceId,
+      checked,
+      imageSource(url),
+    );
+    if (kept === null) skipped.push(skippedEntry(name, "storage_full"));
+    else images.set(url, kept.id);
+  }
+  return { images, skipped };
+}
+
 const added = (counts: ImportCounts, more: ImportCounts): ImportCounts => {
   const sum: ImportCounts = { ...counts };
   for (const [kind, value] of Object.entries(more) as [keyof ImportCounts, number][]) {
@@ -387,6 +445,7 @@ async function commitPage(
   job: Claimed,
   page: SourcePage,
   staged: StagedFile[],
+  images: Map<string, string>,
   fileSkips: Skipped[],
 ) {
   const { workspaceId } = job;
@@ -416,7 +475,7 @@ async function commitPage(
         .where(jobRow(workspaceId, job.id));
       return;
     }
-    const written = await writePage(tx, job, page.items, staged, runner.limits);
+    const written = await writePage(tx, job, page.items, staged, runner.limits, images);
     await queueDeletions(tx, workspaceId, written.unused);
     const skipped = uniqueSkips([...row.skipped, ...fileSkips, ...written.skipped]).slice(
       0,
@@ -502,7 +561,8 @@ export async function runImportPage(
       http,
     });
     const fileSkips = await stageFiles(runner, job, page.items, http.file, staged);
-    await commitPage(runner, job, page, staged, fileSkips);
+    const help = await storeHelpImages(runner, job, page.items, http.file);
+    await commitPage(runner, job, page, staged, help.images, [...fileSkips, ...help.skipped]);
   } catch (error) {
     await releaseStaged(runner, workspaceId, staged);
     await recordFailure(runner, job, error);

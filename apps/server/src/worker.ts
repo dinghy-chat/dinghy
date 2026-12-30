@@ -22,6 +22,7 @@ import {
 import { openRuns, runCampaignRuns } from "./campaign-runs.ts";
 import { endDueCampaigns } from "./campaigns.ts";
 import type { Database } from "./db/tenant.ts";
+import { checkOldPages } from "./help/old-pages.ts";
 import {
   type DueImport,
   dueImports,
@@ -625,6 +626,7 @@ export function startWorker({
       startStep("file deletions", deleteFiles);
       // Each pass, so a removal request's first warning goes out within seconds.
       startStep("two-factor removal", removalStep);
+      startStep("old help pages", () => checkOldPages(db, appDb, importTransport));
       let busy = await stage("outbound messages", outboundStep);
       busy =
         (await stage("campaign runs", () => runCampaignRuns(db, appDb, signals, BATCH))) || busy;

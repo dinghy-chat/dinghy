@@ -67,7 +67,7 @@ export function ThreadHead({
   online,
   members,
   meId,
-  mayDeleteAnyone,
+  isAdmin,
   onBack,
   onAssign,
   labels,
@@ -90,7 +90,7 @@ export function ThreadHead({
   members: Member[];
   meId: string;
   /** An admin of a writable workspace: deletes the conversation and anyone's message in it. */
-  mayDeleteAnyone: boolean;
+  isAdmin: boolean;
   onBack(): void;
   onAssign(operatorId: string | null): void;
   labels: LabelPicks;
@@ -140,7 +140,7 @@ export function ThreadHead({
       danger: !blocked,
     },
   ];
-  if (mayDeleteAnyone) {
+  if (isAdmin) {
     more.push({
       label: t("deleteConversation"),
       lead: <Icon name="trash" size={18} />,

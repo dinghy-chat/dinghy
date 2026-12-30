@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { checkIntercomHelp, HelpAt, intercomHelpPage } from "./intercom-help.ts";
 import { fromSeconds, nextStage, readAs } from "./read.ts";
 import {
   type Imported,
@@ -206,21 +207,27 @@ const ConversationsAt = z.object({
 type ConversationsAt = z.infer<typeof ConversationsAt>;
 const At = z.discriminatedUnion("stage", [
   z.object({ stage: z.literal("tags") }),
+  // The help center's first page, which finds where the others are.
+  z.object({ stage: z.literal("help") }),
+  HelpAt,
   ContactsAt,
   ConversationsAt,
 ]);
 type At = z.infer<typeof At>;
 
-const STAGES = ["tags", "contacts", "conversations"] as const;
-const STAGE_KINDS: Record<(typeof STAGES)[number], ImportKind> = {
+const STAGES = ["help", "tags", "contacts", "conversations"] as const;
+type Stage = (typeof STAGES)[number];
+const STAGE_KINDS: Record<Stage, ImportKind> = {
+  help: "helpCenter",
   tags: "labels",
   contacts: "contacts",
   conversations: "conversations",
 };
 
 /** The first stage after `stage` that the team chose to bring. */
-function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): At | null {
+function stageAfter(stage: Stage | null, bring: ReadonlySet<ImportKind>): At | null {
   const found = nextStage(STAGES, stage, (one) => bring.has(STAGE_KINDS[one]));
+  if (found === "help") return { stage: "help" };
   if (found === "tags") return { stage: "tags" };
   if (found === "contacts") return { stage: "contacts", after: null };
   if (found === "conversations") {
@@ -310,8 +317,8 @@ async function conversationsPage(
 
 /**
  * Intercom's REST API, with an access token from a Developer Hub app: contacts with their
- * `external_id`, conversations with every part, notes and files, tags as labels, and admins for
- * the teammate match. The API has no read for macros or office hours.
+ * `external_id`, conversations with every part, notes and files, tags as labels, admins for the
+ * teammate match, and the help center. The API has no read for macros or office hours.
  */
 export const intercomSource: ImportSource<IntercomCredential> = {
   credential: IntercomCredential,
@@ -333,8 +340,11 @@ export const intercomSource: ImportSource<IntercomCredential> = {
     const contacts = await read(http, `/contacts?per_page=${CONTACTS_PER_PAGE}`, Contacts);
     const conversations = await read(http, "/conversations?per_page=1", Conversations);
     const tags = await read(http, "/tags", Tags);
+    const help = await checkIntercomHelp((path, schema) => read(http, path, schema));
     return {
+      ...(help !== null && { helpCenter: help.helpCenter }),
       counts: {
+        ...(help !== null && { helpCenter: help.articles }),
         contacts: contacts.total_count ?? null,
         conversations: conversations.total_count ?? null,
         labels: tags.data.length,
@@ -352,6 +362,13 @@ export const intercomSource: ImportSource<IntercomCredential> = {
   async page({ cursor, bring, http }) {
     const at = cursor === null ? stageAfter(null, bring) : At.parse(cursor);
     if (at === null) return { items: [], next: null };
+    if (at.stage === "help" || at.stage === "helpCenter") {
+      const page = await intercomHelpPage(
+        (path, schema) => read(http, path, schema),
+        at.stage === "help" ? null : at,
+      );
+      return { ...page, next: page.next ?? stageAfter("help", bring) };
+    }
     if (at.stage === "tags") {
       const tags = await read(http, "/tags", Tags);
       return {

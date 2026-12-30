@@ -52,7 +52,8 @@ async function customer(
         (select count(*)::int from invite where workspace_id=${id} and used_at is null
           and revoked_at is null and expires_at>${at}) as invites,
         (coalesce((select sum(byte_size) from attachment where workspace_id=${id}),0)
-          +coalesce((select sum(byte_size) from imported_file where workspace_id=${id}),0))::float8 as bytes,
+          +coalesce((select sum(byte_size) from imported_file where workspace_id=${id}),0)
+          +coalesce((select sum(byte_size) from help_image where workspace_id=${id}),0))::float8 as bytes,
         exists(select from campaign where workspace_id=${id}) as campaigns,
         exists(select from article where workspace_id=${id} and published_at is not null) as articles,
         exists(select from saved_reply where workspace_id=${id}) as saved,

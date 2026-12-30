@@ -571,7 +571,7 @@ export function refuseUpload(c: Context, refusal: Refusal) {
 
 /** The routes that the image origin serves: uploads, and the logos and pictures of public-images.ts. */
 const FILES_HOST_PATH =
-  /^\/v1\/((imported-)?files\/[^/]+\/[^/]+|widget\/[^/]+\/logo|pictures\/[^/]+)$/;
+  /^\/v1\/((imported-)?files\/[^/]+\/[^/]+|widget\/[^/]+\/(logo|article-images\/[^/]+)|pictures\/[^/]+)$/;
 
 /** The only types the route shows in place. An HTML or SVG body never goes out, whatever is stored. */
 const SERVED_TYPES = new Set<string>(Object.values(OUTPUT));
@@ -635,7 +635,7 @@ export function attachmentView(
   return { ...shown, url: uploads.url(workspaceId, attachmentId) };
 }
 
-const STORE_FAILED = failure("busy", "The file could not be read. Try again.");
+export const STORE_FAILED = failure("busy", "The file could not be read. Try again.");
 
 /**
  * Serves an image or a file to anyone with a current signed URL, because an <img> or a download

@@ -84,6 +84,7 @@ describe("writing", () => {
       id: draft.id,
       title: "Get a refund",
       body: "Within **30 days**.",
+      content: [["p", null, "Within ", ["strong", null, "30 days"], "."]],
     });
     expect((await asOperator(app, boss.cookie, "DELETE", path)).status).toBe(200);
     expect((await asOperator(app, boss.cookie, "DELETE", path)).status).toBe(404);
@@ -212,5 +213,36 @@ describe("reading", () => {
       const refused = await callTool(app, token, "get_help_article", { articleId });
       expect(refused.isError).toBe(true);
     }
+  });
+
+  test("a bot writes a draft and a translation, and only a person publishes them", async () => {
+    const { base, boss, add, widget, titles } = await team();
+    const made = await asOperator(app, boss.cookie, "POST", `${base}/api-keys`, { name: "Bot" });
+    const { token } = (await made.json()) as { token: string };
+    const live = await add("Refunds", "Open Billing.");
+    const draft = (input: Record<string, unknown>) =>
+      callTool(app, token, "draft_help_article", input);
+    const written = await draft({
+      title: "Remboursements",
+      body: "Ouvrez Facturation.",
+      locale: "fr",
+      translationOf: live.id,
+    });
+    const { id } = written.structuredContent as { id: string };
+    expect(await titles(widget("articles?locale=fr"))).toEqual(["Refunds"]);
+    await draft({ articleId: id, title: "Se faire rembourser", body: "Ouvrez Facturation." });
+    const read = async () =>
+      (await asOperator(app, boss.cookie, "GET", `${base}/articles/${id}`)).json();
+    expect(await read()).toMatchObject({ title: "Se faire rembourser", publishedAt: null });
+
+    await asOperator(app, boss.cookie, "PATCH", `${base}/articles/${id}`, { isPublished: true });
+    for (const articleId of [id, live.id, randomUUID()]) {
+      const refused = await draft({ articleId, title: "Changed", body: "Changed" });
+      expect(refused.isError).toBe(true);
+    }
+    expect(await read()).toMatchObject({ title: "Se faire rembourser" });
+    expect(
+      (await draft({ title: "x", body: "y", locale: "fr", translationOf: live.id })).isError,
+    ).toBe(true);
   });
 });

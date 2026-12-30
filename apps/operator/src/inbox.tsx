@@ -28,10 +28,17 @@ import { NEEDS_REPLY } from "./inbox-filters.tsx";
 
 import { InboxList } from "./inbox-list.tsx";
 import { useLoad } from "./load.ts";
-import { leave, NAVIGATE_EVENT, navigate, pushAddress, replaceAddress } from "./nav.ts";
+import {
+  leave,
+  NAVIGATE_EVENT,
+  navigate,
+  pushAddress,
+  replaceAddress,
+  settingsAddress,
+} from "./nav.ts";
 import { useDeviceSync } from "./notifications.tsx";
 import { useOutbox } from "./outbox.ts";
-import { Settings, type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
+import { Settings, type SettingsPage, settingsInAddress } from "./settings.tsx";
 import { ShiftHandoff } from "./shift-handoff.tsx";
 import { NAV, NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
 import { Sidebar, type View } from "./sidebar.tsx";
@@ -610,7 +617,7 @@ export function Inbox({
                   labels={labels}
                   onLabelAdded={data.reloadLabels}
                   replying={data.replying(selected)}
-                  mayDeleteAnyone={role !== "member" && isWritable}
+                  isAdmin={role !== "member" && isWritable}
                   emailAvailable={emailAvailable}
                   readOnly={readOnly}
                   suspended={suspended}
@@ -622,6 +629,7 @@ export function Inbox({
                   version={data.threadVersion(selected)}
                   receiptsVersion={data.receiptsVersion}
                   savedReplies={data.savedReplies}
+                  articles={data.articles}
                   onOpenContact={openContact}
                   onOpenConversation={openConversation}
                   typingDraft={data.typing[selected] ?? null}

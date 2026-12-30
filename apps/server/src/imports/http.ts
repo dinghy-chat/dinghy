@@ -217,13 +217,13 @@ export function createImportHttp({
       }
       const body = await answer.read(maxBytes).catch(failed);
       if (body === null) throw new SourceError(`${url.host} sent more than Dinghy reads.`);
-      return body;
+      return { body, url: url.href };
     }
   };
 
-  const parse = (bytes: Uint8Array) => {
+  const parse = ({ body }: { body: Uint8Array }) => {
     try {
-      return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
+      return JSON.parse(Buffer.from(body).toString("utf8")) as unknown;
     } catch {
       throw new SourceError("The tool's answer is not JSON.");
     }
@@ -246,7 +246,11 @@ export function createImportHttp({
           data: new URLSearchParams(fields).toString(),
         }),
       ),
-    file: (url, maxBytes) => get(url, maxBytes, false),
+    page: async (start) => {
+      const { body, url } = await get(start, JSON_MAX_BYTES, false);
+      return { url, text: Buffer.from(body).toString("utf8") };
+    },
+    file: async (url, maxBytes) => (await get(url, maxBytes, false)).body,
   };
 }
 

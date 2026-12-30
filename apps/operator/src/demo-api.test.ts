@@ -100,6 +100,8 @@ test("each page of settings has something to show", async () => {
   expect(await api.businessHours()).not.toBeNull();
   const lists = await Promise.all([
     api.articles().then((one) => one.articles),
+    api.helpCenter().then((one) => one.categories),
+    api.helpSearches().then((one) => one.searches),
     api.savedReplies().then((one) => one.savedReplies),
     api.labels().then((one) => one.labels),
     api.invites().then((one) => one.invites),

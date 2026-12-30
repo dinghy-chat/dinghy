@@ -17,9 +17,8 @@ import { ColorPicker } from "./color-picker.tsx";
 import { hexColor } from "./hex-color.ts";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
-import { setLeaveGuard } from "./nav.ts";
+import { setLeaveGuard, settingsAddress } from "./nav.ts";
 import { Confirm, Menu, Popover, Select } from "./popup.tsx";
-import { settingsAddress } from "./settings.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import {

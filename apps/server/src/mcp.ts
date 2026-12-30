@@ -21,6 +21,17 @@ import type { Live } from "./live.ts";
 import { campaignTools } from "./mcp-campaign-tools.ts";
 import { type ChatToolsOptions, chatTools } from "./mcp-chat-tools.ts";
 import { instructions, listedPrompt, promptsFor } from "./mcp-guide.ts";
+import {
+  answerRpc,
+  INVALID_PARAMS,
+  type Outcome,
+  type Params,
+  RpcError,
+  type RpcId,
+  rpcError,
+  rpcResult,
+  toolResult,
+} from "./mcp-rpc.ts";
 import { mcpSetupTools, type SetupToolOptions } from "./mcp-setup-tools.ts";
 import { closedFailure } from "./member.ts";
 import type { RateLimit } from "./rate-limit.ts";
@@ -30,64 +41,12 @@ import { WEBHOOK_LIMIT, WEBHOOK_LIMIT_REACHED, type Webhooks } from "./webhooks.
 // MCP over Streamable HTTP, stateless: each POST holds one JSON-RPC message and gets one JSON answer.
 // There is no session and no event stream, so GET answers 405, as the spec allows.
 
-/**
- * 2026-07-28 has no `initialize`: each request names its version in `params._meta`, and its headers
- * repeat the version, the method and the tool's name.
- */
-const STATELESS_VERSION = "2026-07-28";
-/** Newest first. An `initialize` that asks for another version gets the newest. */
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
-const SUPPORTED_VERSIONS = [STATELESS_VERSION, ...PROTOCOL_VERSIONS];
 const PATH = "/v1/mcp";
-const META_VERSION = "io.modelcontextprotocol/protocolVersion";
-const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
-// JSON-RPC error codes, and the MCP ones past them.
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
-const HEADER_MISMATCH = -32020;
-const UNSUPPORTED_VERSION = -32022;
-/** How long a client may keep the tool and prompt lists. They depend on the key, so they are private. */
-const LIST_TTL_MS = 5 * 60_000;
 const NO_SUCH_TOOL = "There is no tool with this name. tools/list lists this connection's tools.";
 const NEEDS_FULL_ACCESS =
   "This tool needs a Full access connection, and this one has Chats access. Connect again and pick Full access, or ask an owner or admin for a Full access key.";
 const NO_SUCH_PROMPT =
   "There is no prompt with this name. prompts/list lists this connection's prompts.";
-
-const RpcId = z.union([z.string(), z.number()]).nullable();
-type RpcId = z.infer<typeof RpcId>;
-const RpcError = z.object({
-  jsonrpc: z.literal("2.0"),
-  id: RpcId,
-  error: z.object({
-    code: z.number().int(),
-    message: z.string(),
-    data: z.record(z.string(), z.unknown()).optional(),
-  }),
-});
-
-const RpcMessage = z.object({
-  jsonrpc: z.literal("2.0"),
-  id: RpcId.optional(),
-  method: z.string().optional(),
-  params: z.record(z.string(), z.unknown()).optional(),
-});
-
-const rpcError = (id: RpcId, code: number, message: string, data?: Record<string, unknown>) => ({
-  jsonrpc: "2.0" as const,
-  id,
-  error: { code, message, ...(data === undefined ? {} : { data }) },
-});
-const rpcResult = (id: RpcId, result: Record<string, unknown>) => ({
-  jsonrpc: "2.0" as const,
-  id,
-  result,
-});
-
-/** A tool's answer: its data, or an error body with a stable code, as the HTTP API gives. */
-export type Outcome = { data: Record<string, unknown> } | { error: ReturnType<typeof failure> };
 
 interface Context {
   workspaceId: string;
@@ -104,11 +63,11 @@ export interface Tool {
 }
 
 /** A missing argument reads as such, not as Zod's "expected string, received undefined". */
-const missingIsRequired = (issue: { input?: unknown }) =>
+export const missingIsRequired = (issue: { input?: unknown }) =>
   issue.input === undefined ? "Required" : undefined;
 
 /** Every problem with a tool's arguments at once, so an agent fixes them in one retry. */
-function invalidArguments(error: z.ZodError) {
+export function invalidArguments(error: z.ZodError) {
   const problems = error.issues.map(
     (issue) => `${issue.path.join(".") || "arguments"}: ${issue.message.replace(/\.$/, "")}`,
   );
@@ -122,7 +81,7 @@ const FORMATS_WITHOUT_PATTERN = new Set(["uuid", "email", "date"]);
  * format says the same to an agent in a few tokens, and Zod still checks the input. A `date-time`
  * keeps its pattern, because Zod accepts only times in UTC, ending in `Z`.
  */
-function withoutFormatPatterns(schema: unknown): Record<string, unknown> {
+export function withoutFormatPatterns(schema: unknown): Record<string, unknown> {
   const strip = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(strip);
     if (typeof node !== "object" || node === null) return node;
@@ -401,23 +360,6 @@ function setupTools(webhooks: Webhooks): Tool[] {
   ];
 }
 
-/** A tool's answer as MCP carries it: text for any client, and the same data as structured content. */
-function toolResult(outcome: Outcome): Record<string, unknown> {
-  if ("data" in outcome) {
-    return {
-      content: [{ type: "text", text: JSON.stringify(outcome.data) }],
-      structuredContent: outcome.data,
-      isError: false,
-    };
-  }
-  const { code, message } = outcome.error.error;
-  return {
-    content: [{ type: "text", text: `${code}: ${message}` }],
-    structuredContent: outcome.error,
-    isError: true,
-  };
-}
-
 interface McpOptions {
   rateLimit: RateLimit;
   version: string;
@@ -426,43 +368,6 @@ interface McpOptions {
   campaigns: Parameters<typeof campaignTools>[0];
   /** Where a client learns to get an OAuth token, or null when OAuth is off. */
   resourceMetadata: string | null;
-}
-
-type Params = Record<string, unknown>;
-
-/** The `_meta` of a request's params, where a 2026-07-28 request names its version. */
-const metaOf = (params: Params): Params => {
-  const meta = params._meta;
-  return typeof meta === "object" && meta !== null && !Array.isArray(meta) ? (meta as Params) : {};
-};
-
-/** An MCP header's value, which a client may send base64-encoded as `=?base64?...?=`. */
-function headerValue(value: string | undefined): string | undefined {
-  const encoded = value?.match(/^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/)?.[1];
-  return encoded === undefined ? value : Buffer.from(encoded, "base64").toString("utf8");
-}
-
-/**
- * Whether a 2026-07-28 request's headers differ from its body. A proxy routes on the headers,
- * so they must say what the body does.
- */
-function headerMismatch(
-  headers: { version: string | undefined; method: string | undefined; name: string | undefined },
-  method: string | undefined,
-  params: Params,
-): boolean {
-  if (headers.version !== STATELESS_VERSION || metaOf(params)[META_VERSION] !== STATELESS_VERSION) {
-    return true;
-  }
-  if (method !== undefined && headers.method !== method) return true;
-  const named = method === "tools/call" || method === "prompts/get";
-  return named && (headers.name === undefined || headers.name !== params.name);
-}
-
-/** The protocol version a request asks for: its body's, or else its header's. */
-function versionOf(params: Params, header: string | undefined): string | undefined {
-  const asked = metaOf(params)[META_VERSION];
-  return typeof asked === "string" ? asked : header;
 }
 
 /** The 401 that tells an OAuth client where to get a token (RFC 9728), and that a token failed. */
@@ -489,9 +394,6 @@ export function registerMcp(
   const toolsFor = (actor: KeyActor) =>
     actor.level === "setup" ? [...install, ...everyKey, ...forCampaigns.setupOnly] : everyKey;
   const serverInfo = { name: "dinghy", title: "Dinghy", version };
-  const capabilities = { tools: { listChanged: false }, prompts: { listChanged: false } };
-  const listTools = (actor: KeyActor) =>
-    toolsFor(actor).map(({ call: _call, ...listed }) => listed);
   const callTool = async (id: RpcId, params: Params, actor: KeyActor) => {
     const found = toolsFor(actor).find((one) => one.name === params.name);
     if (found === undefined) {
@@ -501,7 +403,6 @@ export function registerMcp(
     const outcome = await found.call(params.arguments, { workspaceId: actor.workspaceId, actor });
     return rpcResult(id, toolResult(outcome));
   };
-  const listPrompts = (actor: KeyActor) => promptsFor(actor).map(listedPrompt);
   const getPrompt = (id: RpcId, params: Params, actor: KeyActor) => {
     const found = promptsFor(actor).find((one) => one.name === params.name);
     if (found === undefined) return rpcError(id, INVALID_PARAMS, NO_SUCH_PROMPT);
@@ -511,62 +412,6 @@ export function registerMcp(
       description: found.description,
       messages: [{ role: "user", content: { type: "text", text } }],
     });
-  };
-
-  /** Answers one request of the versions with a session handshake. */
-  const answerLegacy = async (id: RpcId, method: string, params: Params, actor: KeyActor) => {
-    if (method === "initialize") {
-      const asked = params.protocolVersion;
-      return rpcResult(id, {
-        protocolVersion:
-          typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked)
-            ? asked
-            : PROTOCOL_VERSIONS[0],
-        capabilities,
-        serverInfo,
-        instructions: instructions(actor),
-      });
-    }
-    if (method === "ping") return rpcResult(id, {});
-    if (method === "tools/list") return rpcResult(id, { tools: listTools(actor) });
-    if (method === "tools/call") return callTool(id, params, actor);
-    if (method === "prompts/list") return rpcResult(id, { prompts: listPrompts(actor) });
-    if (method === "prompts/get") return getPrompt(id, params, actor);
-    return rpcError(id, METHOD_NOT_FOUND, "This method does not exist.");
-  };
-
-  /** Answers one 2026-07-28 request, whose every result says it is complete and who answered. */
-  const answerStateless = async (id: RpcId, method: string, params: Params, actor: KeyActor) => {
-    const complete = (result: Record<string, unknown>) =>
-      rpcResult(id, {
-        ...result,
-        resultType: "complete",
-        _meta: { [META_SERVER_INFO]: serverInfo },
-      });
-    if (method === "server/discover") {
-      return complete({
-        supportedVersions: SUPPORTED_VERSIONS,
-        capabilities,
-        serverInfo,
-        instructions: instructions(actor),
-        // The instructions say the key's reply mode now, which an admin may change at any time.
-        ttlMs: 0,
-        cacheScope: "private",
-      });
-    }
-    if (method === "ping") return complete({});
-    if (method === "tools/list") {
-      return complete({ tools: listTools(actor), ttlMs: LIST_TTL_MS, cacheScope: "private" });
-    }
-    if (method === "tools/call" || method === "prompts/get") {
-      const answer =
-        method === "tools/call" ? await callTool(id, params, actor) : getPrompt(id, params, actor);
-      return "result" in answer ? complete(answer.result) : answer;
-    }
-    if (method === "prompts/list") {
-      return complete({ prompts: listPrompts(actor), ttlMs: LIST_TTL_MS, cacheScope: "private" });
-    }
-    return null;
   };
 
   app.use(PATH, bodyLimit({ maxSize: 64 * 1024 }));
@@ -583,43 +428,18 @@ export function registerMcp(
       }
       return actor;
     }
-    const raw: unknown = await c.req.json().catch(() => undefined);
-    if (raw === undefined) return c.json(rpcError(null, PARSE_ERROR, "The body is not JSON."), 400);
-    const parsed = RpcMessage.safeParse(raw);
-    if (!parsed.success) {
-      return c.json(rpcError(null, INVALID_REQUEST, "Send one JSON-RPC 2.0 message."), 400);
-    }
-    const { id, method, params = {} } = parsed.data;
-    const header = c.req.header("mcp-protocol-version");
-    const asked = versionOf(params, header);
-    if (asked !== undefined && !SUPPORTED_VERSIONS.includes(asked)) {
-      const data = { supported: SUPPORTED_VERSIONS, requested: asked };
-      return c.json(
-        rpcError(id ?? null, UNSUPPORTED_VERSION, "This protocol version is not supported.", data),
-        400,
-      );
-    }
-    const stateless = asked === STATELESS_VERSION || header === STATELESS_VERSION;
-    if (stateless) {
-      const headers = {
-        version: header,
-        method: headerValue(c.req.header("mcp-method")),
-        name: headerValue(c.req.header("mcp-name")),
-      };
-      if (headerMismatch(headers, method, params)) {
-        return c.json(
-          rpcError(id ?? null, HEADER_MISMATCH, "The MCP headers do not match the body."),
-          400,
-        );
-      }
-    }
-    // A notification, such as notifications/initialized, or a response: accepted, with no answer.
-    if (id === undefined || method === undefined) return c.body(null, 202);
-    if (!stateless) return c.json(await answerLegacy(id, method, params, actor), 200);
-    const answer = await answerStateless(id, method, params, actor);
-    if (answer === null)
-      return c.json(rpcError(id, METHOD_NOT_FOUND, "This method does not exist."), 404);
-    return c.json(answer, 200);
+    return answerRpc(c, {
+      info: serverInfo,
+      instructions: instructions(actor),
+      // The lists depend on the key.
+      cacheScope: "private",
+      listTools: () => toolsFor(actor).map(({ call: _call, ...listed }) => listed),
+      callTool: (id, params) => callTool(id, params, actor),
+      prompts: {
+        list: () => promptsFor(actor).map(listedPrompt),
+        get: (id, params) => getPrompt(id, params, actor),
+      },
+    });
   });
 
   app.on(["GET", "DELETE"], PATH, (c) => {

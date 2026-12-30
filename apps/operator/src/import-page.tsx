@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ImportJob, ImportKind, ImportPreview, Member, Role, WorkspaceApi } from "./api.ts";
+import { toolAt } from "./help-parts.tsx";
 import { Icon } from "./icons.tsx";
 import { ConnectionField, FailureNote, FileField } from "./import-fields.tsx";
 import { countText, ImportJobView, importFailure, KIND_TEXT, PastImports } from "./import-job.tsx";
@@ -335,6 +336,27 @@ function KindPicker({
   );
 }
 
+/** What happens to the help center's addresses, before the team brings it. */
+function HelpCenterNote({
+  helpCenter: { url, isToolAddress, isRestricted },
+}: {
+  helpCenter: NonNullable<ImportPreview["helpCenter"]>;
+}) {
+  const { host, name: tool } = toolAt(url);
+  return (
+    <div className={isToolAddress ? "import-help warn" : "import-help"}>
+      <h4>
+        <Icon name={isToolAddress ? "warning" : "check"} size={18} />
+        {isToolAddress ? t("importHelpToolTitle", { tool }) : t("importHelpOwnTitle")}
+      </h4>
+      <p>
+        {isToolAddress ? t("importHelpToolText", { host, tool }) : t("importHelpOwnText", { host })}
+      </p>
+      {isRestricted && <p>{t("importHelpRestricted")}</p>}
+    </div>
+  );
+}
+
 function UserIdQuestion({
   ids,
   isConfirmed,
@@ -438,7 +460,10 @@ function ImportOptions({
   onStarted(job: ImportJob): void;
   onBack(): void;
 }) {
-  const offered = offeredKinds(tool, credential);
+  // Not every account has a help center, or a key that can read it.
+  const offered = offeredKinds(tool, credential).filter(
+    (kind) => kind !== "helpCenter" || preview.helpCenter !== undefined,
+  );
   const [bring, setBring] = useState(offered);
   const [isConfirmed, setConfirmed] = useState(false);
   const [inviting, setInviting] = useState<string | null>(null);
@@ -465,6 +490,9 @@ function ImportOptions({
       <h3>{t("importReviewTitle")}</h3>
       <p>{estimates(offered, preview)}</p>
       <KindPicker offered={offered} bring={bring} onChange={setBring} />
+      {preview.helpCenter !== undefined && bring.includes("helpCenter") && (
+        <HelpCenterNote helpCenter={preview.helpCenter} />
+      )}
       {preview.sampleAppUserIds.length > 0 && (
         <UserIdQuestion
           ids={preview.sampleAppUserIds}

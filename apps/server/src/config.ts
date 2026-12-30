@@ -64,6 +64,13 @@ const schema = z.object({
   // Optional. A separate origin for uploads, such as https://files.example.com, that reaches this same
   // server. Upload URLs then use it, and the file route answers only there.
   UPLOADS_ORIGIN: z.url().optional(),
+  // Optional. A domain whose every subdomain reaches this server, such as help.example.com. Each help
+  // center then has its own name on it, such as acme.help.example.com. Without it, a help center is at
+  // PUBLIC_URL/help/<name>, or on a domain of its own.
+  HELP_DOMAIN: z
+    .hostname()
+    .transform((domain) => domain.toLowerCase())
+    .optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).default("info"),
   // DB-IP's IP to Country Lite database, which the image downloads when it is built, for the live
   // view's countries. Without it, every country is unknown.

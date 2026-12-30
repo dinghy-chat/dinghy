@@ -183,9 +183,13 @@ const BEFORE_SECOND_STEP = new Set([
 ]);
 
 /** The routes whose body is an image, read as bytes rather than as text. */
-const PUBLIC_IMAGE_PATH = /\/(logo|picture)$/;
+const PUBLIC_IMAGE_PATH = /\/(logo|picture|help-center\/images)$/;
 /** A reply, whose body may carry a link's card on top of its text. */
 const REPLY_PATH = /\/conversations\/[^/]+\/messages$/;
+/** A help article, whose text is longer than any other. */
+const ARTICLE_PATH = /\/workspaces\/[^/]+\/articles(\/[^/]+)?$/;
+/** Room for a text of ARTICLE_BODY_MAX characters in any script. */
+const ARTICLE_BODY_MAX_BYTES = 1024 * 1024;
 /** An import's files travel in its body. */
 const IMPORT_PATH = /\/workspaces\/[^/]+\/imports(\/check)?$/;
 
@@ -433,6 +437,7 @@ export function registerOperatorRoutes(
   app.on(["GET", "POST"], "/v1/auth/*", (c) => auth.handler(c.req.raw));
 
   const smallBody = bodyLimit({ maxSize: SMALL_BODY_BYTES });
+  const articleBody = bodyLimit({ maxSize: ARTICLE_BODY_MAX_BYTES });
   const importBody = bodyLimit({ maxSize: IMPORT_BODY_MAX_BYTES });
   const replyBody = bodyLimit({ maxSize: SMALL_BODY_BYTES + SENT_PREVIEW_MAX_BYTES });
   const imageBody = bodyLimit({
@@ -444,6 +449,7 @@ export function registerOperatorRoutes(
     (c, next) => {
       if (c.req.path.endsWith("/uploads")) return next();
       if (c.req.method === "POST" && IMPORT_PATH.test(c.req.path)) return importBody(c, next);
+      if (ARTICLE_PATH.test(c.req.path)) return articleBody(c, next);
       if (c.req.method === "POST" && REPLY_PATH.test(c.req.path)) return replyBody(c, next);
       return (PUBLIC_IMAGE_PATH.test(c.req.path) ? imageBody : smallBody)(c, next);
     },

@@ -679,8 +679,8 @@ export function Composer({
             <button
               type="button"
               className="icon-button reply-picker"
-              title={t("insertReply")}
-              aria-label={t("insertReply")}
+              title={t("insertReplyOrArticle")}
+              aria-label={t("insertReplyOrArticle")}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 // Commit the draft before search takes focus. A late blur save can overwrite the pick.
