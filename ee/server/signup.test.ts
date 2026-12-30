@@ -200,12 +200,19 @@ beforeAll(async () => {
     checks: { postgres: ok, valkey: ok },
   };
   early = createApp({ ...shared, cloud: { signup: "early" }, mailer });
+  const telegramSettings = {
+    token: "bot-token",
+    chatId: "-100",
+    topics: { signups: SIGNUPS_TOPIC },
+    fetch: recordTelegram as typeof fetch,
+  };
   paying = createApp({
     ...shared,
     mailer,
     cloud: {
       signup: "early",
       billing: stripe.billing,
+      telegram: telegramSettings,
     },
   });
   selfHosted = createApp(shared);
@@ -214,12 +221,7 @@ beforeAll(async () => {
     mailer,
     cloud: {
       signup: "early",
-      telegram: {
-        token: "bot-token",
-        chatId: "-100",
-        topics: { signups: SIGNUPS_TOPIC },
-        fetch: recordTelegram as typeof fetch,
-      },
+      telegram: telegramSettings,
     },
   });
 }, 30_000);
@@ -730,11 +732,11 @@ describe("the admins' Telegram notices", () => {
 
   test("a new workspace, its widget's first site and a new operator each post once to signups", async () => {
     const created = await signup(noticed, "Notice <Co>");
-    await expect.poll(() => titled("⏳ Signup started")).toHaveLength(1);
-    expect(titled("⏳ Signup started")[0]).toEqual({
+    await expect.poll(() => titled("⏳ New signup")).toHaveLength(1);
+    expect(titled("⏳ New signup")[0]).toEqual({
       thread: SIGNUPS_TOPIC,
       text:
-        "<b>⏳ Signup started, waiting for the cloud to open</b>\n\n" +
+        "<b>⏳ New signup, waiting for the cloud to open</b>\n\n" +
         `<b>Workspace:</b> Notice &lt;Co&gt; (<code>${created.workspaceId}</code>)\n` +
         `<b>Owner:</b> ${created.email}`,
     });
@@ -802,6 +804,24 @@ describe("once Stripe keys are set", () => {
       { cookie: created.cookie },
     );
     expect(inbox.status).toBe(402);
+  });
+
+  test("the admins' notice speaks of payment only when the account has no free trial left", async () => {
+    const titleFor = (workspaceId: string) =>
+      telegram.find((sent) => sent.text.includes(workspaceId))?.text.split("\n")[0];
+    const first = await signup(paying);
+    await expect
+      .poll(() => titleFor(first.workspaceId))
+      .toBe("<b>🆕 New signup, free trial not started yet</b>");
+
+    await owner
+      .update(operator)
+      .set({ trialClosedAt: new Date() })
+      .where(eq(operator.email, first.email));
+    const second = await signup(paying, "Second", first.email, true);
+    await expect
+      .poll(() => titleFor(second.workspaceId))
+      .toBe("<b>💳 New workspace, waiting for payment</b>");
   });
 
   test("an owner who never paid deletes the account, and the workspace goes with it", async () => {
