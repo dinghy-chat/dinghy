@@ -102,9 +102,13 @@ export function setIconCount(count: number) {
   void Notifications.setBadgeCountAsync(count).catch(() => undefined);
 }
 
-/** Removes every alert, as the next person to sign in on this phone may be someone else. */
-export async function dismissAllAlerts(): Promise<void> {
-  await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+/**
+ * Removes every alert and the icon's count, which belong to the account that was signed in. The
+ * next person to sign in on this phone may be someone else.
+ */
+export function clearAlerts() {
+  setIconCount(0);
+  void Notifications.dismissAllNotificationsAsync().catch(() => undefined);
 }
 
 /** What the operator typed in an alert's Reply field. */

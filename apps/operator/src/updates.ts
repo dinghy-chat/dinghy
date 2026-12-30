@@ -40,6 +40,13 @@ export const UPDATES: Update[] = [
     docs: "operator-guide#free-trial",
   },
   {
+    id: "mobile-sign-in-fixes",
+    date: "2026-12-30",
+    kind: "fix",
+    title: "Type your two-step code on a number keyboard",
+    text: "The iPhone and Android apps show the number keyboard for your authenticator code. Tap Use a recovery code to type one instead. The sign-in screen also clears the count on the app icon and your old alerts. It comes with the next version of the apps.",
+  },
+  {
     id: "get-started-notifications-optional",
     date: "2026-12-29",
     kind: "improvement",
