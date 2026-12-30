@@ -368,6 +368,18 @@ test("an owner designs the help center beside its real pages, then publishes the
   await expect(preview.locator("body")).toHaveCSS("color", "rgb(233, 239, 237)");
   expect(await place()).toBe(before);
 
+  // A save before the preview caught up still shows in it.
+  await owner.getByRole("button", { name: "Discard" }).click();
+  await expect(preview.locator("body")).not.toHaveCSS("color", "rgb(233, 239, 237)");
+  await owner.evaluate(() => {
+    const labels = [...document.querySelectorAll<HTMLElement>(".widget-form label")];
+    labels.find((one) => one.textContent === "Dark")?.click();
+    // Once the form shows the change, and before the preview asks for it.
+    setTimeout(() => document.querySelector<HTMLElement>(".widget-save .dark")?.click(), 50);
+  });
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(preview.locator("body")).toHaveCSS("color", "rgb(233, 239, 237)");
+
   // A preview that cannot load says why, as in the public demo.
   await owner.route("**/help-center/preview?*", (route) =>
     route.fulfill({ status: 403, json: { error: { code: "off_in_demo" } } }),
@@ -419,6 +431,14 @@ test("a photo that arrives late keeps the edits, and white text reads on a white
   const save = owner.getByRole("button", { name: "Save", exact: true });
   await owner.locator(".widget-form input[type=file]").setInputFiles(white);
   await expect(save).toBeDisabled();
+  // No second photo can start and then lose to the first, and nobody leaves without the photo.
+  const replace = owner.locator(".widget-form input[type=file]");
+  await owner.getByRole("radio", { name: "Plain" }).check();
+  await expect(replace).toBeDisabled();
+  await owner.getByRole("radio", { name: "Photo" }).check();
+  await expect(replace).toBeDisabled();
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Stay" }).click();
   const long = "How can we help you with your order, your parcel or your account today, or with";
   const headline = owner.getByRole("textbox", { name: "Headline" });
   await headline.fill(long);

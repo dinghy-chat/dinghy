@@ -536,6 +536,8 @@ const en = {
   helpLosesLinksText:
     "Your old links are on {host}, which belongs to {tool}. They can stop working after you leave {tool}, and you can lose your Google traffic. Open “Move from your old tool” to keep them.",
   helpLosesLinksYes: "Publish anyway",
+  helpLanguageLimit:
+    "The design has texts in as many languages as it can hold. Empty the texts and links of 1 language, save, then add the new one.",
   helpDesignInvalid: "Dinghy can't save this design. Check the links, then try again.",
   helpTemplate: "Template",
   helpSpotlight: "Spotlight",

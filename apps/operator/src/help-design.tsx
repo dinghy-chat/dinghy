@@ -180,6 +180,7 @@ function PreviewPage({
   page,
   locale,
   change,
+  saves,
   width,
 }: {
   api: WorkspaceApi;
@@ -187,6 +188,8 @@ function PreviewPage({
   locale: string;
   /** What nobody saved yet, as JSON. */
   change: string;
+  /** How many saves the form made. A new one loads the page again, whose change can be the same. */
+  saves: number;
   width: number;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -206,13 +209,13 @@ function PreviewPage({
     let isLatest = true;
     const timer = setTimeout(async () => {
       const path = await api.helpPreviewPath(page, locale, change);
-      if (isLatest) setAsked(path);
+      if (isLatest) setAsked(`${path}#${saves}`);
     }, PREVIEW_WAIT_MS);
     return () => {
       isLatest = false;
       clearTimeout(timer);
     };
-  }, [api, page, locale, change]);
+  }, [api, page, locale, change, saves]);
   const [shown, setShown] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ path: string; text: TextId } | null>(null);
   const failure = failed !== null && failed.path === asked ? failed.text : null;
@@ -264,11 +267,13 @@ function DesignPreview({
   locale,
   main,
   change,
+  saves,
 }: {
   api: WorkspaceApi;
   locale: string;
   main: string;
   change: Partial<HelpDesign>;
+  saves: number;
 }) {
   const [view, setView] = useState<View>("home");
   return (
@@ -292,6 +297,7 @@ function DesignPreview({
         page={view === "phone" ? "home" : view}
         locale={locale}
         change={JSON.stringify(shownChange(change, locale, main))}
+        saves={saves}
         width={view === "phone" ? PHONE_PX : COMPUTER_PX}
       />
     </PreviewFrame>
@@ -775,6 +781,7 @@ export function HelpDesignTab({
   const [uploaded, setUploaded] = useState<{ id: string; url: string } | null>(null);
   // A save or a discard waits for the photo, which would otherwise come after it.
   const [isUploading, setIsUploading] = useState(false);
+  const [saves, setSaves] = useState(0);
   const [locale, setLocale] = useState(main);
   const { busy, failure, setFailure, run } = useAction(() => toast("saved"), {
     400: "helpDesignInvalid",
@@ -792,6 +799,7 @@ export function HelpDesignTab({
     run(async () => {
       onSaved(await api.changeHelpCenter({ design: changes }));
       setEdited(null);
+      setSaves((count) => count + 1);
     });
   const photoUrl =
     design.headerImageId === null
@@ -799,18 +807,26 @@ export function HelpDesignTab({
       : uploaded?.id === design.headerImageId
         ? uploaded.url
         : (center?.headerImageUrl ?? null);
-  const languages = locales.includes(main) ? locales : [main, ...locales];
+  // Also one whose articles are gone, so the team can empty its words.
+  const languages = [
+    ...new Set([
+      ...(locales.includes(main) ? [] : [main]),
+      ...locales,
+      ...Object.keys(saved.texts),
+    ]),
+  ];
   const headers =
     design.template === "guide" ? HEADERS.filter((one) => one.value !== "image") : HEADERS;
 
   return (
     <div className="help-design">
-      <LeaveGuard unsaved={unsaved} save={save} busy={busy || isUploading} />
+      <LeaveGuard unsaved={unsaved || isUploading} save={save} busy={busy || isUploading} />
       <DesignPreview
         api={api}
         locale={locale}
         main={main}
         change={designChange(saved, design, isWhole)}
+        saves={saves}
       />
       <form
         className="widget-form"
@@ -870,7 +886,8 @@ export function HelpDesignTab({
                   />
                 )}
               </SettingRow>
-              {design.header === "image" && (
+              {/* It stays while a photo uploads, so a second one cannot start. */}
+              {(design.header === "image" || isUploading) && (
                 <SettingRow label={t("helpPhoto")} hint={t("helpPhotoHint")} stacked>
                   {() => (
                     <ImageUpload

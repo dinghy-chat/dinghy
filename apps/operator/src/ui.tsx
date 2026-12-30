@@ -48,6 +48,7 @@ const BY_CODE: Record<string, TextId> = {
   two_factor_unreadable: "twoFactorUnreadable",
   article_limit: "articleLimit",
   category_limit: "categoryLimit",
+  language_limit: "helpLanguageLimit",
   translation_exists: "translationExists",
   wrong_language: "wrongLanguage",
   help_name_taken: "helpNameTaken",
