@@ -12,6 +12,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Fixed
 
 - Suspending a workspace stops the emails, alerts and webhooks that were already waiting. They went out after the suspension.
+- On Dinghy Cloud, paying for a workspace whose payment Stripe already has opens the workspace, also when Stripe's message about the payment never arrived. It stayed closed.
 - The mobile apps show the number keyboard for an authenticator code at sign-in. **Use a recovery code** opens a field with the full keyboard.
 - The mobile apps clear the count on the app icon and the alerts whenever they show the sign-in screen. Both stayed after the server ended the session, for example when you turned on two-step sign-in on another device.
 
