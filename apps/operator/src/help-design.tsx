@@ -30,7 +30,13 @@ import type {
   WorkspaceApi,
 } from "./api.ts";
 import { ColorField, FormSection, LeaveGuard, SettingsSave } from "./appearance.tsx";
-import { designChange, isWhole, wholeAddress, withTemplate } from "./help-design-change.ts";
+import {
+  designChange,
+  isWhole,
+  shownChange,
+  wholeAddress,
+  withTemplate,
+} from "./help-design-change.ts";
 import { localeLabel } from "./help-parts.tsx";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
@@ -169,7 +175,20 @@ const COMPUTER_PX = 1280;
 const PHONE_PX = 390;
 
 /** A page of the help center, scaled to the width there is. A new one replaces it once it loaded. */
-function PreviewPage({ api, path, width }: { api: WorkspaceApi; path: string; width: number }) {
+function PreviewPage({
+  api,
+  page,
+  locale,
+  change,
+  width,
+}: {
+  api: WorkspaceApi;
+  page: HelpPreviewPage;
+  locale: string;
+  /** What nobody saved yet, as JSON. */
+  change: string;
+  width: number;
+}) {
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
@@ -182,27 +201,34 @@ function PreviewPage({ api, path, width }: { api: WorkspaceApi; path: string; wi
     return () => observer.disconnect();
   }, [width]);
 
-  const [asked, setAsked] = useState(path);
+  const [asked, setAsked] = useState<string | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setAsked(path), PREVIEW_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [path]);
+    let isLatest = true;
+    const timer = setTimeout(async () => {
+      const path = await api.helpPreviewPath(page, locale, change);
+      if (isLatest) setAsked(path);
+    }, PREVIEW_WAIT_MS);
+    return () => {
+      isLatest = false;
+      clearTimeout(timer);
+    };
+  }, [api, page, locale, change]);
   const [shown, setShown] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ path: string; text: TextId } | null>(null);
-  const failure = failed?.path === asked ? failed.text : null;
+  const failure = failed !== null && failed.path === asked ? failed.text : null;
 
-  const swap = async (frame: HTMLIFrameElement) => {
+  const swap = async (frame: HTMLIFrameElement, path: string) => {
     // The server's page is inert. Anything else is an error, which the same request explains.
     if (frame.contentDocument?.body.inert !== true) {
-      const reason = await api.helpPreviewFailure(asked);
-      setFailed({ path: asked, text: failureText(reason, {}) });
+      const reason = await api.helpPreviewFailure(path);
+      setFailed({ path, text: failureText(reason, {}) });
       return;
     }
     const before = stage.current?.querySelector<HTMLIFrameElement>("iframe[data-shown='true']");
     frame.contentWindow?.scrollTo(0, before?.contentWindow?.scrollY ?? 0);
-    setShown(asked);
+    setShown(path);
   };
-  const frames = shown === null || shown === asked ? [asked] : [shown, asked];
+  const frames = [...new Set([shown, asked])].filter((one) => one !== null);
   return (
     <>
       <div className="help-stage" ref={stage} style={{ maxWidth: width }}>
@@ -216,7 +242,7 @@ function PreviewPage({ api, path, width }: { api: WorkspaceApi; path: string; wi
             tabIndex={one === shown ? 0 : -1}
             style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }}
             onLoad={(event) => {
-              if (one !== shown) void swap(event.currentTarget);
+              if (one !== shown) void swap(event.currentTarget, one);
             }}
           />
         ))}
@@ -236,18 +262,15 @@ const VIEWS: Option<View>[] = [
 function DesignPreview({
   api,
   locale,
+  main,
   change,
 }: {
   api: WorkspaceApi;
   locale: string;
+  main: string;
   change: Partial<HelpDesign>;
 }) {
   const [view, setView] = useState<View>("home");
-  const page = view === "phone" ? "home" : view;
-  const { texts, ...look } = change;
-  // The page shows one language, and an address has a limit.
-  const words = texts?.[locale];
-  const shown = words === undefined ? look : { ...look, texts: { [locale]: words } };
   return (
     <PreviewFrame
       controls={
@@ -266,7 +289,9 @@ function DesignPreview({
         // Another page starts empty, so it never shows the one before it.
         key={`${view}/${locale}`}
         api={api}
-        path={api.helpPreviewPath(page, locale, shown)}
+        page={view === "phone" ? "home" : view}
+        locale={locale}
+        change={JSON.stringify(shownChange(change, locale, main))}
         width={view === "phone" ? PHONE_PX : COMPUTER_PX}
       />
     </PreviewFrame>
@@ -410,10 +435,13 @@ function LinkRows({
 
 function WordsFields({
   texts,
+  hasSuggestions,
   linksFrom,
   onChange,
 }: {
   texts: HelpTexts;
+  /** Whether the template shows searches to try. */
+  hasSuggestions: boolean;
   /** The language whose links this one uses until it has its own, or null for the main one. */
   linksFrom: string | null;
   onChange(texts: HelpTexts): void;
@@ -434,29 +462,31 @@ function WordsFields({
           />
         )}
       </SettingRow>
-      <SettingRow label={t("helpSuggestions")} hint={t("helpSuggestionsHint")} stacked>
-        {() => (
-          <Rows
-            values={texts.suggestions}
-            max={HELP_SUGGESTIONS_MAX}
-            add="helpSuggestionAdd"
-            empty=""
-            onChange={(suggestions) => onChange({ ...texts, suggestions })}
-            row={(value, set, tools, index) => (
-              <>
-                <input
-                  aria-label={t("helpSuggestionLabel", { number: index + 1 })}
-                  maxLength={HELP_LABEL_MAX}
-                  autoComplete="off"
-                  value={value}
-                  onChange={(event) => set(event.target.value)}
-                />
-                {tools}
-              </>
-            )}
-          />
-        )}
-      </SettingRow>
+      {hasSuggestions && (
+        <SettingRow label={t("helpSuggestions")} hint={t("helpSuggestionsHint")} stacked>
+          {() => (
+            <Rows
+              values={texts.suggestions}
+              max={HELP_SUGGESTIONS_MAX}
+              add="helpSuggestionAdd"
+              empty=""
+              onChange={(suggestions) => onChange({ ...texts, suggestions })}
+              row={(value, set, tools, index) => (
+                <>
+                  <input
+                    aria-label={t("helpSuggestionLabel", { number: index + 1 })}
+                    maxLength={HELP_LABEL_MAX}
+                    autoComplete="off"
+                    value={value}
+                    onChange={(event) => set(event.target.value)}
+                  />
+                  {tools}
+                </>
+              )}
+            />
+          )}
+        </SettingRow>
+      )}
       <LinkRows
         label="helpHeaderLinks"
         hint={hint}
@@ -507,10 +537,16 @@ function IconFields({
         <ul className="help-icon-list">
           {categories.map(({ groupId, name }) => {
             const chosen = icons[groupId];
-            const set = (icon: HelpIcon | null) => {
-              const { [groupId]: _before, ...others } = icons;
-              onChange(icon === null ? others : { ...others, [groupId]: icon });
-            };
+            // Without the icon of a category that is gone.
+            const set = (icon: HelpIcon | null) =>
+              onChange(
+                Object.fromEntries(
+                  categories.flatMap((one) => {
+                    const its = one.groupId === groupId ? icon : icons[one.groupId];
+                    return its ? [[one.groupId, its]] : [];
+                  }),
+                ),
+              );
             return (
               <li key={groupId}>
                 <Popover
@@ -737,6 +773,8 @@ export function HelpDesignTab({
   // Null until the first change, so the form shows what is saved until then.
   const [edited, setEdited] = useState<HelpDesign | null>(null);
   const [uploaded, setUploaded] = useState<{ id: string; url: string } | null>(null);
+  // A save or a discard waits for the photo, which would otherwise come after it.
+  const [isUploading, setIsUploading] = useState(false);
   const [locale, setLocale] = useState(main);
   const { busy, failure, setFailure, run } = useAction(() => toast("saved"), {
     400: "helpDesignInvalid",
@@ -746,7 +784,8 @@ export function HelpDesignTab({
   const changes = designChange(saved, design);
   const unsaved = Object.keys(changes).length > 0;
   const change = (next: Partial<HelpDesign>) => {
-    setEdited({ ...design, ...next });
+    // From the latest, because a photo arrives while the team edits on.
+    setEdited((latest) => ({ ...(latest ?? saved), ...next }));
     setFailure(null);
   };
   const save = () =>
@@ -766,13 +805,18 @@ export function HelpDesignTab({
 
   return (
     <div className="help-design">
-      <LeaveGuard unsaved={unsaved} save={save} busy={busy} />
-      <DesignPreview api={api} locale={locale} change={designChange(saved, design, isWhole)} />
+      <LeaveGuard unsaved={unsaved} save={save} busy={busy || isUploading} />
+      <DesignPreview
+        api={api}
+        locale={locale}
+        main={main}
+        change={designChange(saved, design, isWhole)}
+      />
       <form
         className="widget-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (unsaved && !busy) void save();
+          if (unsaved && !busy && !isUploading) void save();
         }}
       >
         <fieldset className="widget-sections" disabled={busy}>
@@ -833,10 +877,15 @@ export function HelpDesignTab({
                       url={photoUrl}
                       text={PHOTO_TEXT}
                       onUpload={async (file) => {
-                        const { markdown, url } = await api.addHelpImage(file);
-                        const id = markdown.replace("image:", "");
-                        setUploaded({ id, url });
-                        change({ headerImageId: id });
+                        setIsUploading(true);
+                        try {
+                          const { markdown, url } = await api.addHelpImage(file);
+                          const id = markdown.replace("image:", "");
+                          setUploaded({ id, url });
+                          change({ headerImageId: id });
+                        } finally {
+                          setIsUploading(false);
+                        }
                       }}
                       onRemove={async () => change({ headerImageId: null })}
                     />
@@ -880,13 +929,14 @@ export function HelpDesignTab({
             )}
             <WordsFields
               texts={design.texts[locale] ?? NO_HELP_TEXTS}
+              hasSuggestions={design.template !== "guide"}
               linksFrom={locale === main ? null : main}
               onChange={(texts) => change({ texts: { ...design.texts, [locale]: texts } })}
             />
           </FormSection>
           <FormSection title="helpHome">
             <div className="setting-rows">
-              {overview.categories.length > 0 && (
+              {overview.categories.length > 0 && design.template !== "cover" && (
                 <IconFields
                   categories={oneEach(
                     overview.categories.filter((one) => one.parentId === null),
@@ -909,7 +959,7 @@ export function HelpDesignTab({
         </fieldset>
         <SettingsSave
           unsaved={unsaved}
-          busy={busy}
+          busy={busy || isUploading}
           error={failure}
           discard={() => {
             setEdited(null);

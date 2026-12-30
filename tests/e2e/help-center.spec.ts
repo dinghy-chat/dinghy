@@ -375,3 +375,82 @@ test("an owner designs the help center beside its real pages, then publishes the
   await owner.getByRole("radio", { name: "Article", exact: true }).check();
   await expect(owner.getByText("This is turned off in the demo.")).toBeVisible();
 });
+
+/** How light the lightest dot of a picture is, from 0 to 1, as WCAG counts it. */
+const lightest = (page: Page, png: Buffer) =>
+  page.evaluate(
+    async (bytes) => {
+      const picture = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const context = canvas.getContext("2d");
+      context?.drawImage(picture, 0, 0);
+      const dots = context?.getImageData(0, 0, picture.width, picture.height).data ?? [];
+      const part = (at: number) => {
+        const share = (dots[at] ?? 0) / 255;
+        return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+      };
+      let most = 0;
+      for (let at = 0; at < dots.length; at += 4) {
+        most = Math.max(most, 0.2126 * part(at) + 0.7152 * part(at + 1) + 0.0722 * part(at + 2));
+      }
+      return most;
+    },
+    [...png],
+  );
+
+test("a photo that arrives late keeps the edits, and white text reads on a white one", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, OWNER);
+  const reader = await (await browser.newContext()).newPage();
+  const white = { name: "white.png", mimeType: "image/png", buffer: await reader.screenshot() };
+  await openSettings(owner, "Help center");
+  await tab(owner, "Design").click();
+  await owner.getByRole("radio", { name: "Cover" }).check();
+
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await owner.route("**/help-center/images", async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  const save = owner.getByRole("button", { name: "Save", exact: true });
+  await owner.locator(".widget-form input[type=file]").setInputFiles(white);
+  await expect(save).toBeDisabled();
+  const long = "How can we help you with your order, your parcel or your account today, or with";
+  const headline = owner.getByRole("textbox", { name: "Headline" });
+  await headline.fill(long);
+  await owner.getByRole("button", { name: "Add search" }).click();
+  await owner.getByRole("textbox", { name: "Search 1" }).fill("Where is my parcel right now?");
+  arrive();
+  await expect(save).toBeEnabled();
+  await expect(headline).toHaveValue(long);
+  await save.click();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await tab(owner, "Settings").click();
+  const isPublic = owner.getByRole("checkbox", { name: "Public help center" });
+  if (!(await isPublic.isChecked())) await isPublic.click();
+  await expect(isPublic).toBeChecked();
+  await tab(owner, "Articles").click();
+  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+
+  const tester = await (await browser.newContext()).newPage();
+  for (const width of [390, 700, 1280]) {
+    await reader.setViewportSize({ width, height: 800 });
+    await reader.goto(address);
+    await expect(reader.locator(".photo")).toHaveJSProperty("complete", true);
+    // What is behind the text, without the text.
+    await reader.evaluate(() => {
+      const style = new CSSStyleSheet();
+      style.replaceSync(".hero * { color: transparent !important }");
+      document.adoptedStyleSheets = [style];
+    });
+    for (const text of [".hero h1", ".suggestions a"]) {
+      const behind = await reader.locator(text).first().screenshot();
+      const contrast = 1.05 / ((await lightest(tester, behind)) + 0.05);
+      expect(contrast, `${text} at ${width}px`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

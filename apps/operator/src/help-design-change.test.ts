@@ -1,10 +1,17 @@
+import { inflateRawSync } from "node:zlib";
 import { expect, test } from "vitest";
 import {
   DEFAULT_HELP_DESIGN,
   type HelpDesign,
   NO_HELP_TEXTS,
 } from "../../../packages/widget/src/help-design.ts";
-import { designChange, wholeAddress, withTemplate } from "./help-design-change.ts";
+import {
+  designChange,
+  packed,
+  shownChange,
+  wholeAddress,
+  withTemplate,
+} from "./help-design-change.ts";
 
 const saved = DEFAULT_HELP_DESIGN;
 
@@ -60,6 +67,39 @@ test("the database's own order of keys is no change", () => {
   };
   const design: HelpDesign = { ...saved, texts: { en: stored } };
   expect(designChange(design, { ...design })).toEqual({});
+  const icons: HelpDesign = { ...saved, icons: { a: "truck", b: "coffee" } };
+  expect(designChange(icons, { ...icons, icons: { b: "coffee", a: "truck" } })).toEqual({});
+  expect(designChange(icons, { ...icons, icons: { b: "truck", a: "truck" } })).not.toEqual({});
+});
+
+test("the preview of a language has the unsaved links of the main one", () => {
+  const texts = { en: NO_HELP_TEXTS, fr: NO_HELP_TEXTS, de: NO_HELP_TEXTS };
+  expect(shownChange({ font: "serif", texts }, "fr", "en")).toEqual({
+    font: "serif",
+    texts: { en: NO_HELP_TEXTS, fr: NO_HELP_TEXTS },
+  });
+  expect(shownChange({ texts: { de: NO_HELP_TEXTS } }, "fr", "en")).toEqual({});
+});
+
+test("a full design in 2 languages fits in an address", async () => {
+  const links = (locale: string, many: number) =>
+    Array.from({ length: many }, (_, at) => ({
+      label: `お問い合わせと配送についてのご案内 ${at}`,
+      url: `https://acme.test/${locale}/help-and-contact/page-${at}?from=help-center`,
+    }));
+  const words = (locale: string) => ({
+    headline: "どのようなご用件でしょうか",
+    suggestions: ["配送", "返金", "解約", "請求書"],
+    headerLinks: links(locale, 5),
+    button: links(locale, 1)[0] ?? null,
+    footerLinks: links(locale, 8),
+  });
+  const text = JSON.stringify({ ...saved, texts: { ja: words("ja"), en: words("en") } });
+  const small = await packed(text);
+  expect(small).toMatch(/^[\w-]+$/);
+  // Some proxies cut an address at 8 KB.
+  expect(small.length).toBeLessThan(4_000);
+  expect(inflateRawSync(Buffer.from(small, "base64url")).toString("utf8")).toBe(text);
 });
 
 test("an address gets its start", () => {

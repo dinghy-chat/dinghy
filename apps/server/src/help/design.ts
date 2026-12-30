@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import {
+  chosenTexts,
   DEFAULT_HELP_DESIGN,
   HELP_CORNERS,
   HELP_FONTS,
@@ -7,7 +8,6 @@ import {
   HELP_HEADER_LINKS_MAX,
   HELP_HEADERS,
   HELP_HEADLINE_MAX,
-  HELP_ICONS_MAX,
   HELP_LABEL_MAX,
   HELP_LINK_MAX,
   HELP_POPULAR_MAX,
@@ -18,11 +18,12 @@ import {
   NO_HELP_TEXTS,
 } from "../../../../packages/widget/src/help-design.ts";
 import { HELP_ICON_NAMES } from "../../../../packages/widget/src/help-icons.ts";
-import { textOn } from "../../../../packages/widget/src/launcher.ts";
 import { boundedText, textWithoutNul } from "../inputs.ts";
 import { Locale } from "./addresses.ts";
+import { CATEGORIES_MAX } from "./center.ts";
 
-const LANGUAGES_MAX = 60;
+/** The languages with words of their own. */
+export const LANGUAGES_MAX = 60;
 
 const Link = z.object({
   label: boundedText(HELP_LABEL_MAX),
@@ -53,7 +54,7 @@ export const Design = z
     corners: z.enum(HELP_CORNERS),
     icons: z
       .record(z.uuid(), z.enum(HELP_ICON_NAMES))
-      .refine((icons) => Object.keys(icons).length <= HELP_ICONS_MAX)
+      .refine((icons) => Object.keys(icons).length <= CATEGORIES_MAX)
       .openapi({ description: "The icon of each category, by its `groupId`" }),
     popular: z
       .array(z.uuid())
@@ -69,11 +70,15 @@ export const Design = z
 /** What a save or a preview sends: the parts that changed. */
 export const DesignChange = Design.partial();
 
-/** The design with a change over it. A language keeps its words until the change has its own. */
+/**
+ * The design with a change over it. A language keeps its words until the change has its own, and one
+ * whose words are all empty goes.
+ */
 export const changedDesign = (
   design: HelpDesign,
   change: z.output<typeof DesignChange>,
-): HelpDesign => Object.assign({}, design, change, { texts: { ...design.texts, ...change.texts } });
+): HelpDesign =>
+  Object.assign({}, design, change, { texts: chosenTexts({ ...design.texts, ...change.texts }) });
 
 /** The saved design, with the first look of a help center where the team chose nothing. */
 export const readDesign = (saved: Partial<HelpDesign>): HelpDesign => ({
@@ -96,6 +101,7 @@ export function textsIn(design: HelpDesign, locale: string, defaultLocale: strin
 
 type Rgb = [number, number, number];
 const WHITE = "#ffffff";
+const NAVY = "#0b2239";
 const BLACK = "#000000";
 /** The lowest contrast of text that WCAG calls readable. */
 const READABLE = 4.5;
@@ -134,6 +140,17 @@ function readable(color: string, ground: string, end: string): string {
   return end;
 }
 
+/**
+ * A color to put text on, and the text. A few middle ones, such as a gray, read with neither white
+ * nor navy, so they get a little darker.
+ */
+function ground(color: string): { color: string; text: string } {
+  const text = [WHITE, NAVY].find((one) => contrast(one, color) >= READABLE);
+  return text === undefined
+    ? { color: readable(color, WHITE, BLACK), text: WHITE }
+    : { color, text };
+}
+
 const PAPER = {
   light: {
     end: BLACK,
@@ -165,25 +182,30 @@ export function palette(brand: string, theme: "light" | "dark"): Record<string, 
   // A dark color would not show as a tint of a dark page.
   const shade = theme === "dark" ? readable(brand, bg, end) : brand;
   const tint = mixed(shade, bg, theme === "dark" ? 0.18 : 0.11);
-  const fill = contrast(brand, bg) >= VISIBLE ? brand : ink;
-  const onBrand = textOn(brand);
-  const textOnBrand = onBrand === "#fff" ? WHITE : onBrand;
-  const lowest = Math.min(READABLE, contrast(textOnBrand, brand));
+  const head = ground(brand);
+  const fill = ground(contrast(brand, bg) >= VISIBLE ? brand : ink);
   // The header is a little brighter at one side and darker at the other, while its text reads.
   const lit = (most: number) => {
     for (let light = most; Math.abs(light - 1) > 0.05; light += light > 1 ? -0.1 : 0.1) {
-      const found = hexOf(rgbOf(brand).map((part) => part * light));
-      if (contrast(textOnBrand, found) >= lowest) return found;
+      const found = hexOf(rgbOf(head.color).map((part) => part * light));
+      if (contrast(head.text, found) >= READABLE) return found;
     }
-    return brand;
+    return head.color;
   };
+  // A suggestion stands out from the header toward its text, or away from it where that reads badly.
+  const lift = mixed(head.text, head.color, 0.13);
+  const chip =
+    contrast(head.text, lift) >= READABLE
+      ? lift
+      : mixed(head.text === WHITE ? BLACK : WHITE, head.color, 0.13);
   return {
-    brand,
-    "on-brand": onBrand,
+    brand: head.color,
+    "on-brand": head.text,
+    chip,
     glow: lit(1.6),
     shade: lit(0.8),
-    fill,
-    "on-fill": textOn(fill),
+    fill: fill.color,
+    "on-fill": fill.text,
     link: readable(brand, tint, end),
     tint,
     soft: mixed(shade, bg, theme === "dark" ? 0.09 : 0.05),
@@ -229,11 +251,9 @@ export const FONTS: Record<
 };
 const RADIUS_PX: Record<HelpDesign["corners"], number> = { square: 4, soft: 14, round: 22 };
 
-const DEFAULT_BRAND = "#0b2239";
-
 /** The design as CSS variables. It holds no text of the team, so it is safe inside a page. */
 export function designCss(design: HelpDesign, widgetColor: string | null): string {
-  const brand = design.color ?? widgetColor ?? DEFAULT_BRAND;
+  const brand = design.color ?? widgetColor ?? NAVY;
   const colors = (theme: "light" | "dark") =>
     Object.entries(palette(brand, theme))
       .map(([name, value]) => `--${name}:${value}`)

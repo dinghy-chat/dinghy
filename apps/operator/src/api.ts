@@ -32,6 +32,7 @@ import type {
 } from "../../server/src/db/schema.ts";
 import type { CountKind, ImportKind, SkipReason } from "../../server/src/imports/types.ts";
 import type { OperatorNotice } from "../../server/src/live.ts";
+import { packed } from "./help-design-change.ts";
 import { type InboxPage, type ListPosition, listQuery } from "./inbox-pages.ts";
 import { type LinkCard, type LinkPreview, sentPreview } from "./link-preview.ts";
 import type { ForwardPosition } from "./message-history.ts";
@@ -1575,9 +1576,9 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${base}/articles/${id}`, { method: "DELETE" }),
     helpCenter: () => call<HelpCenterOverview>(help),
     changeHelpCenter: (change: HelpCenterChange) => patch<HelpCenterOverview>(help, change),
-    /** A page of the help center with these changes to its design, for a frame. */
-    helpPreviewPath: (page: HelpPreviewPage, locale: string, design: Partial<HelpDesign>) =>
-      `${help}/preview?${new URLSearchParams({ page, locale, design: JSON.stringify(design) })}`,
+    /** A page of the help center with these changes to its design, as JSON, for a frame. */
+    helpPreviewPath: async (page: HelpPreviewPage, locale: string, change: string) =>
+      `${help}/preview?${new URLSearchParams({ page, locale, design: await packed(change) })}`,
     /** Why a frame shows no preview. A frame cannot tell. */
     helpPreviewFailure: (path: string): Promise<unknown> =>
       fetch(path)

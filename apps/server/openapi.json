@@ -101,6 +101,7 @@
                   "email_unavailable",
                   "forbidden",
                   "help_name_taken",
+                  "language_limit",
                   "human_handling",
                   "import_running",
                   "grant_limit",
@@ -30030,7 +30031,7 @@
             }
           },
           "409": {
-            "description": "help_name_taken: another help center has this address",
+            "description": "help_name_taken: another help center has this address. language_limit: the design has words in 60 languages",
             "content": {
               "application/json": {
                 "schema": {
@@ -30109,11 +30110,10 @@
             "schema": {
               "type": "string",
               "maxLength": 12000,
-              "default": "{}",
-              "description": "The parts of the design that changed, as JSON"
+              "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url"
             },
             "required": false,
-            "description": "The parts of the design that changed, as JSON",
+            "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url",
             "name": "design",
             "in": "query"
           }

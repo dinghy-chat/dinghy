@@ -91,6 +91,7 @@ export const ERROR_CODES = [
   "email_unavailable",
   "forbidden",
   "help_name_taken",
+  "language_limit",
   "human_handling",
   "import_running",
   "grant_limit",

@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { inflateRawSync } from "node:zlib";
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, asc, desc, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { ARTICLES_MAX } from "../../../../packages/widget/src/shared.ts";
@@ -61,7 +62,7 @@ import {
   txtName,
 } from "./center.ts";
 import { exampleArticle, frameOf, givePaths, imagesOf, noteDeleted } from "./content.ts";
-import { changedDesign, Design, DesignChange, readDesign } from "./design.ts";
+import { changedDesign, Design, DesignChange, LANGUAGES_MAX, readDesign } from "./design.ts";
 import { checkImage, keepImage, renewImages } from "./images.ts";
 import { pageHtml, pagePolicy } from "./page-html.ts";
 import { articleShell, homeShell, siteOf } from "./pages.ts";
@@ -78,6 +79,8 @@ const PROBLEMS_SHOWN = 500;
 const CHECKS_PER_MINUTE = 20;
 /** The most that fits in an address, which servers cut at 16 KB. */
 const PREVIEW_DESIGN_MAX = 12_000;
+/** The same once it is unpacked. A design with every field full is smaller. */
+const PREVIEW_JSON_MAX_BYTES = 256 * 1024;
 /** A domain that takes longer to answer is not live yet. The first request also makes its certificate. */
 const LIVE_CHECK_MS = 10_000;
 
@@ -150,6 +153,10 @@ const Overview = z.object({
 
 const NAME_TAKEN = failure("help_name_taken", "Another help center has this address.");
 const BAD_DOMAIN = failure("invalid_request", "This domain belongs to Dinghy. Use your own.");
+const LANGUAGE_LIMIT = failure(
+  "language_limit",
+  `A design can have words in ${LANGUAGES_MAX} languages. Empty the words of one first.`,
+);
 const CATEGORY_LIMIT = failure(
   "category_limit",
   `A help center can have ${CATEGORIES_MAX} categories.`,
@@ -206,7 +213,9 @@ const changeRoute = createRoute({
   responses: {
     200: jsonAnswer("The help center", Overview),
     ...ROLE_WRITE_ERRORS,
-    409: errorAnswer("help_name_taken: another help center has this address"),
+    409: errorAnswer(
+      `help_name_taken: another help center has this address. language_limit: the design has words in ${LANGUAGES_MAX} languages`,
+    ),
   },
 });
 
@@ -243,11 +252,10 @@ const previewRoute = createRoute({
     query: z.object({
       page: z.enum(["home", "article"]).default("home"),
       locale: Locale.optional(),
-      design: z
-        .string()
-        .max(PREVIEW_DESIGN_MAX)
-        .default("{}")
-        .openapi({ description: "The parts of the design that changed, as JSON" }),
+      design: z.string().max(PREVIEW_DESIGN_MAX).optional().openapi({
+        description:
+          "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url",
+      }),
     }),
   },
   responses: {
@@ -484,9 +492,12 @@ function centerView(hosts: HelpHosts, center: HelpCenter, photoAt: (imageId: str
   };
 }
 
-const parsedJson = (text: string): unknown => {
+const unpackedJson = (packed: string): unknown => {
   try {
-    return JSON.parse(text);
+    const bytes = inflateRawSync(Buffer.from(packed, "base64url"), {
+      maxOutputLength: PREVIEW_JSON_MAX_BYTES,
+    });
+    return JSON.parse(bytes.toString("utf8"));
   } catch {
     return null;
   }
@@ -601,6 +612,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
       const center = await ensureCenter(tx, id, (await freshCenter(tx, id)).fresh);
       const before = readDesign(center.design);
       const design = change === undefined ? before : changedDesign(before, change);
+      if (Object.keys(design.texts).length > LANGUAGES_MAX) return LANGUAGE_LIMIT;
       const photo = before.headerImageId;
       // The worker deletes a photo that nothing shows, 7 days from now.
       if (photo !== null && photo !== design.headerImageId) await renewImages(tx, id, [photo]);
@@ -652,8 +664,8 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
 
   app.openapi(previewRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
-    const { page, locale: asked, design: json } = c.req.valid("query");
-    const change = DesignChange.safeParse(parsedJson(json));
+    const { page, locale: asked, design: packed } = c.req.valid("query");
+    const change = DesignChange.safeParse(packed === undefined ? {} : unpackedJson(packed));
     if (!change.success) {
       return c.json(failure("invalid_request", z.prettifyError(change.error)), 400);
     }

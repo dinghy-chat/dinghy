@@ -21,7 +21,6 @@ export const HELP_POPULAR_MAX = 6;
 export const HELP_SUGGESTIONS_MAX = 4;
 export const HELP_HEADER_LINKS_MAX = 5;
 export const HELP_FOOTER_LINKS_MAX = 8;
-export const HELP_ICONS_MAX = 100;
 export const HELP_HEADLINE_MAX = 100;
 export const HELP_LABEL_MAX = 40;
 export const HELP_LINK_MAX = 300;
@@ -78,6 +77,17 @@ export const NO_HELP_TEXTS: HelpTexts = {
   button: null,
   footerLinks: [],
 };
+
+/** The words with each language that has none left out. */
+export const chosenTexts = (texts: HelpDesign["texts"]): HelpDesign["texts"] =>
+  Object.fromEntries(
+    Object.entries(texts).filter(
+      ([, { headline, suggestions, headerLinks, button, footerLinks }]) =>
+        headline !== "" ||
+        button !== null ||
+        [suggestions, headerLinks, footerLinks].some((list) => list.length > 0),
+    ),
+  );
 
 export const DEFAULT_HELP_DESIGN: HelpDesign = {
   template: "spotlight",

@@ -31,10 +31,7 @@ export const isWhole = (link: HelpLink) =>
 const isBlank = (link: HelpLink) => link.label.trim() === "" && link.url.trim() === "";
 
 const everyLink = () => true;
-/**
- * The words without their empty rows, which the server refuses. The keys come in one order, as the
- * database gives them in its own.
- */
+/** The words without their empty rows, which the server refuses. */
 function wordsOf(texts: HelpTexts, keep: (link: HelpLink) => boolean): HelpTexts {
   const kept = (links: HelpLink[]) =>
     links.filter(keep).map(({ label, url }) => ({ label: label.trim(), url: url.trim() }));
@@ -47,7 +44,13 @@ function wordsOf(texts: HelpTexts, keep: (link: HelpLink) => boolean): HelpTexts
   };
 }
 
-const isSame = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stringify(other);
+const byKey = (_: string, value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+/** Whether 2 parts hold the same, whatever the order of their keys. The database has its own. */
+const isSame = (one: unknown, other: unknown) =>
+  JSON.stringify(one, byKey) === JSON.stringify(other, byKey);
 
 /** The parts of `design` that differ from the saved one, with the words of the changed languages. */
 export function designChange(
@@ -67,9 +70,27 @@ export function designChange(
   return words.length > 0 ? { ...change, texts: Object.fromEntries(words) } : change;
 }
 
+/** The part of a change that the page of one language shows. Its links can be the main language's. */
+export function shownChange(
+  { texts = {}, ...look }: Partial<HelpDesign>,
+  locale: string,
+  main: string,
+): Partial<HelpDesign> {
+  const words = Object.entries(texts).filter(([one]) => one === locale || one === main);
+  return words.length > 0 ? { ...look, texts: Object.fromEntries(words) } : look;
+}
+
 /** An address typed without its start, such as `acme.com` or `hi@acme.com`, with it. */
 export function wholeAddress(typed: string): string {
   const url = typed.trim();
   if (url === "" || /^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
   return /^[^/\s]+@[^/\s]+$/.test(url) ? `mailto:${url}` : `https://${url}`;
+}
+
+/** Text small enough for an address, which has a limit: raw DEFLATE in base64url. */
+export async function packed(text: string): Promise<string> {
+  const small = new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const bytes = new Uint8Array(await new Response(small).arrayBuffer());
+  const base64 = btoa(Array.from(bytes, (one) => String.fromCharCode(one)).join(""));
+  return base64.replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }

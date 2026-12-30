@@ -35,8 +35,8 @@ Then change what you want:
 - **Theme.** Light, dark, or **Auto**, which follows each reader's device.
 - **Header.** Your color, a plain one, or a photo of up to 5 MB. Guide has no photo.
 - **Font** and **Corners.** The fonts come from your Dinghy server, so no reader's browser asks another company for them. Letters that a font does not have, such as Arabic or Japanese ones, use the font of the reader's device.
-- **Text and links.** The headline, up to 4 searches to try, 5 header links, 1 header button and 8 footer links. Each language can have its own. A language without links shows those of your main language.
-- **Category icons** and up to 6 **Popular articles** on the home page.
+- **Text and links.** The headline, up to 4 searches to try (not in Guide), 5 header links, 1 header button and 8 footer links. Each language can have its own. A language without links shows those of your main language.
+- **Category icons** (not in Cover) and up to 6 **Popular articles** on the home page.
 
 The logo is your workspace's, from **Settings > Workspace**. The pages take no CSS or scripts of your own.
 

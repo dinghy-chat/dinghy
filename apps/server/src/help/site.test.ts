@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { pino } from "pino";
 import sharp from "sharp";
@@ -488,10 +489,11 @@ describe("the design", () => {
     });
     return ((await answer.json()) as { markdown: string }).markdown.replace("image:", "");
   };
+  const packed = (text: string) => deflateRawSync(text).toString("base64url");
   const preview = (mine: Awaited<ReturnType<typeof team>>, design: unknown, more = {}) =>
     mine.ask(
       "GET",
-      `help-center/preview?${new URLSearchParams({ design: JSON.stringify(design), ...more })}`,
+      `help-center/preview?${new URLSearchParams({ design: packed(JSON.stringify(design)), ...more })}`,
     );
 
   test.each(["spotlight", "guide", "cover"])(
@@ -543,6 +545,22 @@ describe("the design", () => {
     expect(french).toContain(`<a href="${shop.url}">Shop</a>`);
     expect(french).toContain("newsreader-latin.woff2");
     expect(await (await page("/de/")).text()).toContain("Wie können wir Ihnen helfen?");
+  });
+
+  test("every category can have an icon, and languages stop where an import stops", async () => {
+    const { ask, done } = await team();
+    const icons = Object.fromEntries(Array.from({ length: 101 }, () => [randomUUID(), "truck"]));
+    await done("PATCH", "help-center", { design: { icons } });
+    const letters = [..."abcdefghijklmnopqrstuvwxyz"];
+    const locales = letters.flatMap((a) => letters.slice(0, 3).map((b) => `${a}${b}`));
+    const words = (some: string[], headline: string) => ({
+      design: { texts: Object.fromEntries(some.map((one) => [one, { ...EMPTY, headline }])) },
+    });
+    await done("PATCH", "help-center", words(locales.slice(0, 60), "Hi"));
+    const more = words(locales.slice(60, 61), "Hi");
+    expect((await ask("PATCH", "help-center", more)).status).toBe(409);
+    await done("PATCH", "help-center", words(locales.slice(0, 1), ""));
+    await done("PATCH", "help-center", more);
   });
 
   test("a link, a color or an icon that a page must not have is refused", async () => {
@@ -611,7 +629,9 @@ describe("the design", () => {
   test("a preview of a design that cannot be is refused", async () => {
     const mine = await team();
     expect((await preview(mine, { color: "red" })).status).toBe(400);
-    expect((await mine.ask("GET", "help-center/preview?design=%7B")).status).toBe(400);
+    // No JSON, nothing that unpacks, and more than any design.
+    for (const design of [packed("{"), "%7B", packed(" ".repeat(1_000_000))])
+      expect((await mine.ask("GET", `help-center/preview?design=${design}`)).status).toBe(400);
   });
 
   test("the header's photo stays while the design has it, and goes 7 days after", async () => {
