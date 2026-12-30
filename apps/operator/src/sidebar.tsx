@@ -49,6 +49,7 @@ function WorkspaceSwitcher({
   workspaceId,
   canCreate,
   waitingBy,
+  hasWaitingElsewhere,
   onSwitch,
 }: {
   me: Me;
@@ -57,6 +58,7 @@ function WorkspaceSwitcher({
   workspaceId: string;
   canCreate: boolean;
   waitingBy: Record<string, number>;
+  hasWaitingElsewhere: boolean;
   onSwitch(id: string): void;
 }) {
   if (me.workspaces.length <= 1 && !canCreate) {
@@ -70,10 +72,6 @@ function WorkspaceSwitcher({
     );
   }
   const waitingIn = (id: string) => waitingBy[id] ?? 0;
-  // Another workspace's chats wait, so the closed button says so with a dot.
-  const elsewhere = me.workspaces.some(
-    (one) => one.workspaceId !== workspaceId && waitingIn(one.workspaceId) > 0,
-  );
   const items: MenuItem[] = me.workspaces.map((one) => ({
     label: one.name,
     lead: <WorkspaceTile name={one.name} logoUrl={one.logoUrl} />,
@@ -98,7 +96,7 @@ function WorkspaceSwitcher({
   return (
     <Menu
       label={
-        elsewhere
+        hasWaitingElsewhere
           ? `${t("workspaceMenu", { name })}, ${t("waitingElsewhere")}`
           : t("workspaceMenu", { name })
       }
@@ -109,7 +107,7 @@ function WorkspaceSwitcher({
     >
       <WorkspaceTile name={name} logoUrl={logoUrl} />
       <span className="ws-name">{name}</span>
-      {elsewhere && <i className="ws-dot" aria-hidden="true" />}
+      {hasWaitingElsewhere && <i className="ws-dot" aria-hidden="true" />}
       <Icon name="chevron" size={12} />
     </Menu>
   );
@@ -315,6 +313,7 @@ export function Sidebar({
   isProfile,
   waiting,
   waitingBy,
+  hasWaitingElsewhere,
   liveCount,
   steps,
   supportChat,
@@ -342,6 +341,7 @@ export function Sidebar({
   waiting: number;
   /** The same count in each of the operator's workspaces, by workspace ID. */
   waitingBy: Record<string, number>;
+  hasWaitingElsewhere: boolean;
   /** Tabs of the site open now, or null when unknown. */
   liveCount: number | null;
   /** Above the user menu: the Get started steps, while they show. */
@@ -388,6 +388,7 @@ export function Sidebar({
         workspaceId={workspaceId}
         canCreate={canCreate}
         waitingBy={waitingBy}
+        hasWaitingElsewhere={hasWaitingElsewhere}
         onSwitch={onSwitch}
       />
       <nav className="nav" aria-label={t("mainMenu")}>
