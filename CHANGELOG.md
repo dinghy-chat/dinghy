@@ -4,6 +4,19 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you set `SMTP_URL` on your own server, check `MAIL_FROM`. It must be an address, such as `hello@example.com`, or a name and an address, such as `Acme <hello@example.com>`. Put quotes around a name that holds an `@`. With anything else, such as `hello@example.com Acme`, the app now refuses to start and says why, because no email could be sent.
+
+### Changed
+
+- The request log and the `route` of the `dinghy_http_requests_total` and `dinghy_http_request_duration_seconds` metrics name the exact route of a request that a check refused, such as `/v1/operator/me` for a 401. They named the check, such as `/v1/operator/*`.
+- Dinghy uses Hono 5 and Nodemailer 11.
+
+### Fixed
+
+- `SMTP_URL` works with port 465 when it starts with `smtp://`. Dinghy waited for an answer that never came, because that port needs encryption from the start.
+
 ## [0.108.0] - 2026-12-30
 
 ### Added

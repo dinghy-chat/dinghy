@@ -4,6 +4,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bearerAuth } from "hono/bearer-auth";
 import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
+import { matchedRoutes } from "hono/route";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
 import { type CloudSettings, createCloud, supportInbox } from "../../../ee/server/index.ts";
@@ -320,8 +321,10 @@ export function createApp({
     const started = performance.now();
     await next();
     const seconds = (performance.now() - started) / 1000;
-    // The route pattern, not the path, so an ID or a scanner cannot create new label values.
-    const route = c.req.routePath;
+    // The route pattern, not the path, so an ID or a scanner cannot create new label values. A
+    // pattern with a wildcard is a check before the route, or stands for a request with no route.
+    const matched = matchedRoutes(c);
+    const route = (matched.find(({ path }) => !path.includes("*")) ?? matched.at(-1))?.path ?? "";
     requests.inc({ method: c.req.method, route, status: c.res.status });
     duration.observe({ method: c.req.method, route }, seconds);
     // Docker's health check alone would write a line every 5 seconds. A failing probe still logs.

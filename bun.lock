@@ -77,13 +77,13 @@
         "better-auth": "^1.7.32",
         "domhandler": "^6.0.0",
         "drizzle-orm": "^0.45.4",
-        "hono": "^4.13.23",
+        "hono": "^5.0.6",
         "htmlparser2": "^12.0.0",
         "iovalkey": "^0.4.0",
         "jose": "^6.3.0",
         "marked": "^18.4.4",
         "mmdb-lib": "^3.0.5",
-        "nodemailer": "^10.6.4",
+        "nodemailer": "^11.4.1",
         "pg": "^8.23.1",
         "pino": "^10.4.0",
         "postal-mime": "^4.3.0",
@@ -105,7 +105,7 @@
       "dependencies": {
         "@hono/zod-openapi": "^1.7.0",
         "drizzle-orm": "^0.45.4",
-        "hono": "^4.13.23",
+        "hono": "^5.0.6",
         "pino": "^10.4.0",
       },
       "devDependencies": {
@@ -1259,7 +1259,7 @@
 
     "hermes-compiler": ["hermes-compiler@260318099.0.5", "", {}, "sha512-4Gze+pGTGTUBRmnv6LtdOMo6ZzMMh3hEkvDiWzvuNL5LM0EO5YGhr8xh3fRjFaEqReUwEGjJGcGgEPFe9+E6Gw=="],
 
-    "hono": ["hono@4.13.23", "", {}, "sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg=="],
+    "hono": ["hono@5.0.7", "", {}, "sha512-YZ0M/t5liB3gN9ik2qzVucEixBVRT/Yv3RL4WrQH+LHD1Bkxk3GKaHJ+eAj+4LtLq+2rA1Ce2tsaO2pNW3e5nQ=="],
 
     "hosted-git-info": ["hosted-git-info@7.0.2", "", { "dependencies": { "lru-cache": "^10.0.1" } }, "sha512-puUZAUKT5m8Zzvs72XWy3HtvVbTWljRE66cP60bxJzAqf2DgICo7lYTY2IHUmLnNpjYvw5bvmoHvPc0QO2a62w=="],
 
@@ -1449,7 +1449,7 @@
 
     "node-releases": ["node-releases@2.0.65", "", {}, "sha512-PfvofsGQ+MiOQIPkX9fU8ELUWmy5zL74CdQaph/ismKszfFkfwXaw0cGiwbwym2hT9k5+mdyl8O5WQ1MD8EHmA=="],
 
-    "nodemailer": ["nodemailer@10.6.4", "", {}, "sha512-uyC6SAynzDI8ANWhtOHb0crABGYgcCGXDLaavYYIH/NqL8upzRfAL/SW8LXPPx93JVFAqKMV6TFTPTc1HfRvxQ=="],
+    "nodemailer": ["nodemailer@11.4.1", "", {}, "sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg=="],
 
     "noxcturnal": ["noxcturnal@0.2.5", "", { "dependencies": { "@babel/code-frame": "^7.20.0", "@oxc-project/types": "0.154.0" }, "optionalDependencies": { "@noxcturnal/noxcturnal-darwin-arm64": "0.2.5", "@noxcturnal/noxcturnal-darwin-x64": "0.2.5", "@noxcturnal/noxcturnal-linux-arm64-gnu": "0.2.5", "@noxcturnal/noxcturnal-linux-arm64-musl": "0.2.5", "@noxcturnal/noxcturnal-linux-x64-gnu": "0.2.5", "@noxcturnal/noxcturnal-linux-x64-musl": "0.2.5", "@noxcturnal/noxcturnal-win32-arm64-msvc": "0.2.5", "@noxcturnal/noxcturnal-win32-x64-msvc": "0.2.5" } }, "sha512-68KA1IJ0Y7z9HZ+fmRfRAx66xbUw6oNycBDH7tRc62n7UO4S2Fr1fsuAAs+JL3lzETkZ2vn4ajYK/u1VwmCWmg=="],
 

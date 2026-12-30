@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import addressparser from "nodemailer/lib/addressparser";
 import { z } from "zod";
 import type { InboundEmail } from "./inbound-email.ts";
 import type { AppReview } from "./native-auth.ts";
@@ -241,6 +242,12 @@ export function smtpFromConfig(config: Config): { url: string; from: string } | 
   const { SMTP_URL: url, MAIL_FROM: from } = config;
   if (url === undefined) return undefined;
   if (from === undefined) throw new Error("Set MAIL_FROM, the sender's address, with SMTP_URL.");
+  // The mailer would refuse to send every email from it.
+  if (!addressparser(from, { flatten: true })[0]?.address) {
+    throw new Error(
+      `MAIL_FROM is not an address: ${from}. Use hello@example.com or Acme <hello@example.com>, with "quotes" around a name that holds an @.`,
+    );
+  }
   return { url, from };
 }
 

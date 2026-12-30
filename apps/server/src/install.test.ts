@@ -186,6 +186,17 @@ describe("the settings", () => {
     ).toEqual({ url, from: "chat@example.com" });
   });
 
+  test("a sender that no email could have is refused at the start", () => {
+    const from = (MAIL_FROM: string) =>
+      smtpFromConfig(loadConfig({ ...base, SMTP_URL: "smtp://mail.example.com", MAIL_FROM }))?.from;
+    for (const good of ["Acme, Inc. <a@example.com>", '"Acme @ Work" <a@example.com>']) {
+      expect(from(good)).toBe(good);
+    }
+    for (const bad of ["Acme", "a@example.com Acme", "Acme @ Work <a@example.com>"]) {
+      expect(() => from(bad)).toThrow("MAIL_FROM is not an address");
+    }
+  });
+
   test("the public address comes from the domain, and otherwise is this machine", () => {
     expect(loadConfig(base).PUBLIC_URL).toBe("http://localhost:3000");
     // The published port and the address the app gives out must agree.
