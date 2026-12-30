@@ -3285,7 +3285,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipNotPublic:
     "Dinghy can't confirm that everyone can read it in the old tool, so it came in as a draft.",
   importSkipStaysPublic:
-    "Dinghy can't confirm that everyone can read it in the old tool now. It's public here, so it stayed as it is. Check that it should be.",
+    "It's public here, so it stayed as it is. In the old tool it's now a draft, or Dinghy can't confirm that everyone can read it. Check that it should be public.",
   importSkipDeletedHere: "Someone deleted it here after an earlier import, so it stayed out.",
   importSkipAddressUnknown:
     "The tool did not give its address, so it gets a new one here. Its old links end on the page of its language.",

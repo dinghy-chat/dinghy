@@ -460,7 +460,7 @@ async function writeArticles(
     if (now?.path != null && row.path !== null && now.path !== row.path && !place.isPathTaken) {
       forwards.push({ kind: "helpRedirect", path: row.path, target: now.path });
     }
-    if (row.isRestricted && now != null && now.publishedAt !== null) {
+    if (!row.isPublished && now != null && now.publishedAt !== null) {
       // Its new words may be for some people only, and a draft would take a live page away.
       skip(row.title, "stays_public");
       return [];

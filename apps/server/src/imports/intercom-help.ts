@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { isToolHost } from "../help/addresses.ts";
-import { markdownOf, missingWords, readHtml, textOf, words } from "../help/html.ts";
+import { elementsIn, markdownOf, missingWords, readHtml, textOf } from "../help/html.ts";
+import { imageSource } from "./help-writer.ts";
 import { fromSeconds } from "./read.ts";
 import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
@@ -95,17 +96,37 @@ async function publicPage(http: ImportHttp, url: string) {
   }
 }
 
-/** An article with fewer words, such as one of images only, is too close to what any page says. */
-const PROOF_WORDS_MIN = 5;
+/**
+ * What a page or an article's body shows: its words, with the descriptions of its images and videos,
+ * and the address of each link, image and video.
+ */
+function contentOf(html: string, url: string) {
+  const root = readHtml(html);
+  const said = [textOf(root)];
+  const addresses = new Set<string>();
+  for (const { attribs } of elementsIn(root)) {
+    // A page may show an article's description only to search engines.
+    for (const words of [attribs.alt, attribs.title, attribs.content]) if (words) said.push(words);
+    for (const address of [attribs.src, attribs["data-src"], attribs.href]) {
+      if (!address || address.startsWith("#") || !URL.canParse(address, url)) continue;
+      const { href, hostname } = new URL(address, url);
+      // A link to another article may hold an earlier title or the tool's own host.
+      const isInside = hostname === new URL(url).hostname || isToolHost(hostname);
+      const inside = isInside ? /\/(?:articles|collections)\/\d+/.exec(href)?.[0] : undefined;
+      addresses.add(inside ?? imageSource(href) ?? href);
+    }
+  }
+  return { said: said.join(" "), addresses };
+}
+
 /**
  * Whether someone with no account can read an article in one language. Intercom's API does not say who
- * may read one, and one for some people only must not become public here. So the page must be the
- * article's own, at its own address, with its title and every word of its text. A sign-in page has
- * neither.
+ * may read one, and one for some people only must not become public here. So all that Dinghy would
+ * show must be on the article's own page now: its title, description, text, links and images.
  */
 async function isReadByAll(
   http: ImportHttp,
-  article: { id: string; url: string; title: string; body: string },
+  article: { id: string; url: string; title: string; description: string; body: string },
 ): Promise<boolean> {
   const page = await publicPage(http, article.url);
   if (page === null) return false;
@@ -113,9 +134,13 @@ async function isReadByAll(
   if (name.split(/[-/]/)[0] !== article.id) return false;
   // Once the domain is Dinghy's, the page is the copy here, which says nothing about the old one.
   if (page.text.includes("/_/site.js?v=")) return false;
-  const body = textOf(readHtml(article.body));
-  if (words(body).length < PROOF_WORDS_MIN) return false;
-  return missingWords(`${article.title} ${body}`, textOf(readHtml(page.text))).missing === 0;
+  const wanted = contentOf(article.body, article.url);
+  const shown = contentOf(page.text, page.url);
+  const words = `${article.title} ${article.description} ${wanted.said}`;
+  return (
+    missingWords(words, shown.said).missing === 0 &&
+    [...wanted.addresses].every((address) => shown.addresses.has(address))
+  );
 }
 
 const collectionsPath = (page: number) =>
@@ -131,18 +156,23 @@ async function helpCenterOf(read: Read) {
   const whole = own.url.replace(/\/$/, "");
   if (at.isToolAddress || at.url === whole) return { ...own, ...at };
   // The last name may be the language or a folder with a language's name, such as acme.com/en. Only
-  // the address of a page inside tells. With none, it counts as a folder: a DNS record for a site's
-  // own host would move the whole site.
-  const isLanguage = (entries: { url?: string | null | undefined }[]) =>
-    entries.some(
-      ({ url }) =>
-        url?.startsWith(at.url) &&
-        /^\/[a-z-]+\/(?:collections|articles)\//i.test(url.slice(at.url.length)),
-    );
-  const isInside =
-    isLanguage((await read(collectionsPath(1), Collections)).data) ||
-    isLanguage((await read(articlesPath(1), Articles)).data);
-  return { ...own, ...at, url: isInside ? at.url : whole };
+  // the address of a page inside tells, so this reads on until it finds one. With none, it counts as
+  // a folder: a DNS record for a site's own host would move the whole site.
+  const locales = (own.locales ?? ["en"]).map((locale) => locale.toLowerCase());
+  const isPageOf = (base: string, url: string) => {
+    if (!url.startsWith(`${base}/`)) return false;
+    const [locale = "", part = ""] = url.slice(base.length + 1).split("/");
+    return locales.includes(locale.toLowerCase()) && /^(?:collections|articles)$/.test(part);
+  };
+  const baseIn = (entries: { url?: string | null | undefined }[]) =>
+    [whole, at.url].find((base) => entries.some(({ url }) => url != null && isPageOf(base, url)));
+  let url = baseIn((await read(collectionsPath(1), Collections)).data);
+  for (let page = 1, pages = 1; url === undefined && page <= pages; page += 1) {
+    const list = await read(articlesPath(page), Articles);
+    pages = list.pages?.total_pages ?? 1;
+    url = baseIn(list.data);
+  }
+  return { ...own, ...at, url: url ?? whole };
 }
 
 /** The workspace's help center for Check, or null when it has none that the token can read. */
@@ -263,7 +293,11 @@ export async function intercomHelpPage(
       for (const { locale, words, url, isPublished } of texts) {
         const title = words.title || one.title || "";
         const body = words.body ?? "";
-        const isForAll = url != null && (await isReadByAll(http, { id: one.id, url, title, body }));
+        const description = words.description ?? "";
+        const isRestricted =
+          isPublished &&
+          (url == null ||
+            !(await isReadByAll(http, { id: one.id, url, title, description, body })));
         const changed = words.updated_at ?? one.updated_at;
         items.push({
           kind: "helpArticle",
@@ -271,14 +305,14 @@ export async function intercomHelpPage(
           groupSourceId: `article/${one.id}`,
           locale: locale.toLowerCase(),
           title,
-          description: words.description ?? "",
+          description,
           body: markdownOf(body),
           categorySourceId: parent === null ? null : `${locale}/collection/${parent}`,
           position: 0,
           path: pathOf(url),
           code: one.id,
           isPublished,
-          isRestricted: isPublished && !isForAll,
+          isRestricted,
           updatedAt: changed == null ? null : fromSeconds(changed),
         });
       }

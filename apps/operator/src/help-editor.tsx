@@ -54,13 +54,27 @@ function applyEdit(area: HTMLTextAreaElement, { from, to, insert, select }: Text
  * person now writes. Without the focus it stays without, because the person may be in another field.
  */
 function replaceMark(area: HTMLTextAreaElement, id: number, next: (words: string) => string) {
-  // The person may write brackets in the description, so the mark's end is found first.
   const end = `](#upload-${id})`;
   const wordsEnd = area.value.indexOf(end);
-  const from = area.value.lastIndexOf("![", wordsEnd);
-  if (wordsEnd < 0 || from < 0) return;
+  if (wordsEnd < 0) return;
+  // The description may hold pairs of brackets, so this looks back for the one that opens it. When
+  // the person deleted that, only the mark's end goes, and never the text before it.
+  let wordsStart = wordsEnd;
+  let from = wordsEnd;
+  let closed = 0;
+  for (let at = wordsEnd - 1; at >= 0 && area.value[at] !== "\n"; at -= 1) {
+    if (area.value[at] === "]") closed += 1;
+    else if (area.value[at] === "[") {
+      if (closed === 0) {
+        wordsStart = at + 1;
+        from = area.value[at - 1] === "!" ? at - 1 : at;
+        break;
+      }
+      closed -= 1;
+    }
+  }
   const to = wordsEnd + end.length;
-  const insert = next(area.value.slice(from + "![".length, wordsEnd));
+  const insert = next(area.value.slice(wordsStart, wordsEnd));
   if (document.activeElement !== area) {
     area.setRangeText(insert, from, to, "preserve");
     area.dispatchEvent(new Event("input", { bubbles: true }));

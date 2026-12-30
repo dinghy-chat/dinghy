@@ -298,6 +298,22 @@ describe("a help center from Crisp", () => {
     const ended = await job(again);
     expect(ended.counts.helpCenter).toBeUndefined();
     expect(ended.skipped).toEqual([{ name: "How to pay", reason: "edited_here" }]);
+
+    // A draft there does not take a live page away here.
+    routes.set(
+      `https://api.crisp.chat/v1/website/${id}/helpdesk/tree/metadata/en/articles/billing/refunds.md`,
+      data({ title: "Get a refund", state: { published: false } }),
+    );
+    change("en/articles/billing/refunds.md", "Not ready.");
+    const { id: third } = await start(body(id));
+    await runAll();
+    expect((await job(third)).skipped).toContainEqual({
+      name: "Get a refund",
+      reason: "stays_public",
+    });
+    const [live] = await articlesOf(space.id);
+    expect(live?.body).toBe("It takes 2 days.");
+    expect(live?.publishedAt).not.toBeNull();
   });
 
   it("leaves out what the team deleted here, also after it moved to another folder in Crisp", async () => {
@@ -978,6 +994,8 @@ describe("a help center from Intercom", () => {
     );
     // Everyone can read the English one, which says nothing about the German one.
     answers.set(`${at}/de/articles/5-geld-zuruck`, text("<html><h1>Anmelden</h1></html>"));
+    // Nobody opens a draft's page, because the old tool could make the import wait for it.
+    answers.set(`${at}/fr/articles/5-se-faire-rembourser`, { status: 429, retryAfter: "60" });
     const { items } = await readAllPages(
       intercomSource,
       { workspaceId: "ws", token: "token" },
@@ -1010,6 +1028,8 @@ describe("a help center from Intercom", () => {
     ["https://help.acme.test/en", "https://help.acme.test", ["articles"]],
     // With nothing to tell, a DNS record must not move the whole site.
     ["https://www.acme.test/en", "https://www.acme.test/en", []],
+    // Another help center of the team, in a folder, tells nothing about this one.
+    ["https://www.acme.test/en", "https://www.acme.test/en", ["help/collections"]],
   ])(
     "tells a folder with a language's name from a language, at %s (%s, %j)",
     async (url, address, parts) => {
@@ -1020,7 +1040,9 @@ describe("a help center from Intercom", () => {
         json: {
           data: parts.includes(part)
             ? [{ id: "1", name: "Billing", url: `${address}/en/${part}/1-billing` }]
-            : [],
+            : parts.includes(`help/${part}`)
+              ? [{ id: "1", name: "Billing", url: `${new URL(url).origin}/help/${part}/1-billing` }]
+              : [],
         },
       });
       answers.set(`${api}/collections?page=1&per_page=100`, listOf("collections"));
@@ -1033,10 +1055,80 @@ describe("a help center from Intercom", () => {
       );
       expect(items[0]).toMatchObject({ url: address, isToolAddress: false });
       expect(items.slice(2).map((item) => "path" in item && item.path)).toEqual(
-        parts.map((part) => `/en/${part}/1-billing`),
+        parts.map((part) => (part.startsWith("help/") ? null : `/en/${part}/1-billing`)),
       );
     },
   );
+
+  it("finds the address on a later page when the first articles are drafts without one", async () => {
+    const answers: ToolRoutes = new Map();
+    const api = "https://api.intercom.io";
+    const center = { id: "9", url: "https://help.acme.test/en", locales: ["en", "fr"] };
+    answers.set(`${api}/help_center/help_centers`, { json: { data: [center] } });
+    answers.set(`${api}/help_center/collections?page=1&per_page=100`, { json: { data: [] } });
+    const page = (number: number, entry: Record<string, string>) =>
+      answers.set(`${api}/articles?page=${number}&per_page=10`, {
+        json: { data: [{ state: "draft", ...entry }], pages: { total_pages: 2 } },
+      });
+    page(1, { id: "1", title: "To do" });
+    page(2, {
+      id: "11",
+      title: "Bonjour",
+      default_locale: "fr",
+      url: "https://help.acme.test/fr/articles/11-bonjour",
+    });
+    const { items } = await readAllPages(
+      intercomSource,
+      { workspaceId: "ws", token: "token" },
+      ["helpCenter"],
+      fakeTool(answers),
+    );
+    expect(items[0]).toMatchObject({ url: "https://help.acme.test" });
+    expect(items.at(-1)).toMatchObject({ path: "/fr/articles/11-bonjour" });
+  });
+
+  it("publishes an Intercom article only when all of it is on its public page", async () => {
+    const at = "https://intercom.help/acme";
+    const files = "https://downloads.intercomcdn.com/i/o";
+    const own = {
+      title: "Sign in",
+      description: "Open your account",
+      body: `<p>Sign in <a href="${files}/guide.pdf?expires=1&amp;signature=a">here</a>, or <a href="https://acme.intercom.help/en/articles/7-help">ask</a>.</p><img src="${files}/a.png?expires=1&amp;signature=a" alt="The form">`,
+    };
+    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
+    const isRestricted = async (article: Partial<typeof own>, page = shown) => {
+      const answers: ToolRoutes = new Map();
+      const api = "https://api.intercom.io";
+      const center = { id: "9", url: `${at}/en`, locales: ["en"] };
+      answers.set(`${api}/help_center/help_centers`, { json: { data: [center] } });
+      answers.set(`${api}/help_center/collections?page=1&per_page=100`, { json: { data: [] } });
+      const url = `${at}/en/articles/5-sign-in`;
+      answers.set(`${api}/articles?page=1&per_page=10`, {
+        json: { data: [{ ...own, ...article, id: "5", state: "published", url }] },
+      });
+      answers.set(url, text(page));
+      const { items } = await readAllPages(
+        intercomSource,
+        { workspaceId: "ws", token: "token" },
+        ["helpCenter"],
+        fakeTool(answers),
+      );
+      const last = items.at(-1);
+      return last?.kind === "helpArticle" ? last.isRestricted : null;
+    };
+    expect(await isRestricted({})).toBe(false);
+    // A sign-in page may say the same few words, and a translation may differ in one link.
+    for (const changed of [
+      { description: "The discount is 40 percent" },
+      { body: own.body.replace("guide.pdf", "staff.pdf") },
+      { body: own.body.replace("a.png", "staff.png") },
+      { body: own.body.replace("The form", "The staff form") },
+      { body: own.body.replace("7-help", "8-staff") },
+      { body: `${own.body}<iframe src="https://www.loom.com/embed/1"></iframe>` },
+    ]) {
+      expect(await isRestricted(changed)).toBe(true);
+    }
+  });
 
   it("reads one in a folder of the team's site, and keeps what only some people may read a draft", async () => {
     const id = randomUUID().replaceAll("-", "");
@@ -1075,7 +1167,7 @@ describe("a help center from Intercom", () => {
     }
     routes.set(at, text("<html></html>"));
     const publicPage = text(
-      "<html><h1>Get a refund</h1><p>Read <a>this</a> before you ask.</p></html>",
+      "<html><h1>Get a refund</h1><p>Read <a href='/help/en/articles/5-page'>this</a> before you ask.</p></html>",
     );
     routes.set(`${at}/en/articles/5-page`, publicPage);
     // Someone with no account gets the sign-in page.

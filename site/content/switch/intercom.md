@@ -99,7 +99,7 @@ Dinghy imports your help center from Intercom: articles, categories, languages, 
 6. Replace the domain's DNS record with the CNAME record Dinghy shows, then check that your domain opens the new help center. To go back, restore the old record. Leave the domain set up in Intercom so you can.
 7. If your old address was on Intercom's domain, check the old addresses again after the switch, because Intercom can stop its forwards when the domain leaves it. Keep Intercom active for a year if you can.
 
-Nobody can promise the same rankings, because Google decides them. Dinghy keeps each address that the old tool gives and copies the text and images. Its report shows which pages differ. Dinghy can't read redirects you made in Intercom, so open those yourself after the switch. An article comes in as a draft unless Dinghy can open its public page and find its text there. See [Help center](/docs/help-center#move-from-another-tool) for every step.
+Nobody can promise the same rankings, because Google decides them. Dinghy keeps each address that the old tool gives and copies the text and images. Its report shows which pages differ. Dinghy can't read redirects you made in Intercom, so open those yourself after the switch. An article comes in as a draft unless Dinghy can open its public page and find all of its words, links and images there. See [Help center](/docs/help-center#move-from-another-tool) for every step.
 
 ## Questions
 

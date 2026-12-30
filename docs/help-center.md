@@ -114,7 +114,9 @@ Dinghy imports a help center from Crisp, Intercom and Zendesk: articles, categor
 
 Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited or deleted here as they are. A draft that you move to another folder in Crisp comes in a second time, because Crisp gives it a new ID and it has no address yet.
 
-Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. Intercom does not say who can read an article, so Dinghy opens its public page. If that page does not show every word of the article, or the article has fewer than 5 words, it comes in as a draft too. Dinghy checks each language on its own. An article that is already public here stays as it is, and the import names it.
+Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. Intercom does not say who can read an article, so Dinghy opens its public page. If that page does not show all of the article's words, links and images, it comes in as a draft too. Dinghy checks each language on its own.
+
+An import never takes a public article away. If one is now a draft in the old tool, or Dinghy cannot confirm that everyone can read it there, it stays as it is here and the import names it.
 
 The import lists what it left out, such as an article over 200,000 characters or with no text.
 
