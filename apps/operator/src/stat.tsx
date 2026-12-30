@@ -92,6 +92,9 @@ export function Tipped({
       onBlur={() => show(null)}
       onPointerOver={(event) => show(event.target)}
       onPointerLeave={() => show(null)}
+      // A bar that grew under the pointer is now at its full height.
+      onAnimationEnd={() => show(target.current)}
+      onTransitionEnd={() => show(target.current)}
     >
       {children}
       {tip !== null && (

@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In **Analytics**, the card over a day's bar moves to the top of the bar once the bar has grown. It stayed over the bar when the pointer was there early.
+
 ## [0.107.0] - 2026-12-30
 
 ### Added
