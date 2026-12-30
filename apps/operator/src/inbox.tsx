@@ -115,7 +115,11 @@ export function Inbox({
   const { members, waiting, version, reload, loadMembers, accountVersion, labels } = data;
   const membership = me.workspaces.find((one) => one.workspaceId === workspaceId);
   const name = membership?.name ?? t("appName");
-  useWaitingBadge(data.badge, name, t(view));
+  const waitingBy = { ...data.waitingElsewhere, [workspaceId]: waiting };
+  const hasWaitingElsewhere = me.workspaces.some(
+    (one) => one.workspaceId !== workspaceId && (waitingBy[one.workspaceId] ?? 0) > 0,
+  );
+  useWaitingBadge(data.badge, hasWaitingElsewhere, name, t(view));
   const logoUrl = membership?.logoUrl ?? null;
   // The roster is newer than `me`, because a role can change while this page is open.
   const role = members.find((member) => member.id === me.id)?.role ?? membership?.role ?? "member";
@@ -186,7 +190,8 @@ export function Inbox({
           view={view}
           isProfile={view === "settings" && settingsPage === "profile"}
           waiting={waiting}
-          waitingBy={{ ...data.waitingElsewhere, [workspaceId]: waiting }}
+          waitingBy={waitingBy}
+          hasWaitingElsewhere={hasWaitingElsewhere}
           liveCount={data.liveCount}
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />

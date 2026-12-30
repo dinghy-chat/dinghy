@@ -20,7 +20,7 @@ Select **Load more** at the bottom of the inbox to see older conversations. The 
 
 On the phone, a search with one or two characters checks the conversations you loaded. Select **Load more** to check older ones, or type at least three characters to search the server.
 
-The red number counts people waiting for a reply in conversations assigned to you or to nobody. It excludes snoozed conversations and those assigned to teammates. The browser tab shows the count and a red dot. An installed web app shows the count on its icon.
+The red number counts people waiting for a reply in conversations assigned to you or to nobody. It excludes snoozed conversations and those assigned to teammates. The tab title and the installed web app icon show the count for the open workspace. A red dot on the browser tab means someone needs your reply in any of your workspaces. If the workspace switcher also shows a red dot, open it to see which other workspaces need a reply.
 
 Open the filter beside the search box. Choose **Open** or **Closed**. Teams of more than one can also choose **All**, **Mine** or **Unassigned**. If your team uses labels, **Label** filters by one label. A dot marks an active filter. The address keeps those choices when you reload or share the link.
 

@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Fixed
 
+- The browser tab now shows a red dot when a chat needs your reply in another workspace, just like the workspace switcher.
 - The mobile apps show the number keyboard for an authenticator code at sign-in. **Use a recovery code** opens a field with the full keyboard.
 - The mobile apps clear the count on the app icon and the alerts whenever they show the sign-in screen. Both stayed after the server ended the session, for example when you turned on two-step sign-in on another device.
 
