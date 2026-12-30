@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-30
+
 ### Added
 
 - Each new Dinghy Cloud account gets one free trial of 14 days, on any plan. No credit card is required. An owner who already pays for a workspace gets none. If you add a payment method in **Settings > Billing**, the first payment is on the day the trial ends. 3 days before the trial ends, the owners get an email if there is no payment method yet, and a banner above the inbox reminds them until they add one. If you add none, Stripe charges nothing and the workspace becomes read-only for 90 days. Until the first payment, the workspace has 1 GB for files, 100 emails to visitors a day and 10 invite emails a day, and campaigns and outbound messages send no email. API: a send or a campaign with email answers 403 `first_payment_required` during the trial. Self-hosted servers have no trial and none of these limits.
@@ -1679,7 +1681,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...HEAD
+[0.107.0]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...v0.104.0
