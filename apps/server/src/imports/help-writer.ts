@@ -99,7 +99,7 @@ const toolFilesIn = (body: string) =>
   );
 
 /** The body with its images stored here, and its links to the old help center as paths. */
-export function movedBody(body: string, images: Map<string, string>, bases: string[]): string {
+function movedBody(body: string, images: Map<string, string>, bases: string[]): string {
   return body.replace(/(\]\(<?)(https?:\/\/[^\s)>]+)/gi, (whole, open: string, url: string) => {
     const image = images.get(url);
     if (image !== undefined) return `${open}image:${image}`;

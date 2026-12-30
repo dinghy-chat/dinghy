@@ -101,7 +101,7 @@ export interface DomainRecords {
   txt: boolean;
 }
 
-export async function readRecords(
+async function readRecords(
   dns: HelpDns,
   helpHosts: HelpHosts,
   center: Pick<HelpCenter, "hostname" | "hostnameToken">,

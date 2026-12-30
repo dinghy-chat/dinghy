@@ -129,7 +129,7 @@ const EMBEDS: Record<string, (id: string) => string> = {
  * page shows as a video when it knows the site, and colored text loses its color. The rest is the
  * same in both. Code stays as it is.
  */
-export function crispMarkdown(content: string): string {
+function crispMarkdown(content: string): string {
   return content
     .split(/(^```[\s\S]*?^```[^\n]*$|`[^`\n]+`)/m)
     .map((part, index) =>

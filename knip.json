@@ -11,7 +11,7 @@
       "project": ["site/**/*.{ts,js}", "tests/**/*.ts"]
     },
     "apps/server": {
-      "entry": ["src/main.ts", "src/cli.ts", "scripts/*.ts", "load/*.ts"]
+      "entry": ["src/main.ts", "src/cli.ts", "src/help/site.js", "scripts/*.ts", "load/*.ts"]
     },
     "apps/mobile": {
       "entry": ["scripts/*.ts"],

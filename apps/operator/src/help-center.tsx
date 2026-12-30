@@ -40,7 +40,7 @@ const byLocale = <T extends { locale: string }>(rows: T[], locale: string) =>
   rows.filter((one) => one.locale === locale);
 
 /** The IDs with one moved up or down by one place. */
-export function movedIds(ids: string[], id: string, by: -1 | 1): string[] {
+function movedIds(ids: string[], id: string, by: -1 | 1): string[] {
   const from = ids.indexOf(id);
   const to = from + by;
   if (from < 0 || to < 0 || to >= ids.length) return ids;

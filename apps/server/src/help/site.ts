@@ -498,9 +498,14 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
           ? plain(c, await llmsText(tx, site, locale), TEXT_TYPE)
           : missing();
       }
+      // A site that passes its folder on may drop the last slash, or add one. A forward to the right
+      // spelling would come back the same way and never end.
+      const isHere = (to: string) =>
+        to === path ||
+        (center.folderUrl !== null && to.replace(/\/$/, "") === path.replace(/\/$/, ""));
       const home = homeNamedBy(path);
       if (home !== null && locales.includes(home)) {
-        return path === homePath(home)
+        return isHere(homePath(home))
           ? show(c, site, await homeShell(tx, site, home))
           : forward(c, site.link(homePath(home)));
       }
@@ -525,7 +530,10 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
         }
         return missing(languageIn);
       }
-      const found = await findPage(tx, workspaceId, path, center.defaultLocale);
+      let found = await findPage(tx, workspaceId, path, center.defaultLocale);
+      if (found?.kind === "redirect" && isHere(found.to)) {
+        found = await findPage(tx, workspaceId, found.to, center.defaultLocale);
+      }
       if (found === null) return missing(languageIn);
       if (found.kind === "redirect") {
         return forward(c, found.to.startsWith("/") ? site.link(found.to) : found.to);

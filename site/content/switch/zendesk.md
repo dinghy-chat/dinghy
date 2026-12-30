@@ -3,7 +3,7 @@ title: How to switch from Zendesk to Dinghy | Dinghy
 nav: Zendesk
 description: Import Zendesk tickets and their Messaging transcripts, then replace the Zendesk website widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-12
+updated: 2026-12-30
 order: 7
 card: API token. Only Messaging transcripts on tickets come over. Classic Chat history stays in Zendesk.
 ---
@@ -24,6 +24,7 @@ Both routes use the same ticket import. It brings ticket transcripts, active mac
 | Old conversations | Import tickets with comments, private notes, files, bot messages and Messaging transcripts on those tickets. |
 | Saved replies or canned responses | Import active macros as saved replies. |
 | Labels | Import the 100 most used ticket tags as labels. |
+| Help center | Import it with its page addresses. [Read this first](#move-your-help-center) if it is on `acme.zendesk.com`. |
 | Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
@@ -75,6 +76,23 @@ If you use standalone Zendesk Chat, save transcripts from **History > Actions > 
 
 If you can, keep your old inbox open for a few weeks to finish open chats.
 
+## Move your help center
+
+Dinghy imports your help center from Zendesk: articles, categories, languages, images and the address of each page. Zendesk stays as it is while you prepare. **Look at its address first, because the owner of that address decides what happens to your links.**
+
+**On your own domain**, such as `help.acme.com`, your addresses stay the same. You import, fix what the comparison finds, then change 1 DNS record.
+
+**On Zendesk's domain**, such as `acme.zendesk.com`, move to your own domain before you leave Zendesk. The address belongs to Zendesk. If you cancel first, your old links can stop working and you can lose your Google traffic.
+
+1. Import the help center in **Settings > Import**, with the same key as your history.
+2. In **Settings > Help center**, open **Move from your old tool**. Dinghy opens each old page and lists what differs from the new one: title, text, images, links and language.
+3. If your address is on Zendesk's domain, [connect your own domain in Zendesk](https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center) while your account is active. The old addresses then forward to yours. Dinghy checks each one. Wait until Google shows your domain.
+4. Prove your domain with a TXT record, then publish in Dinghy. Your readers still see the old help center.
+5. Replace the domain's DNS record with the one Dinghy shows. To go back, restore the old record.
+6. If your old address was on Zendesk's domain, keep Zendesk active for a year if you can, because it forwards the old links.
+
+Nobody can promise the same rankings, because Google decides them. Dinghy keeps the same addresses and the same content, checked page by page. A help center that asks for a password becomes public on Dinghy. See [Help center](/docs/help-center#move-from-another-tool) for every step.
+
 ## Questions
 
 ### Can I import my Zendesk history into Dinghy?
@@ -84,6 +102,10 @@ Yes. Choose **Zendesk** in **Settings > Import** to bring tickets and their Mess
 ### Will my visitors notice the switch?
 
 Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
+
+### Will I lose my Google traffic when I move my help center?
+
+If it is on your own domain, each page keeps its address and its content. If it is on `acme.zendesk.com`, move it to your own domain while Zendesk still forwards the old links. See [Move your help center](#move-your-help-center).
 
 ### Can I run both chats at once?
 

@@ -36,8 +36,18 @@ const TOOL_HOSTS: { host: RegExp; name: TextId; ownDomainHelp: string | null }[]
     ownDomainHelp:
       "https://help.crisp.chat/en/article/how-to-setup-a-custom-domain-for-the-knowledge-base-1fkjw73/",
   },
-  { host: /(?:^|\.)intercom\.help$/, name: "importIntercom", ownDomainHelp: null },
-  { host: /\.zendesk\.com$/, name: "importZendesk", ownDomainHelp: null },
+  {
+    host: /(?:^|\.)intercom\.help$/,
+    name: "importIntercom",
+    ownDomainHelp:
+      "https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center",
+  },
+  {
+    host: /\.zendesk\.com$/,
+    name: "importZendesk",
+    ownDomainHelp:
+      "https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center",
+  },
 ];
 
 /** The tool that an address of a help center belongs to. */

@@ -3,7 +3,7 @@ title: Dinghy pricing: Cloud from $9 a month, or free on your own server | Dingh
 nav: Pricing
 description: Compare three flat Cloud plans from $9 to $39 per workspace per month, or self-host for free. Every plan includes all features and unlimited conversations.
 date: 2026-12-11
-updated: 2026-12-22
+updated: 2026-12-30
 order: 0
 card: From $9 a month, or free on your server
 stat: From $9
@@ -48,7 +48,7 @@ Dinghy never upgrades your plan automatically. There are no overage charges. Tex
 <details id="whats-included">
 <summary>What’s included in every plan?</summary>
 
-Every plan includes the widget, shared inbox, help articles, saved replies, notes, labels, files, business hours, automations, ratings, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on every plan.
+Every plan includes the widget, shared inbox, public help center, saved replies, notes, labels, files, business hours, automations, ratings, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on every plan.
 
 Get [phone alerts](/docs/operator-guide#phone-notifications) in the web app or in Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). Cloud includes push notifications for both apps. On your own server, native alerts require Apple Push Notification service for iPhone or Firebase for Android.
 

@@ -75,6 +75,13 @@ const DOCS: DocEntry[] = [
       "Sign in, answer chats, send images and files, use saved replies, notes and labels, and get alerts on your phone.",
   },
   {
+    slug: "help-center",
+    nav: "Help center",
+    group: "Use it",
+    description:
+      "Publish help articles on your own domain, and move a help center from Crisp, Intercom or Zendesk without losing its links.",
+  },
+  {
     slug: "replies-by-email",
     nav: "Replies by email",
     group: "Use it",

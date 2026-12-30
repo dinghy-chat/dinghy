@@ -47,6 +47,7 @@ Every key and connected app gets the Chats tools. A Full access one also gets th
 | `list_saved_replies` | Chats | Lists the team's saved replies: `shortcut` and `body`, to answer in the team's words |
 | `search_help_articles` | Chats | Finds the published [help articles](api.md#help-articles) with a `query`, or lists them all without one: `id` and `title` |
 | `get_help_article` | Chats | Reads a published help article by `articleId`, with its `body` in Markdown |
+| `draft_help_article` | Chats | Saves a help article, or a translation with `translationOf`, as a draft. With the `articleId` of a draft, it replaces its words. Only an owner or admin can publish it, in Dinghy |
 | `set_typing` | Chats | Shows the visitor that the bot is typing, for 6 seconds |
 | `wait_for_events` | Chats | Waits up to 30 seconds for events from a cursor: new visitor messages, and the `draft.change_requested` of the key's own drafts, each with its `type`. With no cursor it answers the cursor for now, and no earlier events |
 | `close_conversation` | Chats | Closes a conversation. Marked destructive |

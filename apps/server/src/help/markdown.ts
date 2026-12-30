@@ -14,11 +14,7 @@ export const articleOptions = (
 });
 
 /** An article's Markdown with addresses that work anywhere. */
-export function portableMarkdown(
-  body: string,
-  base: string,
-  images: Map<string, ShownImage>,
-): string {
+function portableMarkdown(body: string, base: string, images: Map<string, ShownImage>): string {
   return body
     .replace(/image:[0-9a-f-]{36}/g, (id) => images.get(id)?.src ?? id)
     .replace(

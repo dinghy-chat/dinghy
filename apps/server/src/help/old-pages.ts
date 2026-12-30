@@ -59,7 +59,7 @@ const language = (locale: string) => locale.toLowerCase().split(/[-_]/)[0];
 const isHeading = (element: Element) => /^h[1-6]$/.test(element.name);
 
 /** What differs between an old article and the one here. `links` has its links to other pages. */
-export function compareArticle(html: string, article: ArticlePage) {
+function compareArticle(html: string, article: ArticlePage) {
   const page = readHtml(html);
   const old = contentOf(page);
   const now = readHtml(

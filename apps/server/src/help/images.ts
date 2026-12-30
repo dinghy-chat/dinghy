@@ -38,7 +38,7 @@ export async function checkImage(bytes: Uint8Array): Promise<CheckedImage | Refu
   return { data: bytes, contentType: GIF_TYPE, width: found.width, height: found.height };
 }
 
-export const helpImageKey = (workspaceId: string) => `${workspaceId}/help-${randomUUID()}`;
+const helpImageKey = (workspaceId: string) => `${workspaceId}/help-${randomUUID()}`;
 
 /**
  * Stores a checked image, and answers its row, or null when the workspace has no room for it. An

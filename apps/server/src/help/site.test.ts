@@ -10,7 +10,7 @@ import { asOperator, ORIGIN } from "../../test/requests.ts";
 import { SITE } from "../../test/visitors.ts";
 import { type App, createApp } from "../app.ts";
 import { type Auth, createAuth } from "../auth.ts";
-import { helpRedirect } from "../db/schema.ts";
+import { helpRedirect, widgetSettings } from "../db/schema.ts";
 import type { Database } from "../db/tenant.ts";
 import type { ObjectStore } from "../storage.ts";
 import { createUploads } from "../uploads.ts";
@@ -140,6 +140,18 @@ describe("the default address", () => {
     expect(html).not.toContain("noindex");
     // The page's own files and the chat load under its policy.
     expect(answer.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+
+  test("the page takes the widget's main color", async () => {
+    const { space, open, page } = await team();
+    await open();
+    await owner
+      .update(widgetSettings)
+      .set({ primary: "#b3261e" })
+      .where(eq(widgetSettings.workspaceId, space.id));
+    expect(await (await page("/en/")).text()).toContain("--brand:#b3261e");
+    // The stylesheet comes after the color, so a default there would win.
+    expect(await (await page("/_/site.css")).text()).not.toContain("--brand:");
   });
 
   test("a wrong title in an address, or no slash at its end, forwards to the page", async () => {
@@ -383,13 +395,14 @@ describe("a team's own domain", () => {
     await open({ folderUrl });
     const { url } = await add("Refunds", "Text");
     const path = pathOf(url, folderUrl);
-    // The team's site may forward the path with the folder or without it.
-    for (const asked of [path, `/help${path}`]) {
+    // The team's site may forward the path with the folder or without it, and with no last slash.
+    for (const asked of [path, `/help${path}`, path.slice(0, -1)]) {
       const html = await (await page(asked)).text();
       expect(html, asked).toContain(`<link rel="canonical" href="${url}">`);
       expect(html, asked).toContain(`href="${folderUrl}/en/"`);
       expect(html, asked).not.toContain(`href="/help/${slug}`);
     }
+    expect((await page("/en")).status).toBe(200);
   });
 });
 

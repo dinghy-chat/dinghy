@@ -28,8 +28,6 @@ export interface ArticleOptions {
   hasEmbeds?: boolean;
 }
 
-/** How an article names an image it uploaded: `![A button](image:6a1f0c3e-...)`. */
-export const ARTICLE_IMAGE = /^image:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 /** A link that is safe to open: a web page, an address, a page of the same site or a heading. */
 const SAFE_HREF = /^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#)[^\s]*$/i;
 /** The size after an image's address, such as `"=600x400"` or `"=600xauto"`. */
@@ -154,7 +152,7 @@ const ENTITIES: Record<string, string> = {
   euro: "€",
 };
 /** The characters that `&amp;`, `&#39;` and the like stand for. An unknown one stays as written. */
-export const decodeEntities = (text: string): string =>
+const decodeEntities = (text: string): string =>
   text.includes("&")
     ? text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/gi, (whole, dec, hex, name) => {
         if (name !== undefined) return ENTITIES[name.toLowerCase()] ?? whole;
@@ -166,7 +164,7 @@ export const decodeEntities = (text: string): string =>
     : text;
 
 /** The words of a node, with no marks. */
-export const nodeText = (node: ArticleNode): string => {
+const nodeText = (node: ArticleNode): string => {
   if (typeof node === "string") return node;
   const [tag, props, ...children] = node;
   if (tag === "br") return "\n";
@@ -178,7 +176,7 @@ export const nodeText = (node: ArticleNode): string => {
  * A heading's address in the page: its level and its words, such as `2-get-a-refund`. Crisp writes
  * them so, and a link to a heading of an imported article keeps working.
  */
-export const headingId = (level: number, text: string): string => {
+const headingId = (level: number, text: string): string => {
   const words = text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")

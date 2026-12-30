@@ -597,7 +597,7 @@ export function registerArticleRoutes(app: App, db: Database, live: Live, hosts:
 }
 
 /** Gives rows their page's address, which only a public help center has. */
-export async function withUrls(tx: Transaction, hosts: HelpHosts, workspaceId: string) {
+async function withUrls(tx: Transaction, hosts: HelpHosts, workspaceId: string) {
   const center = await readCenter(tx, workspaceId);
   const base = center?.isPublic ? baseOf(hosts, center) : null;
   return <Row extends { path: string | null; publishedAt: string | null }>({

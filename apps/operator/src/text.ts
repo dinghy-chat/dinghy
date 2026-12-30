@@ -586,7 +586,6 @@ const en = {
   articleDraft: "Draft",
   articleUpdated: "Changed {time}",
   articleEditLabel: "Edit {title}",
-  articleDeleteLabel: "Delete {title}",
   articleDeleteTitle: "Delete {title}?",
   articleDeleteText: "Visitors can no longer read it. This can't be undone.",
   articleLimit: `A workspace can have ${ARTICLES_MAX} help articles. Delete one to add another.`,

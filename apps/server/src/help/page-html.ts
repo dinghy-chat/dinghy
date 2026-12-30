@@ -188,7 +188,7 @@ const countText = (locale: string, count: number) =>
     ? siteText(locale).oneArticle
     : filled(siteText(locale).manyArticles, { n: String(count) });
 
-export const articleList = (site: Site, articles: ShownArticle[]): Html =>
+const articleList = (site: Site, articles: ShownArticle[]): Html =>
   html`<ul class="list">${articles.map(
     (one) =>
       html`<li><a href="${site.link(one.path)}"><strong>${one.title}</strong>${one.description === "" ? "" : html`<span>${one.description}</span>`}</a></li>`,

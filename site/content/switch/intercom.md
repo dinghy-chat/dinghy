@@ -3,7 +3,7 @@ title: How to switch from Intercom to Dinghy | Dinghy
 nav: Intercom
 description: Import your Intercom conversations and replace Messenger with Dinghy.
 date: 2026-12-03
-updated: 2026-12-27
+updated: 2026-12-30
 order: 2
 card: Access token. Group threads appear for every participant. Import macro text separately by CSV.
 ---
@@ -23,6 +23,7 @@ The company behind Intercom is now called Fin, and [Salesforce bought it](https:
 | Old conversations | Import conversations, including group threads, notes, files and bot messages. |
 | Saved replies or canned responses | Import the reply text from macros by CSV or add it in **Settings > Saved replies**. |
 | Labels | Import Intercom tags as labels. |
+| Help center | Import it with its page addresses. [Read this first](#move-your-help-center) if it is on `intercom.help/acme`. |
 | Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
@@ -80,6 +81,23 @@ Import about a week before you switch. On switch day, use **Import again** and e
 
 If you can, keep your old inbox open for a few weeks to finish open chats.
 
+## Move your help center
+
+Dinghy imports your help center from Intercom: articles, categories, languages, images and the address of each page. Intercom stays as it is while you prepare. **Look at its address first, because the owner of that address decides what happens to your links.**
+
+**On your own domain**, such as `help.acme.com`, your addresses stay the same. You import, fix what the comparison finds, then change 1 DNS record.
+
+**On Intercom's domain**, such as `intercom.help/acme`, move to your own domain before you leave Intercom. The address belongs to Intercom. If you cancel first, your old links can stop working and you can lose your Google traffic.
+
+1. Import the help center in **Settings > Import**, with the same key as your history.
+2. In **Settings > Help center**, open **Move from your old tool**. Dinghy opens each old page and lists what differs from the new one: title, text, images, links and language.
+3. If your address is on Intercom's domain, [connect your own domain in Intercom](https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center) while your account is active. The old addresses then forward to yours. Dinghy checks each one. Wait until Google shows your domain.
+4. Prove your domain with a TXT record, then publish in Dinghy. Your readers still see the old help center.
+5. Replace the domain's DNS record with the one Dinghy shows. To go back, restore the old record.
+6. If your old address was on Intercom's domain, keep Intercom active for a year if you can, because it forwards the old links.
+
+Nobody can promise the same rankings, because Google decides them. Dinghy keeps the same addresses and the same content, checked page by page. A help center that asks for a password becomes public on Dinghy. See [Help center](/docs/help-center#move-from-another-tool) for every step.
+
 ## Questions
 
 ### Can I import my Intercom history into Dinghy?
@@ -89,6 +107,10 @@ Yes. Choose **Intercom** in **Settings > Import** and enter your workspace ID an
 ### Will my visitors notice the switch?
 
 Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
+
+### Will I lose my Google traffic when I move my help center?
+
+If it is on your own domain, each page keeps its address and its content. If it is on `intercom.help/acme`, move it to your own domain while Intercom still forwards the old links. See [Move your help center](#move-your-help-center).
 
 ### Can I run both chats at once?
 

@@ -332,7 +332,7 @@ Everyone can open **Settings**. A list on its left groups the pages:
 |---|---|
 | **You** | **Profile**, **Notifications** |
 | **Workspace** | **Workspace**, **Billing** (Cloud owners only), **Team**, **Saved replies**, **Labels**, **Automations**, **Import**, **History** |
-| **Chat widget** | **Appearance**, **Help articles**, **Business hours**, **Install** |
+| **Chat widget** | **Appearance**, **Help center**, **Business hours**, **Install** |
 | **Developers** | **API & webhooks** |
 
 Each page has its own address, such as `/settings/team?workspace=<id>`, so a reload, a bookmark or a shared link opens the same page of the same workspace. On a phone, the list is its own screen, and **Back** on a page returns to it. A member sees **Profile**, **Notifications**, **Team**, **Saved replies** and **Appearance**, and cannot change the team or the chat's look. Only owners see **History** and, on Dinghy Cloud, **Billing**. Admins can open all other pages.
@@ -394,11 +394,9 @@ A saved reply can hold details of the person you're writing to. `Hi {{ firstName
 
 ### Help articles
 
-Owners and admins can publish articles in **Settings > Help articles**. Visitors can search and read them in the chat, then go back to send a message. The help button can take up to 5 minutes to appear. If the page is already open, reload it. Visitors see edits when they reopen an article.
+Owners and admins write help articles in **Settings > Help center**. Visitors can search and read the published ones in the chat, then go back to send a message. The help button can take up to 5 minutes to appear. If the page is already open, reload it. A visitor sees the articles in their own language first, and in the help center's main language if there are none.
 
-Select **New article**. Enter a **Title** of up to 120 characters and **Text** of up to 20,000 characters. You can format the text like a message. Turn **Published** off to keep a draft that only your team sees. A workspace keeps up to 200 articles. Search covers the title and article text, so use the words your customers use.
-
-Dinghy doesn't publish a separate help site. Bots can search and read published articles through the API and MCP. Visitors see each article in the language you wrote it in.
+Turn on **Public help center** in the page's **Settings** tab to give the articles a website of their own, on your domain. [Help center](help-center.md) explains categories, languages, domains and how to move one over from Crisp, Intercom or Zendesk.
 
 ### Automations
 

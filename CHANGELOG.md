@@ -4,6 +4,22 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **A public help center.** Turn it on in **Settings > Help center**, which replaces **Help articles**. Published articles get a website with search, categories, sections, languages and images, on your own domain or in a folder of your site. It is on every plan and on self-hosted servers. It stays off until you turn it on. See [Help center](docs/help-center.md).
+- **Move a help center from Crisp, Intercom or Zendesk.** An import brings the articles, categories, languages, images and the address of each page. Dinghy then opens every old address, compares it with the new page and lists what differs. **Move from your old tool** shows the steps for your own domain, and warns you when the address belongs to the old tool.
+- The help center has a sitemap, `llms.txt`, a Markdown copy of each article and a public MCP server that needs no login. The MCP tool `draft_help_article` saves a draft for a person to publish.
+- **Failed searches** lists what readers searched for and did not find. Readers can say whether an article helped.
+- **Save as help article** in the menu of a reply starts a draft. The saved replies button in the message box also finds published articles and inserts a link.
+- `HELP_DOMAIN`, an optional setting, gives each help center a subdomain of a domain of yours.
+
+### Changed
+
+- A workspace holds up to 2,000 help articles, up from 200. A title has up to 300 characters and a text up to 200,000.
+- The widget shows help articles in the visitor's language first, and in the help center's main language if there are none.
+- The articles API lists articles in the team's order, not by title.
+- The bundled Caddy gets a certificate for any domain that a team proved in Dinghy, on the first visit. It asks Dinghy first. If you use your own proxy, see [Your own server](docs/help-center.md#your-own-server) before a team connects a domain.
+
 ## [0.105.0] - 2026-12-30
 
 ### Added

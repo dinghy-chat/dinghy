@@ -3,7 +3,7 @@ title: Zendesk chat alternative for small teams: Dinghy vs Zendesk
 nav: Dinghy vs Zendesk
 description: Zendesk's live chat starts on Suite Team at $55 to $69 per agent a month. Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 9
 card: A full help desk, or only the chat
@@ -26,7 +26,7 @@ prices: 1 person = $55 to $69 | 3 people = $165 to $207 | 5 people = $275 to $34
 
 - Refunds need approval, or a case moves between departments.
 - Someone tracks overdue replies against an SLA.
-- You need email, phone, social channels and a help center together.
+- You need email, phone and social channels together.
 - You want built-in AI agents that resolve requests.
 
 ## Worth knowing
@@ -48,7 +48,7 @@ Zendesk prices are from [Zendesk’s pricing page](https://www.zendesk.com/prici
 
 ## What Zendesk does that Dinghy doesn't
 
-- Tickets, email, phone, social channels and a help center together.
+- Tickets, email, phone and social channels together.
 - Built-in AI agents that answer and resolve requests by themselves.
 - Routing, SLAs and detailed reports. Dinghy has saved replies, labels, analytics and business hours. Zendesk has a broader routing and SLA toolset.
 - A marketplace of integrations. Dinghy has an API, webhooks and an MCP server instead.

@@ -3,7 +3,7 @@ title: 7 free live chat plans for small businesses in 2026 | Dinghy
 nav: Best free live chat
 description: The free live chat plans worth using in 2026, from tawk.to and Freshchat to self-hosted Dinghy, with the limit each free plan hits first.
 date: 2026-12-11
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 1
 card: Seven free plans and the limit each one hits first
@@ -68,7 +68,7 @@ Crisp Free covers 2 people and 100 contacts. On it, visitors can't send a screen
 
 Dinghy is an open-source live chat widget and shared inbox. Self-hosted, it's free with every feature: no teammate limit, no conversation limit and no license check. The chat shows a small "Live chat by Dinghy" line, on every plan. One script installs it on a Linux server with 2 vCPUs and 4 GB, and the [measurements](/docs/measurements) show what that server handled.
 
-It has no built-in bot and no separate help site. Visitors can read help articles in the chat, and you can forward your support email to the inbox. You can connect your own AI agent through MCP, and its replies wait as drafts for a person to send. If you'd rather not run a server, [Dinghy Cloud](/pricing) is $9 a month for up to 5 people. See [self-hosting](/docs/self-hosting).
+It has no built-in bot. It has a public help center, and visitors can read its articles in the chat. You can forward your support email to the inbox. You can connect your own AI agent through MCP, and its replies wait as drafts for a person to send. If you'd rather not run a server, [Dinghy Cloud](/pricing) is $9 a month for up to 5 people. See [self-hosting](/docs/self-hosting).
 
 ## Live Helper Chat, self-hosted
 
