@@ -7,7 +7,9 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type App, createApp } from "../../apps/server/src/app.ts";
 import { type Auth, createAuth } from "../../apps/server/src/auth.ts";
 import {
+  alertDelivery,
   lifecycleEmail,
+  message,
   operator,
   subscription,
   visitor,
@@ -142,6 +144,39 @@ async function stripeSays(trial: Trial, status: string) {
   expect((await deliver(app, event)).status).toBe(200);
 }
 
+/** A reply email that waits, as the trial sent its emails of the day. Answers until when. */
+async function replyThatWaits({ id: workspaceId }: Trial) {
+  const visitorId = randomUUID();
+  const until = new Date(clock.getTime() + 23 * HOUR_MS);
+  await owner.insert(visitor).values({ workspaceId, id: visitorId, tokenHash: randomUUID() });
+  await withWorkspace(db, workspaceId, (tx) =>
+    appendMessage(
+      tx,
+      workspaceId,
+      { kind: "visitor", visitorId },
+      { clientId: randomUUID(), body: "Hi" },
+    ),
+  );
+  const [written] = await owner
+    .select({ conversationId: message.conversationId, messageId: message.id })
+    .from(message)
+    .where(and(eq(message.workspaceId, workspaceId), eq(message.authorVisitorId, visitorId)));
+  if (written === undefined) throw new Error("No message");
+  await owner.insert(alertDelivery).values({
+    ...written,
+    workspaceId,
+    visitorId,
+    eventSeq: 1n,
+    channel: "email",
+    nextAttemptAt: until,
+  });
+  await owner
+    .update(subscription)
+    .set({ trialEmailsResetAt: until })
+    .where(eq(subscription.workspaceId, workspaceId));
+  return until;
+}
+
 const rowOf = async (workspaceId: string) => {
   const [row] = await owner
     .select()
@@ -251,6 +286,7 @@ test("the worker finds the first payment after the trial, with no webhook at all
   const trial = await trialWorkspace();
   mails.length = 0;
   notices.length = 0;
+  const waitsUntil = await replyThatWaits(trial);
   later(TRIAL_DAYS * DAY_MS);
   // Stripe makes the subscription active at once, and charges about an hour later.
   trial.stripeSubscription.status = "active";
@@ -269,6 +305,12 @@ test("the worker finds the first payment after the trial, with no webhook at all
   ]);
   await expect.poll(() => notices.map((notice) => notice.title)).toEqual(["🎉 New customer"]);
   expect(firstPayments).toEqual([trial.id]);
+  // The reply past the day's number no longer waits for the next day.
+  const [reply] = await owner
+    .select({ at: alertDelivery.nextAttemptAt })
+    .from(alertDelivery)
+    .where(eq(alertDelivery.workspaceId, trial.id));
+  expect(reply?.at.getTime()).toBeLessThan(waitsUntil.getTime());
 
   // It is found once.
   later(HOUR_MS);
@@ -537,6 +579,25 @@ test("a first payment counts when Stripe ends the subscription before Dinghy loo
   stripe.settleTrial(trial.stripeSubscription.id);
   await stripeSays(trial, "canceled");
   expect(await rowOf(trial.id)).toMatchObject({ status: "canceled", firstPaidAt: clock });
+  mails.length = 0;
+  await work();
+  expect(firstPayments).toEqual([trial.id]);
+  expect(mails.map((mail) => mail.subject)).not.toContain(
+    `Thanks for subscribing to ${trial.name}`,
+  );
+});
+
+test("a payment whose events never come opens the workspace when the owner tries again", async () => {
+  const trial = await trialWorkspace();
+  later(TRIAL_DAYS * DAY_MS);
+  await stripeSays(trial, "canceled");
+  await work();
+  stripe.pay((await checkout(trial.id, trial)).id);
+  expect((await billingOf(trial)).state).toBe("read_only");
+  const again = await request(app, "POST", `/v1/operator/workspaces/${trial.id}/checkout`, trial);
+  expect(again.status).toBe(409);
+  expect((await billingOf(trial)).state).toBe("active");
+  expect(await rowOf(trial.id)).toMatchObject({ firstPaidAt: clock, readOnlyAt: null });
 });
 
 test("a move of the trial that stopped halfway is finished before the next Checkout", async () => {

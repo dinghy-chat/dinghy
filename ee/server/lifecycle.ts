@@ -15,6 +15,7 @@ import { emailIdentity } from "../../apps/server/src/identity.ts";
 import { letter } from "../../apps/server/src/letter.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
+import { releaseTrialEmails } from "../../apps/server/src/trial.ts";
 import { formatMoney } from "../operator/money.ts";
 import { PLANS, type Plan } from "../plans.ts";
 import type { Billing, StripeCoupon } from "./billing.ts";
@@ -200,7 +201,8 @@ export function billingEmails(
       ...cancel,
     ];
   }
-  if (!PAID.has(after.status)) return [];
+  // A first payment counts, also when the subscription ended before Dinghy saw it.
+  if (!PAID.has(after.status)) return after.paysFirst ? [on("first_payment", at)] : [];
   const emails: QueuedEmail[] = [];
   if (before?.activatedAt == null) {
     emails.push(on("ready", at));
@@ -766,6 +768,10 @@ async function sendLifecycleEmails({
   }
 
   async function sendOne(email: ClaimedEmail) {
+    // Here, because the API's role may not move a delivery.
+    if (email.kind === "first_payment") {
+      await withWorkspace(db, email.workspaceId, (tx) => releaseTrialEmails(tx, email.workspaceId));
+    }
     const found = await withWorkspace(db, email.workspaceId, (tx) => loadEmailState(tx, email));
     if (found === undefined || !stillHolds(email, found.state)) return drop(email);
     const isOnboarding = isOptional(email.kind);
@@ -1050,6 +1056,8 @@ async function sendLifecycleEmails({
     await withWorkspace(db, email.workspaceId, (tx) =>
       tx.delete(lifecycleEmail).where(isEmail(email)),
     );
+    // The payment counts, also when its email goes to nobody.
+    if (email.kind === "first_payment") onFirstPayment?.(email.workspaceId);
   }
 }
 

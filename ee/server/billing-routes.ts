@@ -164,7 +164,10 @@ export function registerBillingRoutes(
         await stripe("GET", `/v1/checkout/sessions?customer=${customer}&limit=1`),
       ).data[0];
       const subscriptions = await client.listSubscriptions(current.customerId);
-      if (subscriptions.some((one) => !ENDED.has(one.status ?? ""))) {
+      const live = subscriptions.find((one) => !ENDED.has(one.status ?? ""));
+      if (live !== undefined) {
+        // Its webhook may never come, and then only this turns the workspace on.
+        if (PAID.has(live.status ?? "")) await apply(null, id, live.id);
         return c.json(PAYMENT_PENDING, 409);
       }
       if (stored.failedAt !== null) {

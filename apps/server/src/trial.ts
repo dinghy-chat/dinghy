@@ -3,7 +3,7 @@
 // workspace has no subscription, so none of this applies to it.
 
 import { and, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { conversation, invite, message, subscription } from "./db/schema.ts";
+import { alertDelivery, conversation, invite, message, subscription } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { recordBillingChange } from "./messages.ts";
 import { DAY_MS } from "./time.ts";
@@ -106,6 +106,29 @@ export async function countTrialEmail(tx: Transaction, workspaceId: string): Pro
     )
     .where(one);
   return null;
+}
+
+/**
+ * The first payment ends the daily limit, so the emails that wait for the next day may go now. A
+ * later reply to the same visitor would otherwise wait with them.
+ */
+export async function releaseTrialEmails(tx: Transaction, workspaceId: string): Promise<void> {
+  const [row] = await tx
+    .select({ resetAt: subscription.trialEmailsResetAt })
+    .from(subscription)
+    .where(eq(subscription.workspaceId, workspaceId));
+  if (!row?.resetAt) return;
+  await tx
+    .update(alertDelivery)
+    .set({ nextAttemptAt: new Date() })
+    .where(
+      and(
+        eq(alertDelivery.workspaceId, workspaceId),
+        isNotNull(alertDelivery.visitorId),
+        isNull(alertDelivery.finishedAt),
+        eq(alertDelivery.nextAttemptAt, row.resetAt),
+      ),
+    );
 }
 
 /**

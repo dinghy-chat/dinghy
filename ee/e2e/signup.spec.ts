@@ -105,6 +105,14 @@ test.describe("with billing on", () => {
     await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
     await plan.getByRole("button", { name: "Add a payment method" }).click();
     await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
+
+    // The first payment gives the plan's storage, also on a page that is open.
+    const streaming = page.waitForResponse((response) => response.url().includes("/stream"));
+    await page.goto(`${server.apiOrigin}/settings/billing?workspace=${workspaceId}`);
+    await streaming;
+    await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
+    await server.payTrial(workspaceId);
+    await expect(page.getByText("0 MB of 5 GB")).toBeVisible();
   });
 
   test("a pricing link carries the plan through email, checkout and billing", async ({ page }) => {

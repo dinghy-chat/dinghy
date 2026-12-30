@@ -86,6 +86,23 @@ export async function startCloudE2EServer({
       const started = stripe.startTrial(sessionId, new Date());
       await sendWebhook(stripe.completed(started.metadata.workspace_id ?? "", started.id));
     },
+    /** Stripe collects the first payment after a trial. */
+    async payTrial(workspaceId: string) {
+      if (stripe === null) throw new Error("Billing is off");
+      const paid = [...stripe.subscriptions.values()].find(
+        (one) => one.metadata.workspace_id === workspaceId,
+      );
+      if (paid === undefined) throw new Error("The workspace has no subscription");
+      paid.status = "active";
+      stripe.settleTrial(paid.id);
+      await sendWebhook(
+        stripe.event("customer.subscription.updated", {
+          id: paid.id,
+          object: "subscription",
+          metadata: paid.metadata,
+        }),
+      );
+    },
     /** Ends a workspace's subscription at Stripe before the worker runs. */
     async endSubscription(workspaceId: string) {
       if (stripe === null || keys === undefined) throw new Error("Billing is off");

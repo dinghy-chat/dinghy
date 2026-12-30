@@ -30,7 +30,11 @@ import { deleteConversations } from "./moderation.ts";
 import { materializeOutbound } from "./outbound-delivery.ts";
 import { DAY_MS } from "./time.ts";
 import { queueTranscript } from "./transcripts.ts";
-import { TRIAL_INVITE_EMAILS_PER_DAY, TRIAL_VISITOR_EMAILS_PER_DAY } from "./trial.ts";
+import {
+  releaseTrialEmails,
+  TRIAL_INVITE_EMAILS_PER_DAY,
+  TRIAL_VISITOR_EMAILS_PER_DAY,
+} from "./trial.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -288,8 +292,11 @@ test("a trial's emails past the day's number wait, and the inbox hears until whe
   expect(row?.until?.getTime()).toBeGreaterThan(Date.now() + 22 * 3_600_000);
   expect(await lastEvent()).toBe(before + 1);
 
-  // The first payment ends the limit, and the waiting email goes out at its time.
+  // The first payment ends the limit, and the waiting email goes at once.
   await payFirst();
+  await withWorkspace(workerDb, space.id, (tx) => releaseTrialEmails(tx, space.id));
+  const [waiting] = await owner.select({ at: alertDelivery.nextAttemptAt }).from(alertDelivery);
+  expect(waiting?.at.getTime()).toBeLessThanOrEqual(Date.now());
   await sendEmails();
   expect(mails.map((mail) => mail.to)).toEqual(["ada@example.com"]);
 });
