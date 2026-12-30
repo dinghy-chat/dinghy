@@ -20,7 +20,7 @@ import { checkSenders } from "./sender-address.ts";
 import { allowEmails } from "./sender-events.ts";
 import { createShipmailSending, type ShipmailSending } from "./shipmail-sending.ts";
 import type { Role } from "./team.ts";
-import { DAY_MS } from "./time.ts";
+import { DAY_MS, HOUR_MS } from "./time.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -222,13 +222,8 @@ async function answered(email: string) {
   });
 }
 
-/** Runs the worker until every email that is due was sent or gave up. */
-async function sendEmails() {
-  while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }, 50));
-  await owner.execute(
-    sql`update alert_delivery set next_attempt_at = now() where finished_at is null`,
-  );
-  worker = startWorker({
+const runWorker = () =>
+  startWorker({
     db: workerDb,
     appDb: db,
     logger,
@@ -240,6 +235,14 @@ async function sendEmails() {
     pollMs: 20,
     retryMs: 1,
   });
+
+/** Runs the worker until every email that is due was sent or gave up. */
+async function sendEmails() {
+  while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }, 50));
+  await owner.execute(
+    sql`update alert_delivery set next_attempt_at = now() where finished_at is null`,
+  );
+  worker = runWorker();
   await until(
     async () => (await owner.$count(alertDelivery, sql`${alertDelivery.finishedAt} is null`)) === 0,
     "the emails",
@@ -546,6 +549,31 @@ test("no reply is lost when Shipmail refuses it or is down", async () => {
     ["sent", false],
     ["sent", false],
   ]);
+});
+
+test("over Shipmail's limit, an email waits for its turn, and an hour at most", async () => {
+  await readyAddress();
+  await answered("ada@example.com");
+  while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }, 50));
+  await owner.update(alertDelivery).set({ nextAttemptAt: new Date() });
+  shipmail.answers.set("POST /messages", { status: 429, code: "rate_limited" });
+  worker = runWorker();
+  const row = async () => (await owner.select().from(alertDelivery))[0];
+  await until(
+    async () => ((await row())?.nextAttemptAt.getTime() ?? 0) > Date.now() + 30_000,
+    "the wait",
+  );
+  // Waiting is no failed try, and the email goes from no other address meanwhile.
+  expect(await row()).toMatchObject({ attempts: 0, finishedAt: null });
+  expect(mailer.sent).toEqual([]);
+
+  await owner
+    .update(alertDelivery)
+    .set({ nextAttemptAt: new Date(), firstClaimedAt: new Date(Date.now() - 2 * HOUR_MS) });
+  await until(() => mailer.sent.length > 0, "the email");
+  expect(mailer.sent.map(({ to }) => to)).toEqual(["ada@example.com"]);
+  // The worker asked Shipmail once, as it knew that it was busy.
+  expect(shipmail.calls.filter((one) => one === "POST /messages")).toHaveLength(1);
 });
 
 test("an address that bounced before gets no second email from the server's address", async () => {

@@ -201,7 +201,7 @@ curl -X POST https://shipmail.to/api/v1/webhooks \
 
 All the teams send through one Shipmail organization, so Dinghy limits a team whose emails cause problems. It counts the emails from a team's own address over 7 days. The limits start at 10 addresses that bounced, if they are at least 5% of the emails, or at 2 spam reports, if they are at least 0.1%. The team's emails then come from `MAIL_FROM`, and only answers to people who wrote go out. The owners get an email. After you have talked to the team, lift the limits with `chat allow-emails <workspace-id>`.
 
-If Shipmail refuses an email or stays down, Dinghy sends the email from `MAIL_FROM`.
+If Shipmail refuses an email or stays down, Dinghy sends the email from `MAIL_FROM`. Shipmail takes 100 emails a minute for the whole server. Past that, emails wait for their turn, for up to an hour, and then go from `MAIL_FROM`.
 
 ## Behind your own reverse proxy
 

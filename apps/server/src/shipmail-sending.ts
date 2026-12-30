@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { SenderRecord } from "./db/schema.ts";
 import { type Mail, type NamedAddress, RecipientRefusedError } from "./mailer.ts";
+import { MINUTE_MS } from "./time.ts";
 
 /** The Shipmail organization that holds the teams' domains. Dinghy adds and deletes domains in it. */
 export interface ShipmailSending {
@@ -17,6 +18,8 @@ export interface ShipmailSending {
 
 /** Each call but a send. Making a domain takes a few seconds. */
 const TIMEOUT_MS = 30_000;
+/** How long sends stop when Shipmail says that it is busy but not for how long. */
+const BUSY_MS = MINUTE_MS;
 
 export interface SendingDomain {
   id: string;
@@ -63,10 +66,24 @@ const errorAnswer = z.object({
 class ShipmailError extends Error {
   readonly status: number;
   readonly codes: string[];
-  constructor(status: number, codes: string[], call: string) {
+  /** From the Retry-After header. */
+  readonly retryAfterMs: number | null;
+  constructor(response: Response, codes: string[], call: string) {
+    const { status } = response;
     super(`Shipmail answered ${status} to ${call}${codes.length ? `: ${codes.join(", ")}` : ""}`);
     this.status = status;
+    const seconds = Number(response.headers.get("retry-after"));
+    this.retryAfterMs = seconds > 0 ? seconds * 1000 : null;
     this.codes = codes;
+  }
+}
+
+/** Shipmail takes only so many emails a minute from the whole server, and that limit is reached. */
+export class ShipmailBusyError extends Error {
+  readonly until: Date;
+  constructor(until: Date) {
+    super("Shipmail takes no more emails for now");
+    this.until = until;
   }
 }
 
@@ -81,6 +98,7 @@ export interface OwnAddressMail extends Mail {
 }
 
 export function createShipmailSending({ apiBase, apiKey, replyTo }: ShipmailSending) {
+  let busyUntil = 0;
   const call = async (
     method: string,
     path: string,
@@ -106,7 +124,7 @@ export function createShipmailSending({ apiBase, apiKey, replyTo }: ShipmailSend
     const { data } = errorAnswer.safeParse(answer);
     const codes = [data?.error.code, ...(data?.error.details ?? []).map(({ code }) => code)];
     throw new ShipmailError(
-      response.status,
+      response,
       codes.filter((code) => code !== undefined),
       `${method} ${path.split("?")[0]}`,
     );
@@ -176,9 +194,10 @@ export function createShipmailSending({ apiBase, apiKey, replyTo }: ShipmailSend
     /**
      * Sends one email. "refused" means that Shipmail took nothing, so it can go another way. Any
      * other failure throws, as the email may have gone: sending it again with the same reference
-     * is safe.
+     * is safe. Throws ShipmailBusyError without a call while Shipmail takes no more.
      */
     async send(mail: OwnAddressMail, signal?: AbortSignal): Promise<"sent" | "refused"> {
+      if (Date.now() < busyUntil) throw new ShipmailBusyError(new Date(busyUntil));
       const body = {
         from: mail.from,
         to: [mail.to],
@@ -197,6 +216,10 @@ export function createShipmailSending({ apiBase, apiKey, replyTo }: ShipmailSend
       } catch (error) {
         if (!(error instanceof ShipmailError)) throw error;
         if (error.codes.includes("recipient_suppressed")) throw new RecipientRefusedError(error);
+        if (error.status === 429) {
+          busyUntil = Date.now() + (error.retryAfterMs ?? BUSY_MS);
+          throw new ShipmailBusyError(new Date(busyUntil));
+        }
         // 408 and 409 say that a request may still be running.
         const isRefused = error.status < 500 && error.status !== 408 && error.status !== 409;
         if (!isRefused) throw error;

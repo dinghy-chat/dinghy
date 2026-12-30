@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { type alertChannel, alertDelivery } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { retryDelayMs } from "./retry.ts";
+import { HOUR_MS } from "./time.ts";
 import { transcriptSent } from "./transcripts.ts";
 import { repliesEmailed } from "./visitor-email.ts";
 
@@ -33,7 +34,11 @@ export interface ClaimedDelivery {
   visitorId: string | null;
   channel: AlertChannel;
   attempts: number;
+  /** The first try was over LATE_AFTER_MS ago, so it should not wait for a limit any more. */
+  isLate: boolean;
 }
+
+const LATE_AFTER_MS = HOUR_MS;
 
 /**
  * Claims due rows and commits, so no transaction stays open during a send. A worker that dies keeps
@@ -57,6 +62,7 @@ export async function claimDeliveries(
     visitor_id: string | null;
     channel: AlertChannel;
     attempts: number;
+    is_late: boolean;
   }>(sql`
     WITH due AS MATERIALIZED (
       SELECT workspace_id, id FROM alert_delivery
@@ -79,7 +85,9 @@ export async function claimDeliveries(
     FROM due
     WHERE row.workspace_id = due.workspace_id AND row.id = due.id
     RETURNING row.workspace_id, row.id, row.event_seq, row.conversation_id, row.message_id,
-      row.operator_id, row.visitor_id, row.channel, row.attempts`);
+      row.operator_id, row.visitor_id, row.channel, row.attempts,
+      coalesce(row.first_claimed_at < now() - ${LATE_AFTER_MS}::float8 * interval '1 millisecond', false)
+        AS is_late`);
   return result.rows.map((row) => ({
     workspaceId: row.workspace_id,
     id: row.id,
@@ -90,6 +98,7 @@ export async function claimDeliveries(
     visitorId: row.visitor_id,
     channel: row.channel,
     attempts: row.attempts,
+    isLate: row.is_late,
   }));
 }
 

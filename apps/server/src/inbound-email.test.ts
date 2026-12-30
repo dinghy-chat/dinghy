@@ -899,13 +899,21 @@ describe("an email to the workspace's own address", () => {
       return Promise.all(
         rows.map(async (row) => ({
           row,
-          plan: await planDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, options),
+          plan: await planDelivery(
+            workerDb,
+            { ...row, eventSeq: String(row.eventSeq), isLate: false },
+            options,
+          ),
         })),
       );
     };
     /** The email went out an hour ago, so the gap before the next one is over. */
     const sent = async (row: typeof alertDelivery.$inferSelect) => {
-      await finishDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, "sent");
+      await finishDelivery(
+        workerDb,
+        { ...row, eventSeq: String(row.eventSeq), isLate: false },
+        "sent",
+      );
       await owner
         .update(alertDelivery)
         .set({ finishedAt: sql`now() - interval '1 hour'` })

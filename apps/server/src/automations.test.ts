@@ -250,7 +250,7 @@ describe("the wait alert", () => {
     if (row === undefined) throw new Error("There is no alert");
     return planDelivery(
       workerDb,
-      { ...row, eventSeq: String(row.eventSeq) },
+      { ...row, eventSeq: String(row.eventSeq), isLate: false },
       { publicUrl: PUBLIC_URL, secret: AUTH_SECRET, uploadsOrigin: PUBLIC_URL },
     );
   };

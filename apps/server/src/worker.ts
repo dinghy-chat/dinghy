@@ -41,7 +41,7 @@ import { expireOutbound, runDueOutbound } from "./outbound.ts";
 import type { Push } from "./push.ts";
 import { checkSenders } from "./sender-address.ts";
 import { senderReference } from "./sender-events.ts";
-import type { ShipmailSender } from "./shipmail-sending.ts";
+import { ShipmailBusyError, type ShipmailSender } from "./shipmail-sending.ts";
 import { rollUpHours } from "./site-hours.ts";
 import {
   type ClaimedDeletion,
@@ -159,6 +159,8 @@ const ROLL_UP_EVERY_MS = MINUTE_MS;
 /** How often Shipmail is asked about the teams' domains, as often as it checks a new one's DNS. */
 const CHECK_SENDERS_EVERY_MS = 5 * MINUTE_MS;
 const MAIL_TIMEOUT_MS = 20_000;
+/** Over how long the emails that wait for Shipmail's limit come back. */
+const SHIPMAIL_BUSY_SPREAD_MS = MINUTE_MS;
 /** How long an idle loop waits before it looks again, unless a wake ends the wait. */
 const POLL_MS = 2000;
 /** The first wait before a failed alert or file deletion is tried again. */
@@ -312,7 +314,13 @@ export function startWorker({
       reference: senderReference(row.workspaceId, row.id, plan.carries.toSeq),
     };
     const signal = AbortSignal.any([stopping.signal, AbortSignal.timeout(mailTimeoutMs)]);
-    if ((await shipmail.send(mail, signal)) === "sent") return true;
+    try {
+      if ((await shipmail.send(mail, signal)) === "sent") return true;
+    } catch (err) {
+      // A large campaign waits its turn, but no email waits for hours.
+      if (!(err instanceof ShipmailBusyError && row.isLate)) throw err;
+      return false;
+    }
     logger.warn(
       { workspaceId: row.workspaceId },
       "Shipmail refused an email from a team's address",
@@ -396,6 +404,10 @@ export function startWorker({
     } catch (err) {
       if (stopping.signal.aborted) {
         await releaseDelivery(db, row);
+      } else if (err instanceof ShipmailBusyError) {
+        // Spread, so the emails that wait do not all come back at once.
+        const spread = Math.random() * SHIPMAIL_BUSY_SPREAD_MS;
+        await postponeDelivery(db, row, new Date(err.until.getTime() + spread));
       } else if (recipientRejected(err)) {
         // The address refuses every retry the same way, and the address is not a fault to report.
         logger.warn({ err, deliveryId: row.id }, "an alert's address refuses mail");
