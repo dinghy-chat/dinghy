@@ -8,7 +8,10 @@ import type { BillingStateName } from "./billing-states.ts";
 
 const timestamp = z.coerce.date().nullable();
 export const CustomerRow = z.object({
-  paidAt: timestamp,
+  /** A payment or a free trial turned the workspace on. */
+  activatedAt: timestamp,
+  trialEndsAt: timestamp,
+  firstPaidAt: timestamp,
   readOnlyAt: timestamp,
   paymentFailedAt: timestamp,
   currentPeriodEnd: timestamp,
@@ -67,8 +70,11 @@ export type Issue =
 export interface Customer extends z.infer<typeof CustomerRow> {
   id: string;
   billing: { state: BillingStateName; date: string | null };
+  /** Has service and paid for it at least once. */
   paying: boolean;
-  /** The widget is not on a site days after the first payment. */
+  /** Has service in a free trial, or while the first payment after it fails or settles. */
+  trialing: boolean;
+  /** The widget is not on a site days after the workspace turned on. */
   late: boolean;
   refused: boolean;
   /** The widget loaded on most days, then stopped. */

@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "cloud-free-trial",
+    date: "2026-12-30",
+    kind: "feature",
+    title: "Try Dinghy Cloud free for 14 days",
+    text: "A new Dinghy Cloud account gets one free trial, on any plan. No credit card is required. Create a workspace and select Start free trial. If you already pay for a workspace, nothing changes.",
+    docs: "operator-guide#free-trial",
+  },
+  {
     id: "help-center-templates",
     date: "2026-12-30",
     kind: "feature",

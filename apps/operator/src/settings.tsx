@@ -208,12 +208,13 @@ export function Settings({
   useEffect(() => {
     if (shown === "team") onMembersChanged();
   }, [shown, onMembersChanged]);
+  const isTrial = me.workspaces.some((one) => one.workspaceId === workspaceId && one.trial);
   // Owners and admins read them, and only on a page that shows them.
   const readsSettings = role !== "member" && SETTINGS_READERS.includes(shown);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change refreshes the displayed price and limits.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change or a first payment refreshes the displayed price and limits.
   const settings = useLoad(
     () => (readsSettings ? api.settings() : null),
-    [api, readsSettings, billing?.plan ?? "cloud"],
+    [api, readsSettings, billing?.plan ?? "cloud", isTrial],
   );
   // Visitor replies use the notification service, which can be off even with sign-in mail.
   const showsAvailability = shown === "appearance" || shown === "business-hours";
@@ -259,6 +260,7 @@ export function Settings({
             api={api}
             workspaceId={workspaceId}
             inboxBilling={billing}
+            isTrial={isTrial}
             usage={usage !== null && <PlanRow usage={usage} workspaceId={workspaceId} />}
           />
         );
@@ -266,7 +268,7 @@ export function Settings({
         return (
           <TeamPage
             upgrade={
-              billing?.state === "active" &&
+              (billing?.state === "active" || billing?.state === "trial") &&
               billing.plan &&
               usage &&
               usage.operators.used >= usage.operators.limit

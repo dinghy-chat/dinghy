@@ -132,6 +132,39 @@ describe("chat migrate", { timeout: 30_000 }, () => {
     ).toEqual([{ signup_source: null, reported_source: null, source_detail: null }]);
   });
 
+  test("the owners of a workspace that already pays get no free trial", async () => {
+    await run(await migrationsBefore("0168_"));
+    const paid = "00000000-0000-4000-8000-000000000001";
+    const unpaid = "00000000-0000-4000-8000-000000000002";
+    await seedWorkspace(paid, "Paid", "wk_paid");
+    await seedWorkspace(unpaid, "Unpaid", "wk_unpaid");
+    await query(
+      `insert into subscription (workspace_id, stripe_customer_id, status, paid_at) values
+       ('${paid}', 'cus_paid', 'active', now()), ('${unpaid}', 'cus_unpaid', null, null)`,
+    );
+    await query(
+      `insert into operator (name, email, email_verified) values
+       ('Owner', 'owner@example.com', true), ('Member', 'member@example.com', true),
+       ('New', 'new@example.com', true)`,
+    );
+    await query(
+      `insert into workspace_member (workspace_id, operator_id, role)
+       select case name when 'New' then '${unpaid}'::uuid else '${paid}'::uuid end, id,
+         case name when 'Member' then 'member' else 'owner' end::member_role from operator`,
+    );
+    await run();
+    expect(
+      await query("select name, trial_closed_at is not null as closed from operator order by name"),
+    ).toEqual([
+      { name: "Member", closed: false },
+      { name: "New", closed: false },
+      { name: "Owner", closed: true },
+    ]);
+    expect(
+      await query("select first_paid_at = paid_at as paid from subscription order by workspace_id"),
+    ).toEqual([{ paid: true }, { paid: null }]);
+  });
+
   test("accounts and visitor tokens from before verification and expiry keep working", async () => {
     await run(await migrationsBefore("0038_"));
     await query(

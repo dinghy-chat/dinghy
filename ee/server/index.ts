@@ -19,7 +19,7 @@ import type { ObjectStore } from "../../apps/server/src/storage.ts";
 import { CLOUD_CONTACT } from "../plans.ts";
 import { registerAdmin } from "./admin.ts";
 import { sampleCloud } from "./admin-data.ts";
-import { captureWidgetInstall } from "./analytics.ts";
+import { captureWorkspaceEvent } from "./analytics.ts";
 import { type BillingOptions, billingFromConfig, createBilling } from "./billing.ts";
 import { registerBillingRoutes } from "./billing-routes.ts";
 import { runLifecycle } from "./lifecycle.ts";
@@ -174,7 +174,7 @@ export function createCloud(
   const analytics = settings?.analytics;
   const copies =
     welcome && createReplyCopies(welcome, { db, limits, live, logger, rateLimit, store });
-  const telegramNotice = notify && createCloudNotice({ db, logger, notify });
+  const telegramNotice = cloudNotice(settings, db, logger);
   return {
     adminId: settings?.adminId,
     billing: client !== undefined,
@@ -194,7 +194,7 @@ export function createCloud(
         : (event) => {
             telegramNotice?.(event);
             if (event.kind !== "widget_installed") return;
-            void captureWidgetInstall(analytics, event.workspaceId).catch(() =>
+            void captureWorkspaceEvent(analytics, "widget installed", event.workspaceId).catch(() =>
               logger.warn({ workspaceId: event.workspaceId }, "widget install analytics failed"),
             );
           },
@@ -243,6 +243,16 @@ export function createCloud(
   };
 }
 
+/** Hands the worker's notices to the cloud's admins, or none without Telegram. */
+export function cloudNotice(
+  settings: CloudSettings | undefined,
+  db: Database,
+  logger: Logger,
+): NoticeCloud | undefined {
+  const notify = createTelegram(settings?.telegram, logger);
+  return notify && createCloudNotice({ db, logger, notify });
+}
+
 export interface CloudWorkerDeps {
   appDb: Database;
   inboundDomain?: string | undefined;
@@ -271,6 +281,14 @@ export function cloudWorkerStep(
       ? undefined
       : createBilling(settings.billing, db, logger, signals);
   const notify = createTelegram(settings.telegram, logger);
+  const { analytics } = settings;
+  const onFirstPayment =
+    analytics &&
+    ((workspaceId: string) => {
+      captureWorkspaceEvent(analytics, "subscription paid", workspaceId).catch(() =>
+        logger.warn({ workspaceId }, "first payment analytics failed"),
+      );
+    });
   const sample =
     settings.adminId &&
     sampleCloud(
@@ -293,6 +311,7 @@ export function cloudWorkerStep(
         publicUrl,
         secret,
         notify,
+        onFirstPayment,
       });
     }
     if (sample) await sample();

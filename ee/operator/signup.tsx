@@ -18,10 +18,10 @@ import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
 import { FOLLOW_UPS, NOTE_LIMIT, SOURCE_NAMES, SOURCES, type Source } from "../discovery.ts";
-import { SIGNUP_SOURCES } from "../plans.ts";
+import { SIGNUP_SOURCES, TRIAL_DAYS } from "../plans.ts";
 import { trackEvent } from "./analytics.ts";
 import { CHECKOUT_FAILURES } from "./billing.tsx";
-import { type Plan, PlanChoice, requestedPlan } from "./plans.tsx";
+import { type Plan, PlanChoice, planName, requestedPlan, TrialCost, TrialSteps } from "./plans.tsx";
 
 export type { Discovery } from "../discovery.ts";
 
@@ -47,13 +47,14 @@ export function Signup({ early }: { early: boolean }) {
   const [error, setError] = useState<TextId | null>(null);
   const [busy, setBusy] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const wanted = requestedPlan();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      await signUp(email.trim(), early ? undefined : requestedPlan(), signupSource());
+      await signUp(email.trim(), early ? undefined : wanted, signupSource());
       trackEvent("signup email sent");
       setSentTo(email.trim());
     } catch (failure) {
@@ -67,7 +68,13 @@ export function Signup({ early }: { early: boolean }) {
   return (
     <AuthPage time="morning" onSubmit={submit}>
       <h1>{t("signupTitle")}</h1>
-      {early && <p className="note">{t("signupEarly")}</p>}
+      <p className="note">
+        {early
+          ? t("signupEarly")
+          : wanted
+            ? t("trialPlanHelp", { plan: planName(wanted), days: TRIAL_DAYS })
+            : t("trialHelp", { days: TRIAL_DAYS })}
+      </p>
       <Field
         label={t("email")}
         type="email"
@@ -120,6 +127,7 @@ export function Onboarding({
     largerPlans ? (requestedPlan() ?? "cloud") : "cloud",
   );
   const [busy, setBusy] = useState(false);
+  const canTry = !early && me.canTry === true;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -167,7 +175,11 @@ export function Onboarding({
           </p>
         )}
         <h1>{t("onboardingTitle")}</h1>
-        {!early && !largerPlans && <p className="note">{t("signupHelp")}</p>}
+        {canTry ? (
+          <p className="note">{t("trialHelp", { days: TRIAL_DAYS })}</p>
+        ) : (
+          !early && !largerPlans && <p className="note">{t("signupHelp")}</p>
+        )}
         <div className="onboarding-body">
           <div className="onboarding-fields">
             <Field
@@ -233,12 +245,14 @@ export function Onboarding({
               </>
             )}
           </div>
-          {largerPlans && <PlanChoice value={plan} onChange={setPlan} disabled={busy} />}
+          {largerPlans && (
+            <PlanChoice value={plan} onChange={setPlan} disabled={busy} isTrial={canTry} />
+          )}
         </div>
         {error !== "signupSourceRequired" && <ErrorNote text={error} />}
         <div className="onboarding-actions">
           <button type="submit" className="btn primary large" disabled={busy}>
-            {t(early ? "onboardingCreate" : "onboardingPay")}
+            {t(early ? "onboardingCreate" : canTry ? "trialStart" : "onboardingPay")}
           </button>
           {/* An operator who already has a workspace came here from the workspace menu, and goes back
             to it. A new account has nowhere to go back to, so it can only sign out. */}
@@ -251,6 +265,7 @@ export function Onboarding({
               {t("signOut")}
             </button>
           )}
+          {canTry && <TrialCost plan={plan} />}
         </div>
       </form>
       {/* An account that has been in a workspace has a name, and with no workspace it has no
@@ -290,6 +305,7 @@ export function FinishPayment({
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isOwner = workspace.role === "owner";
+  const canTry = isOwner && me.canTry === true;
   const pay = async () => {
     setError(null);
     setBusy(true);
@@ -302,25 +318,30 @@ export function FinishPayment({
   };
   return (
     <AuthPage time="afternoon">
-      <h1>{t("payTitle")}</h1>
-      <p className="note">{workspace.name}</p>
+      <h1>{t(canTry ? "trialTitle" : "payTitle")}</h1>
+      <p className="note">
+        {canTry ? t("trialReady", { name: workspace.name, days: TRIAL_DAYS }) : workspace.name}
+      </p>
       {isOwner ? (
-        <>
-          {largerPlans ? (
-            <PlanChoice value={plan} onChange={setPlan} disabled={busy} />
-          ) : (
-            <p className="note">{t("payHelp")}</p>
-          )}
-          <ErrorNote text={error} />
-          <button
-            type="button"
-            className="btn primary large"
-            disabled={busy}
-            onClick={() => void pay()}
-          >
-            {t("payButton")}
-          </button>
-        </>
+        <div className="finish-payment">
+          <div>
+            {largerPlans ? (
+              <PlanChoice value={plan} onChange={setPlan} disabled={busy} isTrial={canTry} />
+            ) : (
+              !canTry && <p className="note">{t("payHelp")}</p>
+            )}
+            <ErrorNote text={error} />
+            <button
+              type="button"
+              className="btn primary large"
+              disabled={busy}
+              onClick={() => void pay()}
+            >
+              {t(canTry ? "trialStart" : "payButton")}
+            </button>
+          </div>
+          {canTry && <TrialSteps plan={plan} />}
+        </div>
       ) : (
         <p className="note">{t("payNotOwner")}</p>
       )}
@@ -334,15 +355,18 @@ export function FinishPayment({
           {t("payOpenOther", { name: other.name })}
         </button>
       ))}
-      <button type="button" className="btn outline" onClick={() => void signOut(onSignedOut)}>
-        {t("signOut")}
-      </button>
-      {isOwner && (
-        <button type="button" className="pill danger-soft" onClick={() => setDeleting(true)}>
-          {t("deleteWorkspaceOpen")}
+      <div className="card-foot">
+        <span>{me.email}</span>
+        <button type="button" className="text-button" onClick={() => void signOut(onSignedOut)}>
+          {t("signOut")}
         </button>
-      )}
-      <DeleteAccount me={me} onDeleted={onAccountDeleted} />
+        {isOwner && (
+          <button type="button" className="text-button" onClick={() => setDeleting(true)}>
+            {t("deleteWorkspaceOpen")}
+          </button>
+        )}
+        <DeleteAccount me={me} onDeleted={onAccountDeleted} isQuiet />
+      </div>
       {deleting && (
         // Nothing was paid, so no subscription ends, and the workspace shows no counts and has no
         // export until it is paid.
@@ -361,7 +385,14 @@ export function FinishPayment({
 }
 
 /** Stripe sends the browser here. The webhook activates the workspace, usually within seconds. */
-export function BillingReturn({ workspaceId }: { workspaceId: string }) {
+export function BillingReturn({
+  workspaceId,
+  isFirstPayment,
+}: {
+  workspaceId: string;
+  /** The first payment after a trial, which the server counts. */
+  isFirstPayment: boolean;
+}) {
   const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
@@ -372,11 +403,11 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
       const me = await currentOperator();
       if (stopped) return;
       // Paying again for a read-only workspace also lands here.
-      const ready = me?.workspaces.some(
+      const ready = me?.workspaces.find(
         (one) => one.workspaceId === workspaceId && one.active && !one.readOnly,
       );
       if (ready) {
-        trackEvent("subscription paid");
+        if (!isFirstPayment) trackEvent(ready.trial ? "trial started" : "subscription paid");
         navigate(`/?workspace=${workspaceId}`);
         return;
       }
@@ -388,7 +419,7 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [workspaceId]);
+  }, [workspaceId, isFirstPayment]);
 
   return (
     <AuthPage time="afternoon">

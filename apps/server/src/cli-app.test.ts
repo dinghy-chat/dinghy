@@ -18,24 +18,29 @@ afterAll(async () => {
 test.each([
   ["   ", "Acme"],
   ["Jane", "   "],
-])("setup refuses blank names (%j, %j)", async (name, workspace) => {
-  const result = await runCli(
-    [
-      "setup",
-      "--email",
-      "owner@example.com",
-      "--name",
-      name,
-      "--workspace",
-      workspace,
-      "--origin",
-      "https://example.com",
-    ],
-    { DATABASE_URL: database.url("app"), AUTH_SECRET, PUBLIC_URL, VALKEY_URL },
-  );
-  expect(result.code).toBe(2);
-  expect(result.stderr).toContain("Nothing was created");
-});
+])(
+  "setup refuses blank names (%j, %j)",
+  async (name, workspace) => {
+    const result = await runCli(
+      [
+        "setup",
+        "--email",
+        "owner@example.com",
+        "--name",
+        name,
+        "--workspace",
+        workspace,
+        "--origin",
+        "https://example.com",
+      ],
+      { DATABASE_URL: database.url("app"), AUTH_SECRET, PUBLIC_URL, VALKEY_URL },
+    );
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Nothing was created");
+  },
+  // The first command compiles the whole app, which takes over 5 seconds on a busy CI machine.
+  30_000,
+);
 
 test("suspension allows time for open chats to close when the signal cannot reach Valkey", async () => {
   const space = await createWorkspace(database.connect("app").db, "Suspend", []);

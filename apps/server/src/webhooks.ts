@@ -36,6 +36,8 @@ import {
   lockWrites,
   type Transaction,
   withWorkspace,
+  workspaceAccess,
+  writable,
 } from "./db/tenant.ts";
 import { changeRequestBodies } from "./draft-changes.ts";
 import {
@@ -1341,6 +1343,9 @@ async function planWebhook(
       )
       .where(and(eq(webhookDelivery.workspaceId, row.workspaceId), eq(webhookDelivery.id, row.id)));
     if (delivery === undefined) return "The webhook was deleted.";
+    if (!writable(await workspaceAccess(tx, row.workspaceId))) {
+      return "Dinghy stopped this delivery because the workspace is not active.";
+    }
     if (!delivery.enabled) {
       return "Dinghy stopped this delivery because the webhook is off. Turn it on to receive future events.";
     }

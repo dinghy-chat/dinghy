@@ -1,7 +1,9 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 
-export async function captureWidgetInstall(
+/** Counts an event that no browser reports, against the workspace and with no customer details. */
+export async function captureWorkspaceEvent(
   { host, key }: { host: string; key: string },
+  event: "widget installed" | "subscription paid",
   workspaceId: string,
 ): Promise<void> {
   const response = await fetch(`${host}/i/v0/e/`, {
@@ -11,7 +13,7 @@ export async function captureWidgetInstall(
     signal: AbortSignal.timeout(5000),
     body: JSON.stringify({
       api_key: key,
-      event: "widget installed",
+      event,
       distinct_id: `workspace:${workspaceId}`,
       properties: { workspace_id: workspaceId, $process_person_profile: false, $ip: null },
     }),

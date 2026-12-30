@@ -867,10 +867,10 @@ describe("once Stripe keys are set", () => {
     expect(await widgetWorkspace(db, publicKey)).not.toBeNull();
     expect((await visitorsFrom(paying, publicKey)).status).toBe(201);
     const [billingRow] = await owner
-      .select({ paidAt: subscription.paidAt })
+      .select({ activatedAt: subscription.activatedAt })
       .from(subscription)
       .where(eq(subscription.workspaceId, created.workspaceId));
-    expect(billingRow?.paidAt).toBeInstanceOf(Date);
+    expect(billingRow?.activatedAt).toBeInstanceOf(Date);
 
     // It no longer counts as waiting.
     const admin = new pg.Client({ connectionString: database.adminUrl() });

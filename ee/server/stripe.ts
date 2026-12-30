@@ -39,6 +39,7 @@ export const stripeList = z.object({
         id: z.string(),
         status: z.string().optional(),
         pause_collection: pause,
+        trial_end: z.number().nullish(),
         url: z.string().nullish(),
         metadata: z.record(z.string(), z.string()).nullish(),
       })
@@ -77,6 +78,8 @@ export const stripeSubscription = z
     cancel_at_period_end: z.boolean().optional(),
     // With flexible billing, which Managed Payments uses, the portal cancels by setting this date.
     cancel_at: z.number().nullish(),
+    // Stays set after the trial.
+    trial_end: z.number().nullish(),
     items: z
       .object({
         data: z.array(

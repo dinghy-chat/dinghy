@@ -15,6 +15,7 @@ import { emailIdentity } from "../../apps/server/src/identity.ts";
 import { letter } from "../../apps/server/src/letter.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
+import { releaseTrialEmails } from "../../apps/server/src/trial.ts";
 import { formatMoney } from "../operator/money.ts";
 import { PLANS, type Plan } from "../plans.ts";
 import type { Billing, StripeCoupon } from "./billing.ts";
@@ -50,9 +51,9 @@ export const FIRST_DELETION_WARNING_DAYS = 30;
 export const DELETION_WARNING_DAYS = 7;
 /** How many days after a failed payment the owners get a reminder. The last day gets one too. */
 export const PAYMENT_REMINDER_DAYS = 3;
-/** How long before a canceled plan ends the owners hear about it again. */
+/** How long before a canceled plan or a free trial ends the owners hear about it. */
 export const ENDING_SOON_DAYS = 3;
-/** The onboarding emails, by days after the first payment. */
+/** The onboarding emails, by days after the workspace turned on. */
 export { ONBOARDING_DAYS };
 
 const DAY_MS = 86_400_000;
@@ -61,7 +62,9 @@ const addDays = (date: Date, days: number) => new Date(date.getTime() + days * D
 /** The stored fields that decide a workspace's billing state. */
 export interface LifecycleRow {
   status: string | null;
-  paidAt: Date | null;
+  activatedAt: Date | null;
+  trialEndsAt: Date | null;
+  firstPaidAt: Date | null;
   paymentFailedAt: Date | null;
   readOnlyAt: Date | null;
   currentPeriodEnd: Date | null;
@@ -100,6 +103,9 @@ export function billingState(
       payWith,
     };
   }
+  if (!row.cancelAtPeriodEnd && row.status === "trialing" && row.trialEndsAt !== null) {
+    return { state: "trial", date: day(row.trialEndsAt), payWith };
+  }
   return {
     state: row.cancelAtPeriodEnd ? "ending" : "active",
     date: day(row.currentPeriodEnd),
@@ -107,18 +113,29 @@ export function billingState(
   };
 }
 
-type Step = "read_only" | "delete";
+type Step = "check_trial" | "read_only" | "delete";
 
 /**
  * The next thing the worker does for a subscription, from stored times and Stripe's status alone.
- * A signup that never paid has none: it stays a pending workspace.
+ * A signup that never turned on has none: it stays a pending workspace.
  */
 export function nextStep(row: LifecycleRow, now: Date): Step | null {
-  if (row.paidAt === null) return null;
+  if (row.activatedAt === null) return null;
   if (row.readOnlyAt === null) {
     if (row.status !== null && ENDED.has(row.status)) return "read_only";
     if (row.paymentFailedAt !== null && now >= addDays(row.paymentFailedAt, GRACE_DAYS)) {
       return "read_only";
+    }
+    // Stripe charges about an hour after the trial ends, and its event for that says nothing new
+    // about the subscription. So the worker asks until a payment settles, also after one failed.
+    if (
+      row.firstPaidAt === null &&
+      row.trialEndsAt !== null &&
+      now >= row.trialEndsAt &&
+      row.status !== null &&
+      (PAID.has(row.status) || FAILING.has(row.status))
+    ) {
+      return "check_trial";
     }
     return null;
   }
@@ -145,13 +162,24 @@ const on = (kind: LifecycleEmailKind, occurrenceAt: Date, days = 0): QueuedEmail
 /** The fields that a Stripe change compares with, read under the row's lock before it writes. */
 export type BillingBefore = Pick<
   LifecycleRow,
-  "paidAt" | "paymentFailedAt" | "readOnlyAt" | "cancelAtPeriodEnd" | "currentPeriodEnd"
+  | "activatedAt"
+  | "firstPaidAt"
+  | "paymentFailedAt"
+  | "readOnlyAt"
+  | "cancelAtPeriodEnd"
+  | "currentPeriodEnd"
 >;
 
 /** The emails that a change of Stripe's state starts, from the state before it and after it. */
 export function billingEmails(
   before: BillingBefore | undefined,
-  after: { status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: Date | null },
+  after: {
+    status: string;
+    cancelAtPeriodEnd: boolean;
+    currentPeriodEnd: Date | null;
+    /** Stripe settled the workspace's first payment. */
+    paysFirst: boolean;
+  },
   at: Date,
 ): QueuedEmail[] {
   if (FAILING.has(after.status)) {
@@ -173,16 +201,22 @@ export function billingEmails(
       ...cancel,
     ];
   }
-  if (!PAID.has(after.status)) return [];
+  // A first payment counts, also when the subscription ended before Dinghy saw it.
+  if (!PAID.has(after.status)) return after.paysFirst ? [on("first_payment", at)] : [];
   const emails: QueuedEmail[] = [];
-  if (before?.paidAt == null) {
+  if (before?.activatedAt == null) {
     emails.push(on("ready", at));
     for (const [kind, days] of Object.entries(ONBOARDING_DAYS) as [LifecycleEmailKind, number][]) {
       emails.push(on(kind, at, days));
     }
+  } else if (after.paysFirst) {
+    // After a trial. It says more than the emails below, which are for a customer who paid before.
+    emails.push(on("first_payment", at));
   } else if (before.readOnlyAt !== null) {
     emails.push({ kind: "welcome_back", occurrenceAt: before.readOnlyAt, dueAt: at });
   } else if (
+    // In a trial, Dinghy cannot say it will renew: Stripe may have no card for it.
+    before.firstPaidAt !== null &&
     before.cancelAtPeriodEnd &&
     !after.cancelAtPeriodEnd &&
     after.currentPeriodEnd &&
@@ -191,6 +225,10 @@ export function billingEmails(
     emails.push({ kind: "undo", occurrenceAt: after.currentPeriodEnd, dueAt: at });
   } else if (before.paymentFailedAt !== null) {
     emails.push({ kind: "payment_recovered", occurrenceAt: before.paymentFailedAt, dueAt: at });
+  }
+  // One for both: a trial that is canceled, or not anymore, ends on the same day.
+  if (after.status === "trialing" && before?.firstPaidAt == null && after.currentPeriodEnd) {
+    emails.push(on("ending_soon", after.currentPeriodEnd, -ENDING_SOON_DAYS));
   }
   return [...emails, ...cancellationEmails(before, after, at)];
 }
@@ -245,9 +283,14 @@ export async function queueEmails(
 function dueBy(now: Date) {
   const ago = (days: number) => addDays(now, -days).toISOString();
   const ended = inArray(subscription.status, [...ENDED]);
-  return sql`${subscription.paidAt} is not null and (
+  const unpaidTrial = and(
+    isNull(subscription.firstPaidAt),
+    lte(subscription.trialEndsAt, now),
+    inArray(subscription.status, [...PAID, ...FAILING]),
+  );
+  return sql`${subscription.activatedAt} is not null and (
     (${subscription.readOnlyAt} is null and (
-      ${ended} or ${subscription.paymentFailedAt} <= ${ago(GRACE_DAYS)}::timestamptz
+      ${ended} or (${unpaidTrial}) or ${subscription.paymentFailedAt} <= ${ago(GRACE_DAYS)}::timestamptz
     ))
     or ${subscription.readOnlyAt} <= ${ago(READ_ONLY_DAYS)}::timestamptz
   )`;
@@ -263,6 +306,8 @@ interface LifecycleOptions {
   secret: string;
   /** Tells the cloud's admins about payments, cancellations and deletions. */
   notify?: Notify | undefined;
+  /** Counts a first payment after a trial, which no browser sees. */
+  onFirstPayment?: ((workspaceId: string) => void) | undefined;
   batch?: number;
   inboundDomain?: string | undefined;
   supportId?: string | undefined;
@@ -276,15 +321,22 @@ const GIVE_UP_MS = 3 * DAY_MS;
 const columns = {
   workspaceId: subscription.workspaceId,
   customerId: subscription.stripeCustomerId,
+  subscriptionId: subscription.stripeSubscriptionId,
   status: subscription.status,
-  paidAt: subscription.paidAt,
+  activatedAt: subscription.activatedAt,
+  trialEndsAt: subscription.trialEndsAt,
+  firstPaidAt: subscription.firstPaidAt,
   paymentFailedAt: subscription.paymentFailedAt,
   readOnlyAt: subscription.readOnlyAt,
   currentPeriodEnd: subscription.currentPeriodEnd,
   cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
 };
 
-type Claimed = LifecycleRow & { workspaceId: string; customerId: string };
+type Claimed = LifecycleRow & {
+  workspaceId: string;
+  customerId: string;
+  subscriptionId: string | null;
+};
 
 /**
  * The column holds this time. A Date keeps milliseconds, and node-postgres truncates the
@@ -310,7 +362,8 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       .where(
         and(or(isNull(subscription.claimedUntil), lt(subscription.claimedUntil, now)), dueBy(now)),
       )
-      .orderBy(subscription.workspaceId)
+      // An unpaid trial stays due, so the rows that waited longest go first.
+      .orderBy(sql`${subscription.claimedUntil} asc nulls first`, subscription.workspaceId)
       .limit(batch)
       .for("update", { skipLocked: true });
     if (rows.length > 0) {
@@ -330,6 +383,10 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   for (const row of claimed) {
     try {
       const step = nextStep(row, now);
+      // The claim stays, so an unsettled payment is asked about once per claim.
+      if (step === "check_trial" && row.subscriptionId !== null) {
+        await checkTrial(row.workspaceId, row.subscriptionId, row.status);
+      }
       if (step === "read_only") await makeReadOnly(row);
       if (step === "delete") await deleteAfterCheck(row);
     } catch (err) {
@@ -343,6 +400,13 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   await sendLifecycleEmails({ ...options, now });
   await clearDeletedBilling(db, billing, logger);
   return claimed.length;
+
+  /** Applies only news, because each change wakes the open inboxes and a coupon can last months. */
+  async function checkTrial(workspaceId: string, subscriptionId: string, status: string | null) {
+    const current = await billing.fetchSubscription(subscriptionId);
+    if (current.status === status && !(await billing.hasPayment(subscriptionId))) return;
+    await billing.apply(null, workspaceId, subscriptionId);
+  }
 
   async function makeReadOnly(row: Claimed) {
     // A payment whose webhook never came keeps the workspace, even after a cancellation: the
@@ -362,7 +426,7 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
           and(
             eq(subscription.workspaceId, row.workspaceId),
             isNull(subscription.readOnlyAt),
-            sameTime(subscription.paidAt, row.paidAt),
+            sameTime(subscription.activatedAt, row.activatedAt),
             sameTime(subscription.paymentFailedAt, row.paymentFailedAt),
             or(isNull(subscription.status), notInArray(subscription.status, [...PAID])),
           ),
@@ -479,13 +543,14 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
         !state.active &&
         state.suspendedAt === null &&
         state.waitingSince === null &&
-        state.paidAt === null &&
+        state.activatedAt === null &&
         state.status === null
       );
     case "undo":
     case "down":
       return settled && same(state.currentPeriodEnd, email.occurrenceAt);
     case "ready":
+    case "first_payment":
     case "welcome_back":
       return paid && live;
     case "install":
@@ -511,7 +576,7 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
       return (
         (paid || failing) &&
         live &&
-        state.cancelAtPeriodEnd &&
+        (state.cancelAtPeriodEnd || (state.status === "trialing" && state.firstPaidAt === null)) &&
         same(state.currentPeriodEnd, email.occurrenceAt)
       );
     case "payment_failed":
@@ -606,7 +671,9 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
       deletedAt: workspace.deletedAt,
       subscriptionId: subscription.stripeSubscriptionId,
       status: subscription.status,
-      paidAt: subscription.paidAt,
+      activatedAt: subscription.activatedAt,
+      trialEndsAt: subscription.trialEndsAt,
+      firstPaidAt: subscription.firstPaidAt,
       paymentFailedAt: subscription.paymentFailedAt,
       readOnlyAt: subscription.readOnlyAt,
       currentPeriodEnd: subscription.currentPeriodEnd,
@@ -622,6 +689,7 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
       operatorId: operator.id,
       email: operator.email,
       name: operator.name,
+      trialClosedAt: operator.trialClosedAt,
       onboardingStoppedAt: workspaceMember.onboardingStoppedAt,
       tipTopics: workspaceMember.tipTopics,
       productUpdates: workspaceMember.productUpdates,
@@ -665,6 +733,7 @@ async function sendLifecycleEmails({
   publicUrl,
   secret,
   notify,
+  onFirstPayment,
   batch = 20,
   inboundDomain,
   supportId,
@@ -704,6 +773,10 @@ async function sendLifecycleEmails({
   }
 
   async function sendOne(email: ClaimedEmail) {
+    // Here, because the API's role may not move a delivery.
+    if (email.kind === "first_payment") {
+      await withWorkspace(db, email.workspaceId, (tx) => releaseTrialEmails(tx, email.workspaceId));
+    }
     const found = await withWorkspace(db, email.workspaceId, (tx) => loadEmailState(tx, email));
     if (found === undefined || !stillHolds(email, found.state)) return drop(email);
     const isOnboarding = isOptional(email.kind);
@@ -730,7 +803,9 @@ async function sendLifecycleEmails({
           if (choice === "open") return; // Recheck after the claim expires.
           if (!choice) return drop(email);
           target = email.targetId;
-          message = draft({ topic: "checkout", plan: choice });
+          const owner = found.owners.find((one) => one.operatorId === target);
+          const canTry = owner !== undefined && owner.trialClosedAt === null;
+          message = draft({ topic: "checkout", plan: choice, canTry });
           break;
         }
         case "inviteexpiry": {
@@ -751,14 +826,14 @@ async function sendLifecycleEmails({
         case "seats":
         case "storage": {
           if (!plan || plan !== email.plan) return drop(email);
-          const current = await read((tx) => usage(tx, workspaceId, plan, now));
+          const current = await read((tx) => usage(tx, workspaceId, now));
           if (kind === "seats" ? !current.seatWarning : !current.storageWarning) return drop(email);
           message =
             kind === "seats"
               ? draft({ topic: kind, limit: PLANS[plan].operators })
               : draft({
                   topic: kind,
-                  limit: PLANS[plan].storageGB,
+                  limit: current.storageGB,
                   used: String(Math.floor(current.used * 100) / 100),
                 });
           break;
@@ -800,6 +875,13 @@ async function sendLifecycleEmails({
         case "cancellation":
         case "ending_soon": {
           const end = state.currentPeriodEnd;
+          if (kind === "ending_soon" && !state.cancelAtPeriodEnd) {
+            // A trial. With a payment method, Stripe charges it and the chat stays on.
+            if (!end || end <= now || !found.subscriptionId) return drop(email);
+            if ((await billing.fetchPayment(found.subscriptionId)).method) return drop(email);
+            message = "trial_ending";
+            break;
+          }
           const deadline = state.paymentFailedAt && addDays(state.paymentFailedAt, GRACE_DAYS);
           if ((state.cancelAtPeriodEnd && (!end || end <= now)) || (deadline && deadline <= now))
             return drop(email);
@@ -932,6 +1014,7 @@ async function sendLifecycleEmails({
     await withWorkspace(db, email.workspaceId, (tx) =>
       tx.update(lifecycleEmail).set({ sentAt: now, claimedUntil: null }).where(isEmail(email)),
     );
+    if (kind === "first_payment") onFirstPayment?.(workspaceId);
     // Not awaited: a slow Telegram or Stripe never holds up the worker's other jobs.
     if (notify !== undefined) {
       void billingNotice(email, found).then((notice) => notice && notify("billing", notice));
@@ -943,12 +1026,14 @@ async function sendLifecycleEmails({
     email: ClaimedEmail,
     found: NonNullable<Awaited<ReturnType<typeof loadEmailState>>>,
   ): Promise<Notice | undefined> {
-    const title = BILLING_TITLES[email.kind];
+    const unpaidTrialEnd = unpaidTrialEndFor(email.kind, found.state);
+    const title = (unpaidTrialEnd && TRIAL_TITLES[email.kind]) ?? BILLING_TITLES[email.kind];
     if (title === undefined) return undefined;
     const fields: Notice["fields"] = [["Workspace", { name: found.name, id: email.workspaceId }]];
-    if (email.kind === "ready") {
+    if (email.kind === "ready" || email.kind === "first_payment") {
       fields.push(["Owner", found.owners.map((owner) => owner.email).join(", ")]);
-      fields.push(...(await chargeFields(found.subscriptionId)));
+      if (unpaidTrialEnd === null) fields.push(...(await chargeFields(found.subscriptionId)));
+      else fields.push(["Trial ends", unpaidTrialEnd.toISOString().slice(0, 10)]);
     }
     const end = email.kind === "cancellation" ? serviceEnd(found.state) : null;
     if (end !== null) fields.push(["Service ends", end.toISOString().slice(0, 10)]);
@@ -983,11 +1068,30 @@ async function sendLifecycleEmails({
     await withWorkspace(db, email.workspaceId, (tx) =>
       tx.delete(lifecycleEmail).where(isEmail(email)),
     );
+    // The payment counts, also when its email goes to nobody.
+    if (email.kind === "first_payment") onFirstPayment?.(email.workspaceId);
   }
 }
 
+/**
+ * The end of a trial that no payment followed, for an email that speaks of it. The first email says
+ * that a trial started, so an earlier one, whose events were late, is not its business.
+ */
+function unpaidTrialEndFor(kind: LifecycleEmailKind, state: EmailState): Date | null {
+  if (state.firstPaidAt !== null || (kind === "ready" && state.status !== "trialing")) return null;
+  return state.trialEndsAt;
+}
+
+/** The titles that differ while a workspace has not paid after its free trial. */
+const TRIAL_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
+  ready: "⏳ Trial started",
+  cancellation: "🛑 Trial canceled",
+  read_only: "🔒 Trial ended without a payment",
+};
+
 const BILLING_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
   ready: "🎉 New customer",
+  first_payment: "🎉 New customer",
   payment_failed: "❌ Payment failed",
   payment_recovered: "✅ Payment recovered",
   cancellation: "🛑 Subscription canceled",
@@ -1026,6 +1130,7 @@ function emailDates(email: ClaimedEmail, state: EmailState) {
     payUntil: addDays(email.occurrenceAt, GRACE_DAYS),
     deleteOn: addDays(email.occurrenceAt, READ_ONLY_DAYS),
     endsOn: serviceEnd(state),
+    unpaidTrialEndsOn: unpaidTrialEndFor(email.kind, state),
   };
 }
 
@@ -1051,6 +1156,7 @@ async function clearDeletedBilling(db: Database, billing: Billing, logger: Logge
   for (const { workspace_id: workspaceId, stripe_customer_id: customerId } of due.rows) {
     try {
       await billing.settleSubscriptions(customerId, "cancel_all");
+      await billing.closeDeletedTrial(workspaceId);
       await withWorkspace(db, workspaceId, (tx) =>
         tx
           .update(subscription)

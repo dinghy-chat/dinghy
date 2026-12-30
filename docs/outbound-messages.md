@@ -279,7 +279,7 @@ A message that the visitor has not read ends as `expired` at `expiresAt`, which 
 
 ## Email
 
-`sendEmail` is `false` by default. With `true`, `startConversation: "now"` and a visitor with an email, the reply email carries the message, with its usual link to stop these emails. A key needs **May email visitors** to send with `true`, or the send answers 403 `send_email_required`, because a key that sets the contact's email chooses where the email goes. A member who sends by hand needs no permission. With `false`, the reply email leaves it out, even when a member's later reply goes out by email. A message left out of an email never shows an email receipt.
+`sendEmail` is `false` by default. With `true`, `startConversation: "now"` and a visitor with an email, the reply email carries the message, with its usual link to stop these emails. A key needs **May email visitors** to send with `true`, or the send answers 403 `send_email_required`, because a key that sets the contact's email chooses where the email goes. A member who sends by hand needs no permission. In a Dinghy Cloud free trial, `true` answers 403 `first_payment_required` until the first payment. With `false`, the reply email leaves it out, even when a member's later reply goes out by email. A message left out of an email never shows an email receipt.
 
 ## Buttons
 

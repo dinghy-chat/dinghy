@@ -40,7 +40,15 @@ import {
   workspace,
   workspaceMember,
 } from "./db/schema.ts";
-import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
+import {
+  type Database,
+  enterWorkspace,
+  type Transaction,
+  welcomeAccess,
+  withWorkspace,
+  workspaceAccess,
+  writable,
+} from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
 import { waitingByWorkspace } from "./inbox-queries.ts";
@@ -53,6 +61,7 @@ import {
   conversationVisitor,
   filename,
   isChat,
+  isNotOutbound,
   joinVisitor,
   mayGoByEmail,
   messageAuthors,
@@ -69,6 +78,7 @@ import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
+import { countTrialEmail, readTrial, visitorWrote } from "./trial.ts";
 import {
   emailRoom,
   emailStopped,
@@ -707,7 +717,12 @@ export type AlertPlan =
       /** The first and last message a visitor's email carries, which the plan records. */
       carries?: { fromSeq: bigint; toSeq: bigint };
     }
-  | { channel: "later"; until: Date };
+  | {
+      channel: "later";
+      until: Date;
+      /** A Cloud free trial sent its emails of the day. */
+      isTrialFull?: boolean;
+    };
 
 /** The workspace that a visitor's email comes from, as its header shows it. */
 export interface Place {
@@ -755,7 +770,14 @@ export function planDelivery(
       name: written.name,
       logoUrl: imageUrls(options.uploadsOrigin).logo(written.publicKey, written.logoUpdatedAt),
     };
+    // The workspace was suspended or closed while this waited. A read-only one still alerts its
+    // members about their chat with Dinghy's founder.
+    const access = await welcomeAccess(tx, workspaceId, await workspaceAccess(tx, workspaceId));
+    if (access === "suspended" || access === "deleted") return null;
     if (row.visitorId !== null) {
+      if (!writable(access)) return null;
+      const isFromTrial = (await readTrial(tx, workspaceId)) !== null;
+      if (isFromTrial && !(await visitorWrote(tx, workspaceId, row.visitorId))) return null;
       const [target] = await tx
         .select({ email: visitor.email, delay: replyDelay, isEmailOnly: isEmailOnly() })
         .from(visitor)
@@ -773,9 +795,14 @@ export function planDelivery(
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
-          ? await transcriptPlan(tx, row, row.visitorId, from, options)
-          : await replyEmailPlan(tx, row, row.visitorId, from, options);
-      if (plan?.channel === "email" && plan.carries !== undefined) {
+          ? await transcriptPlan(tx, row, row.visitorId, from, options, isFromTrial)
+          : await replyEmailPlan(tx, row, row.visitorId, from, options, isFromTrial);
+      if (plan?.channel !== "email") return plan;
+      const trialFullUntil = isFromTrial ? await countTrialEmail(tx, workspaceId) : null;
+      if (trialFullUntil !== null) {
+        return { channel: "later", until: trialFullUntil, isTrialFull: true };
+      }
+      if (plan.carries !== undefined) {
         await recordCoverage(tx, row, plan.carries, recipientHash);
       }
       return plan;
@@ -890,6 +917,7 @@ async function replyEmailPlan(
   visitorId: string,
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
+  isFromTrial: boolean,
 ): Promise<AlertPlan | null> {
   const { workspaceId } = row;
   const sending = await otherReplyEmail(tx, row, visitorId);
@@ -926,7 +954,7 @@ async function replyEmailPlan(
           sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
         )
       : notExists(carriedByTranscript(workspaceId, visitorId)),
-    mayGoByEmail(),
+    isFromTrial ? isNotOutbound() : mayGoByEmail(),
   );
   // Every unread reply to this visitor, because other replies waited for this row to send. The key
   // share lock makes an edit or a delete wait until this email's range is recorded. It is no

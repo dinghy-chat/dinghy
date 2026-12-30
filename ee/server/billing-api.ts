@@ -81,6 +81,8 @@ const billingDetails = z
     // What the subscription costs, or the plan's price before one, in the currency's smallest
     // unit, per `intervalCount` intervals. Null if Stripe gives no flat amount.
     price: money.extend({ interval: z.string(), intervalCount: z.number().int() }).nullable(),
+    // Whether Stripe has anything to charge: a card, or a method that shows none, such as Link.
+    hasPaymentMethod: z.boolean(),
     // The card that pays the subscription, or null before the first payment or without a card.
     card: z
       .object({

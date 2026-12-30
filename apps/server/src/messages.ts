@@ -72,6 +72,9 @@ export const isChat = (kind: SQLWrapper = message.kind) => inArray(kind, [...CHA
 export const mayGoByEmail = () =>
   sql<boolean>`coalesce((${message.metadata} #>> '{outbound,sendEmail}')::boolean, true)`;
 
+/** Whether a person wrote the message in the conversation. Campaigns and API sends did not. */
+export const isNotOutbound = () => sql<boolean>`${message.metadata} -> 'outbound' is null`;
+
 /** What people wrote: the chat, and the notes only the team sees. */
 export const isWritten = () => inArray(message.kind, [...WRITTEN_KINDS]);
 

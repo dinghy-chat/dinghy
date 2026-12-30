@@ -66,7 +66,8 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
     workspaceId,
     stripeCustomerId: "cus_one",
     plan: "plus",
-    paidAt: new Date(),
+    activatedAt: new Date(),
+    firstPaidAt: new Date(),
     currentPeriodEnd: new Date(Date.now() + 28 * DAY_MS),
     status: "active",
   });
@@ -169,7 +170,8 @@ test("customer counts, billing grace, real replies and overdue follow-ups use on
     workspaceId: id,
     stripeCustomerId: "cus_monthly",
     plan: "business",
-    paidAt: ago(10),
+    activatedAt: ago(10),
+    firstPaidAt: ago(10),
     status: "past_due",
     paymentFailedAt: ago(2),
   });

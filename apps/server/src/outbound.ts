@@ -65,6 +65,7 @@ import type {
 import { beforeCursor, cursorTime } from "./pages.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { DAY_MS, iso, MINUTE_SECONDS } from "./time.ts";
+import { readTrial } from "./trial.ts";
 
 // An outbound message is a message from the team to one visitor, which may exist before any
 // conversation. The REST API, MCP, a member by hand and the worker all go through this service.
@@ -367,6 +368,9 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
         const key = actor.kind === "key" ? await keyState(tx, workspaceId, actor.apiKeyId) : null;
         const refusedKey = keyRefusal(key, input.sendEmail);
         if (refusedKey !== null) return refusedKey;
+        if (input.sendEmail && (await readTrial(tx, workspaceId)) !== null) {
+          return "first_payment_required" as const;
+        }
         const as = await sendsAs(tx, workspaceId, actor, key, input.sender);
         if (typeof as === "string") return as;
         const visitorId = await sendTarget(tx, workspaceId, input.visitor);

@@ -20,6 +20,7 @@ export function campaignFailure(error: unknown): TextId {
     if (error.code === "campaign_key_taken") return "campaignKeyTaken";
     if (error.code === "campaign_ended") return "campaignEndedRefused";
     if (error.code === "campaign_sent") return "campaignSentRefused";
+    if (error.code === "first_payment_required") return "campaignEmailInTrial";
   }
   return failureText(error, { 403: "campaignForbidden" }, "actionFailed");
 }

@@ -3,7 +3,7 @@ title: LiveChat alternative with flat pricing: Dinghy vs LiveChat
 nav: Dinghy vs LiveChat
 description: LiveChat costs $19 to $25 per seat a month and keeps 60 days of history on Essential. Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 7
 card: Per seat with 60 days of history, or flat
@@ -46,7 +46,7 @@ Dinghy Cloud keeps chat text while you subscribe. It keeps uploaded files and im
 | Canned responses, tags, business hours | Saved replies, labels, business hours | Private canned responses and 5 tags. No business hours |
 | AI | None built in. Bring your own agent, no AI fee | AI features and chatbots |
 | Self-hosting | Free, open source | Not possible |
-| Free trial | None | 14 days, no card |
+| Free trial | 14 days, no card | 14 days, no card |
 
 LiveChat prices are from [LiveChat’s pricing page](https://www.livechat.com/pricing/). The lower number is per seat billed yearly, the higher one billed monthly. [All the prices side by side](/compare/).
 
@@ -63,7 +63,7 @@ For ten or twenty people, check LiveChat's reports, routing and integrations.
 
 Dinghy Cloud is $9 a month for the workspace, up to 5 people. Your third or fifth person costs nothing. And your history doesn't stop at 60 days.
 
-Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. You pay when you create the workspace and can cancel anytime.
+Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. On Dinghy Cloud, the first 14 days are free, with no credit card required, and you can cancel anytime.
 
 ## Moving over
 

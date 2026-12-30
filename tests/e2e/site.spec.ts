@@ -378,7 +378,7 @@ test("phone navigation without popovers", async ({ page }) => {
   await page.goto(`${site}/tools/aht-calculator`);
   await page.locator("#main-nav").evaluate((nav) => nav.removeAttribute("popover"));
   const header = page.locator(".site-header");
-  for (const name of ["Pricing", "Compare", "Docs", "Blog", "Log in", "Get started"]) {
+  for (const name of ["Pricing", "Compare", "Docs", "Blog", "Log in", "Start free trial"]) {
     await expect(header.getByRole("link", { name, exact: true })).toBeInViewport();
   }
   await expect(header.getByRole("button", { name: "Menu" })).toBeHidden();
@@ -468,8 +468,12 @@ test("pricing keeps every plan and its action in view on a laptop", async ({ pag
   await expect(page.locator(".plan-cards")).toHaveCSS("width", `${width}px`);
   await expect(page.locator(".docs-band-text")).toHaveCSS("width", `${width}px`);
   const plans = page.getByRole("region", { name: "Hosting plans" });
-  for (const name of ["Host it yourself", "Start with Cloud", "Start with Business"]) {
-    await expect(plans.getByRole("link", { name })).toBeInViewport({ ratio: 1 });
+  for (const name of [
+    "Host it yourself",
+    "Start free trial of Cloud",
+    "Start free trial of Cloud Business",
+  ]) {
+    await expect(plans.getByRole("link", { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
 });
 

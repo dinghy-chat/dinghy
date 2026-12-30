@@ -5,19 +5,20 @@ import type { Logger } from "pino";
 import { invite, lifecycleEmail, subscription } from "../../apps/server/src/db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { countedConversation } from "../../apps/server/src/messages.ts";
-import { PLANS, type Plan } from "../plans.ts";
+import { PLANS } from "../plans.ts";
 import type { QueuedEmail } from "./lifecycle.ts";
-import { BYTES_PER_GB, seatsTaken, storedBytes } from "./limits.ts";
+import { BYTES_PER_GB, seatsTaken, storedBytes, workspacePlan } from "./limits.ts";
 
 const CHECK_INTERVAL_MS = 12 * 60 * 60_000;
 const STORAGE_WARNING = 0.9;
 
-export async function usage(tx: Transaction, id: string, plan: Plan, now: Date) {
-  const limits = PLANS[plan];
+export async function usage(tx: Transaction, id: string, now: Date) {
+  const limits = await workspacePlan(tx, id);
   const seats = await seatsTaken(tx, id, now);
   const used = (await storedBytes(tx, id)) / BYTES_PER_GB;
   return {
     used,
+    storageGB: limits.storageGB,
     seatWarning: seats === limits.operators - 1,
     storageWarning: used >= limits.storageGB * STORAGE_WARNING,
   };
@@ -120,7 +121,7 @@ export async function checkUsage(db: Database, now: Date, batch: number, logger:
         .for("update");
       if (!sub) return;
       const { plan } = sub;
-      const { storageWarning, seatWarning } = await usage(tx, id, plan, now);
+      const { storageWarning, seatWarning } = await usage(tx, id, now);
       const emails: QueuedEmail[] = [];
       if (storageWarning && !sub.storageWarning)
         emails.push({ kind: "storage", occurrenceAt: now, dueAt: now, plan });
@@ -142,7 +143,7 @@ export async function checkUsage(db: Database, now: Date, batch: number, logger:
       if (activity?.lost || activity?.quiet)
         emails.push({
           kind: activity.lost ? "lost" : "quiet",
-          occurrenceAt: sub.paidAt ?? now,
+          occurrenceAt: sub.activatedAt ?? now,
           dueAt: now,
         });
       if (emails.length)

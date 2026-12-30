@@ -278,7 +278,7 @@ function versusBand(page: Page, versus: NonNullable<Page["versus"]>, title: stri
             ${title}
             <p class="lede">${escape(versus.verdict)}</p>
             <div class="versus-actions">
-              <a class="btn btn-navy btn-large" href="https://app.dinghy.chat/signup">Get started</a>
+              <a class="btn btn-navy btn-large" href="https://app.dinghy.chat/signup">Start free trial</a>
               <a class="btn btn-white btn-large" href="/compare/">Compare all prices</a>
             </div>${meta}
           </div>

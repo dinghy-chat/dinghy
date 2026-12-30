@@ -39,7 +39,7 @@ async function paidWorkspace(page: Page, name: string) {
   await page.getByLabel("Workspace name").fill(name);
   await page.getByRole("button", { name: /How did you find Dinghy/ }).click();
   await page.getByRole("option", { name: "Friend or colleague" }).click();
-  await page.getByRole("button", { name: "Continue to payment" }).click();
+  await page.getByRole("button", { name: "Start free trial" }).click();
   const { sessionId, workspaceId } = await onCheckout(page);
   await server.completeCheckout(sessionId);
   const streaming = page.waitForResponse((response) => response.url().includes("/stream"));

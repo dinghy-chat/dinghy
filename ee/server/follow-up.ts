@@ -1,9 +1,9 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { link, type Paragraph } from "../../apps/server/src/letter.ts";
-import { PLANS, type Plan } from "../plans.ts";
+import { PLANS, type Plan, TRIAL_DAYS } from "../plans.ts";
 
 type Details =
-  | { topic: "checkout"; plan: Plan }
+  | { topic: "checkout"; plan: Plan; canTry: boolean }
   | { topic: "inviteexpiry"; address: string }
   | { topic: "storage"; used: string; limit: number }
   | { topic: "seats"; limit: number }
@@ -58,7 +58,12 @@ export function followUp(
       return {
         subject: "Any questions about Dinghy?",
         body: [
-          `You set up ${name} yesterday but didn’t finish the payment. Was there anything you wanted to ask me first?`,
+          details.canTry
+            ? `You set up ${name} yesterday but didn’t start your free trial. Was there anything you wanted to ask me first?`
+            : `You set up ${name} yesterday but didn’t finish the payment. Was there anything you wanted to ask me first?`,
+          ...(details.canTry
+            ? [`The trial is free for ${TRIAL_DAYS} days, and you don’t need a card to start it.`]
+            : []),
           "Just hit reply. It comes straight to me.",
           [
             "You can ",

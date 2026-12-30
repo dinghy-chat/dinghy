@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import type { CloudNotice, NoticeCloud } from "../../apps/server/src/cloud-notice.ts";
 import { operator, workspace, workspaceMember } from "../../apps/server/src/db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { TRIAL_VISITOR_EMAILS_PER_DAY } from "../../apps/server/src/trial.ts";
 import { memberCount, workspacePlan } from "./limits.ts";
 import { elapsed, type Notice, type Notify } from "./telegram.ts";
 
@@ -33,6 +34,12 @@ async function noticeFor(tx: Transaction, event: CloudNotice): Promise<Notice | 
         ["Site", event.origin],
         ["Installed", `${elapsed(found.createdAt, new Date())} after signup`],
       ],
+    };
+  }
+  if (event.kind === "trial_emails_full") {
+    return {
+      title: "📮 A trial reached its emails of the day",
+      fields: [named, ["Limit", `${TRIAL_VISITOR_EMAILS_PER_DAY} emails to visitors a day`]],
     };
   }
   const [joined] = await tx
