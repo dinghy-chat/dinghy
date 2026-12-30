@@ -40,31 +40,26 @@ export function findElement(
 export const hasClass = (element: Element, name: string) =>
   (element.attribs.class ?? "").split(/\s+/).includes(name);
 
-/** Each run of text that a reader sees, between 2 tags. */
-export function* textsIn(node: ParentNode): Generator<string> {
-  for (const child of node.children) {
-    if (isText(child)) yield child.data;
-    else if (isTag(child) && !HIDDEN_TAGS.has(child.name)) yield* textsIn(child);
-  }
-}
-
-/** The words a reader sees, with a space between blocks. */
-export function textOf(node: ParentNode): string {
-  let text = "";
+/** The text that a reader sees, with one line for each block. */
+export function linesIn(node: ParentNode): string[] {
+  const lines = [""];
   const add = (parent: ParentNode) => {
     for (const child of parent.children) {
-      if (isText(child)) text += child.data;
+      if (isText(child)) lines.push((lines.pop() ?? "") + child.data);
       else if (isTag(child) && !HIDDEN_TAGS.has(child.name)) {
         const isApart = isBlock(child) || child.name === "br" || /^t[dhr]$/.test(child.name);
-        if (isApart) text += " ";
+        if (isApart) lines.push("");
         add(child);
-        if (isApart) text += " ";
+        if (isApart) lines.push("");
       }
     }
   };
   add(node);
-  return text.replace(/\s+/g, " ").trim();
+  return lines.map((line) => line.replace(/\s+/g, " ").trim()).filter((line) => line !== "");
 }
+
+/** The words a reader sees, with a space between blocks. */
+export const textOf = (node: ParentNode): string => linesIn(node).join(" ");
 
 /** Characters that mean something in Markdown, as the characters they are. */
 const escaped = (text: string) => text.replace(/[\\`*_[\]<|~]/g, "\\$&").replace(/\+\+/g, "\\+\\+");

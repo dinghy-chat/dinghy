@@ -13,6 +13,7 @@ import { SITE } from "../../test/visitors.ts";
 import { article, helpCenter, helpCollection, helpOldPage, helpRedirect } from "../db/schema.ts";
 import { withWorkspace } from "../db/tenant.ts";
 import { checkOldPages } from "../help/old-pages.ts";
+import { imageSource } from "./help-writer.ts";
 import { intercomSource } from "./intercom.ts";
 import type { Imported } from "./source.ts";
 import { zendeskSource } from "./zendesk.ts";
@@ -1084,6 +1085,31 @@ describe("a help center from Intercom", () => {
       fakeTool(answers),
     );
     expect(items[0]).toMatchObject({ url: `${at}/en` });
+
+    // A collection of its own says more.
+    const mine = { id: "1", help_center_id: 9, url: `${at}/en/collections/1-billing` };
+    answers.set(`${api}/help_center/collections?page=1&per_page=100`, {
+      json: { data: [other, mine] },
+    });
+    const { items: known } = await readAllPages(
+      intercomSource,
+      { workspaceId: "ws", token: "token" },
+      ["helpCenter"],
+      fakeTool(answers),
+    );
+    expect(known[0]).toMatchObject({ url: at });
+  });
+
+  it.each([
+    ["https://a.test/get?file=1.png&expires=1&signature=a", "https://a.test/get?file=1.png"],
+    ["https://b.s3.test/1.png?X-Amz-Expires=1&X-Amz-Signature=a", "https://b.s3.test/1.png"],
+    [
+      "https://downloads.intercomcdn.com/i/o/1.png?expires=1&req=a",
+      "https://downloads.intercomcdn.com/i/o/1.png",
+    ],
+    ["https://a.test/1.png?version=2", "https://a.test/1.png?version=2"],
+  ])("knows an image again by the parts that name it, at %s", (url, source) => {
+    expect(imageSource(url)).toBe(source);
   });
 
   it("finds the address on a later page when the first articles are drafts without one", async () => {
@@ -1121,7 +1147,7 @@ describe("a help center from Intercom", () => {
       description: "Open your account",
       body: `<p>Sign in <a href="${files}/guide.pdf?expires=1&amp;signature=a">here</a>, or <a href="https://acme.intercom.help/en/articles/7-help">ask</a>.</p><img src="${files}/a.png?expires=1&amp;signature=a" alt="The form">`,
     };
-    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><p>The guide, the form.</p><a href="https://a.test/get?file=guide.pdf&amp;expires=1&amp;signature=a">File</a><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
+    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><p>The guide, the form.</p><p>Price per seat: <b>$100</b></p><a href="https://a.test/get?file=guide.pdf&amp;expires=1&amp;signature=a">File</a><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
     const isRestricted = async (article: Partial<typeof own>, page = shown) => {
       const answers: ToolRoutes = new Map();
       const api = "https://api.intercom.io";
@@ -1153,6 +1179,9 @@ describe("a help center from Intercom", () => {
       { body: `${own.body}<iframe src="https://www.loom.com/embed/1"></iframe>` },
       // The page says these words, and never as one address.
       { body: `${own.body}<p>guide@form.here</p>` },
+      // The page says $100.
+      { body: `${own.body}<p>Price per seat: <b>$10</b></p>` },
+      { body: own.body.replace("7-help", "7-help?utm_campaign=staff") },
       {
         body: own.body.replace(
           "https://acme.intercom.help/en/articles/7-help",

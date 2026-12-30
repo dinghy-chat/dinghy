@@ -1,7 +1,8 @@
 import { z } from "@hono/zod-openapi";
 import type { Document } from "domhandler";
 import { isToolHost } from "../help/addresses.ts";
-import { elementsIn, markdownOf, readHtml, textOf, textsIn } from "../help/html.ts";
+import { elementsIn, linesIn, markdownOf, readHtml } from "../help/html.ts";
+import { unsigned } from "./help-writer.ts";
 import { fromSeconds } from "./read.ts";
 import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
@@ -96,20 +97,17 @@ async function publicPage(http: ImportHttp, url: string) {
   }
 }
 
-/** Where Intercom keeps files. The path names the file, and the rest changes with each read. */
-const FILE_HOST = /(?:^|\.)intercomcdn\.(?:com|eu)$/;
-
 /** The address of each link, image and video in a page or an article's body. */
 function addressesIn(root: Document, url: string): Set<string> {
   const addresses = new Set<string>();
   for (const { attribs } of elementsIn(root)) {
     for (const address of [attribs.src, attribs["data-src"], attribs.href]) {
       if (!address || address.startsWith("#") || !URL.canParse(address, url)) continue;
-      const { href, origin, hostname, pathname } = new URL(address, url);
+      const { href, hostname, pathname, search, hash } = new URL(address, url);
       // A link to another article may hold an earlier title or the tool's own host.
       const isInside = hostname === new URL(url).hostname || isToolHost(hostname);
       const inside = isInside ? /\/(?:articles|collections)\/\d+/.exec(pathname)?.[0] : undefined;
-      addresses.add(inside ?? (FILE_HOST.test(hostname) ? origin + pathname : href));
+      addresses.add(inside === undefined ? unsigned(href) : inside + search + hash);
     }
   }
   return addresses;
@@ -119,7 +117,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 /** The descriptions of images and videos. A page may show its own only to search engines. */
 const descriptionsIn = (root: Document) =>
   [...elementsIn(root)].flatMap(({ attribs }) =>
-    [attribs.alt, attribs.title, attribs.content].flatMap((words) => words ?? []),
+    [attribs.alt, attribs.title, attribs.content].map((words) => oneLine(words ?? "")),
   );
 
 /**
@@ -138,13 +136,17 @@ async function isReadByAll(
   // Once the domain is Dinghy's, the page is the copy here, which says nothing about the old one.
   if (page.text.includes("/_/site.js?v=")) return false;
   const [body, shown] = [readHtml(article.body), readHtml(page.text)];
-  // Each run of text as it is written, because its words alone may be on any page.
-  const said = [textOf(shown), ...descriptionsIn(shown)].map(oneLine).join("\n");
+  // Whole lines, because a page may hold the words of one, or $100 for its $10.
+  const said = new Set([...linesIn(shown), ...descriptionsIn(shown)]);
   const addresses = addressesIn(shown, page.url);
   return (
-    [article.title, article.description, ...textsIn(body), ...descriptionsIn(body)].every((text) =>
-      said.includes(oneLine(text)),
-    ) && [...addressesIn(body, article.url)].every((address) => addresses.has(address))
+    [
+      oneLine(article.title),
+      oneLine(article.description),
+      ...linesIn(body),
+      ...descriptionsIn(body),
+    ].every((line) => line === "" || said.has(line)) &&
+    [...addressesIn(body, article.url)].every((address) => addresses.has(address))
   );
 }
 
@@ -160,7 +162,7 @@ async function helpCenterOf(read: Read) {
   const at = baseOf(own.url, own.locales ?? ["en"]);
   const whole = own.url.replace(/\/$/, "");
   if (at.isToolAddress || at.url === whole) return { ...own, ...at };
-  // Two help centers cannot share an address, so with another one there, this one is in a folder.
+  // Two help centers cannot share an address, so this one may be in a folder of the other one's.
   const isTaken = data.some(
     (one) =>
       one !== own &&
@@ -168,7 +170,6 @@ async function helpCenterOf(read: Read) {
       URL.canParse(one.url) &&
       baseOf(one.url, one.locales ?? ["en"]).url === at.url,
   );
-  if (isTaken) return { ...own, ...at, url: whole };
   // The last name may be the language or a folder with a language's name, such as acme.com/en. Only
   // the address of a page inside tells, so this reads on until it finds one. With none, it counts as
   // a folder: a DNS record for a site's own host would move the whole site.
@@ -180,7 +181,12 @@ async function helpCenterOf(read: Read) {
   };
   const baseIn = (entries: { url?: string | null | undefined }[]) =>
     [whole, at.url].find((base) => entries.some(({ url }) => url != null && isPageOf(base, url)));
-  let url = baseIn((await read(collectionsPath(1), Collections)).data);
+  const { data: collections } = await read(collectionsPath(1), Collections);
+  let url = baseIn(
+    collections.filter((one) => one.help_center_id == null || one.help_center_id === own.id),
+  );
+  // An article does not say whose it is.
+  if (isTaken) url ??= whole;
   for (let page = 1, pages = 1; url === undefined && page <= pages; page += 1) {
     const list = await read(articlesPath(page), Articles);
     pages = list.pages?.total_pages ?? 1;

@@ -62,10 +62,22 @@ export const imageUrlsIn = (body: string): string[] => [
 
 /** A longer image address is not kept, so its image comes again with each import. */
 const IMAGE_URL_MAX = 2000;
-/** Where an image is, without a signature that changes with each read. Null for one too long to keep. */
+/** Where Intercom keeps files. The path names the file, and the rest changes with each read. */
+const FILE_HOST = /(?:^|\.)intercomcdn\.(?:com|eu)$/;
+/** The parts of an address that sign it. The others may name the file. */
+const SIGNATURE = /^(?:expires|signature|policy|key-pair-id|awsaccesskeyid|x-amz-.*)$/i;
+/** The address of a file without its signature, which changes with each read. */
+export function unsigned(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const address = new URL(url);
+  if (FILE_HOST.test(address.hostname)) address.search = "";
+  const signs = [...address.searchParams.keys()].filter((name) => SIGNATURE.test(name));
+  for (const name of signs) address.searchParams.delete(name);
+  return address.href;
+}
+/** Where an image is. Null for an address too long to keep. */
 export function imageSource(url: string): string | null {
-  const isSigned = /[?&](?:expires|signature|x-amz-signature)=/i.test(url);
-  const source = isSigned ? url.replace(/\?.*$/, "") : url;
+  const source = unsigned(url);
   return source.length > IMAGE_URL_MAX ? null : source;
 }
 
