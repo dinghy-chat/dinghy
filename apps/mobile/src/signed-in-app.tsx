@@ -23,12 +23,7 @@ import { fonts } from "./fonts";
 import { InboxScreen } from "./inbox-screen";
 import { useKeyboardVisible } from "./keyboard-motion";
 import { useLabels } from "./labels";
-import {
-  type AlertReply,
-  dismissAllAlerts,
-  setIconCount,
-  setShownConversation,
-} from "./notifications";
+import { type AlertReply, setShownConversation } from "./notifications";
 import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { TabPane } from "./tab-pane";
@@ -413,13 +408,8 @@ export function SignedInApp({
   const forget = async () => {
     endScope();
     disposePush();
-    setIconCount(0);
     clearOperator(owner, { keepsReplies: false });
-    await Promise.allSettled([
-      dismissAllAlerts(),
-      Image.clearDiskCache(),
-      Image.clearMemoryCache(),
-    ]);
+    await Promise.allSettled([Image.clearDiskCache(), Image.clearMemoryCache()]);
     await clearSession();
   };
 

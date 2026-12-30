@@ -11,6 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { TWO_FACTOR_CODE_MAX } from "../../../packages/widget/src/shared.ts";
 import { t } from "../../operator/src/text.ts";
 import { AppVersion } from "./app-version";
 import {
@@ -23,11 +24,16 @@ import {
 import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { clearAlerts } from "./notifications";
 import { Sheet } from "./sheet";
 import { controlShape, type Palette } from "./theme";
 import type { Session } from "./types";
 
 type SignInStep = "email" | "email_code" | "totp";
+
+const SIX_DIGITS = /^\d{6}$/;
+/** The digits of a code that was typed, or pasted with a space in it. */
+const sixDigits = (value: string) => value.replace(/\D/g, "").slice(0, 6);
 
 export function SignInScreen({
   palette,
@@ -51,12 +57,16 @@ export function SignInScreen({
   const [email, setEmail] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [totpCode, setTotpCode] = useState("");
+  const [usesRecoveryCode, setUsesRecoveryCode] = useState(false);
   const [codeRequest, setCodeRequest] = useState<EmailCodeRequest | null>(null);
   const [totpChallenge, setTotpChallenge] = useState<string | null>(null);
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Every way to be signed out ends here, also a session that the server ended.
+  useEffect(clearAlerts, []);
 
   useEffect(() => {
     if (step !== "email_code" || resendAt <= Date.now()) return;
@@ -70,6 +80,8 @@ export function SignInScreen({
 
   const serverAddress = selfHosted ? server : CLOUD_ORIGIN;
   const resendSeconds = Math.max(0, Math.ceil((resendAt - now) / 1_000));
+
+  const isTotpComplete = usesRecoveryCode ? totpCode.trim() !== "" : SIX_DIGITS.test(totpCode);
 
   const sendCode = async () => {
     if (!email.trim() || (selfHosted && !server.trim())) return;
@@ -91,7 +103,7 @@ export function SignInScreen({
   };
 
   const checkEmailCode = async () => {
-    if (!codeRequest || !/^\d{6}$/.test(emailCode)) return;
+    if (!codeRequest || !SIX_DIGITS.test(emailCode)) return;
     setBusy(true);
     setError(null);
     try {
@@ -102,6 +114,7 @@ export function SignInScreen({
       }
       setTotpChallenge(result.challenge);
       setTotpCode("");
+      setUsesRecoveryCode(false);
       setCodeFocused(false);
       setStep("totp");
     } catch (failure) {
@@ -112,12 +125,11 @@ export function SignInScreen({
   };
 
   const checkTotp = async () => {
-    const code = totpCode.trim();
-    if (!codeRequest || !totpChallenge || code.length < 6) return;
+    if (!codeRequest || !totpChallenge || !isTotpComplete) return;
     setBusy(true);
     setError(null);
     try {
-      onSignedIn(await verifyTotp(codeRequest.origin, totpChallenge, code));
+      onSignedIn(await verifyTotp(codeRequest.origin, totpChallenge, totpCode.trim()));
     } catch (failure) {
       setError(readableError(failure));
     } finally {
@@ -135,11 +147,18 @@ export function SignInScreen({
     setError(null);
   };
 
+  const switchTotpCode = () => {
+    setUsesRecoveryCode(!usesRecoveryCode);
+    setTotpCode("");
+    setCodeFocused(false);
+    setError(null);
+  };
+
   const disabled =
     busy ||
     (step === "email" && (!email.trim() || (selfHosted && !server.trim()))) ||
-    (step === "email_code" && !/^\d{6}$/.test(emailCode)) ||
-    (step === "totp" && totpCode.trim().length < 6);
+    (step === "email_code" && !SIX_DIGITS.test(emailCode)) ||
+    (step === "totp" && !isTotpComplete);
   const primaryLabel =
     step === "email"
       ? busy
@@ -330,7 +349,7 @@ export function SignInScreen({
                 keyboardType="number-pad"
                 label={t("mobileEmailCodeLabel")}
                 maxLength={6}
-                onChange={(value) => setEmailCode(value.replace(/\D/g, ""))}
+                onChange={(value) => setEmailCode(sixDigits(value))}
                 onFocus={setCodeFocused}
                 palette={palette}
                 placeholder="123456"
@@ -345,25 +364,43 @@ export function SignInScreen({
           {step === "totp" && (
             <>
               <Text style={[screenStyles.copy, { color: palette.sub, fontFamily: fonts.body }]}>
-                {t("mobileTotpCopy")}
+                {usesRecoveryCode ? t("mobileRecoveryCodeCopy") : t("mobileTotpCopy")}
               </Text>
-              <SignInField
-                autoComplete="one-time-code"
-                autoCapitalize="none"
-                editable={!busy}
-                focused={codeFocused}
-                icon="lock"
-                label={t("mobileTotpLabel")}
-                maxLength={32}
-                onChange={setTotpCode}
-                onFocus={setCodeFocused}
-                palette={palette}
-                placeholder={t("mobileTotpPlaceholder")}
-                secureTextEntry
-                textContentType="oneTimeCode"
-                onSubmit={submit}
-                value={totpCode}
-              />
+              {usesRecoveryCode ? (
+                <SignInField
+                  key="recovery"
+                  autoCapitalize="none"
+                  editable={!busy}
+                  focused={codeFocused}
+                  icon="lock"
+                  label={t("mobileRecoveryCodeLabel")}
+                  maxLength={TWO_FACTOR_CODE_MAX}
+                  onChange={setTotpCode}
+                  onFocus={setCodeFocused}
+                  palette={palette}
+                  placeholder="abcd-efgh-ijkl-mnop"
+                  onSubmit={submit}
+                  value={totpCode}
+                />
+              ) : (
+                <SignInField
+                  key="authenticator"
+                  autoComplete="one-time-code"
+                  editable={!busy}
+                  focused={codeFocused}
+                  icon="lock"
+                  keyboardType="number-pad"
+                  label={t("mobileTotpLabel")}
+                  onChange={(value) => setTotpCode(sixDigits(value))}
+                  onFocus={setCodeFocused}
+                  palette={palette}
+                  placeholder="123456"
+                  secureTextEntry
+                  textContentType="oneTimeCode"
+                  onSubmit={submit}
+                  value={totpCode}
+                />
+              )}
             </>
           )}
 
@@ -411,6 +448,23 @@ export function SignInScreen({
                 {resendSeconds > 0
                   ? t("mobileResendCodeIn", { seconds: resendSeconds })
                   : t("mobileResendCode")}
+              </Text>
+            </Pressable>
+          )}
+          {step === "totp" && (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={switchTotpCode}
+              style={screenStyles.textButton}
+            >
+              <Text
+                style={[
+                  screenStyles.textButtonLabel,
+                  { color: palette.blue, fontFamily: fonts.semibold },
+                ]}
+              >
+                {usesRecoveryCode ? t("mobileUseAuthenticator") : t("mobileUseRecoveryCode")}
               </Text>
             </Pressable>
           )}
