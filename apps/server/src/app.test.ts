@@ -554,7 +554,8 @@ describe("logs", () => {
       expect((await beat(site, "!")).status).toBe(400);
       expect((await beat("https://elsewhere.example", "tab123456")).status).toBe(403);
       expect(requests()).toContain('"status":400');
-      expect(requests()).toContain('"status":403');
+      // A check refused it before its route, and the log still names the route.
+      expect(requests()).toContain('"route":"/v1/widget/:key/beat","status":403');
     } finally {
       await database.drop();
     }

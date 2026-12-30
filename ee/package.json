@@ -7,7 +7,7 @@
   "dependencies": {
     "@hono/zod-openapi": "^1.7.0",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^5.0.6",
     "pino": "^10.4.0"
   },
   "devDependencies": {

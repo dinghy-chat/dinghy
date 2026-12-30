@@ -500,9 +500,7 @@ export async function testEmailCommand([to]: string[]): Promise<number> {
     return 0;
   } catch (error) {
     console.error(`No email was sent. ${error instanceof Error ? error.message : String(error)}`);
-    console.error(
-      "Check SMTP_URL and MAIL_FROM in .env. Port 465 needs smtps://, and many hosts block port 25.",
-    );
+    console.error("Check SMTP_URL and MAIL_FROM in .env. Many hosts block port 25.");
     return 1;
   }
 }
