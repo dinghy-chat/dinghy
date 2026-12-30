@@ -129,6 +129,18 @@ test("a team sees how to move from its old tool with no lost link", async ({ bro
   await tab(owner, "Move from your old tool").click();
   await expect(point.getByText("Finish the steps above first.")).toBeVisible();
   await expect(point.getByText("CNAME record")).toHaveCount(0);
+  // The same for a domain that was the team's all along, while Dinghy still compares its pages.
+  await server.owner.update(helpCenter).set({ formerOrigin: null });
+  await server.owner.update(helpOldPage).set({ problems: null, checkedAt: new Date() });
+  await owner.reload();
+  await tab(owner, "Move from your old tool").click();
+  await expect(owner.getByText("Your addresses stay the same")).toBeVisible();
+  await expect(point.getByText("CNAME record")).toHaveCount(0);
+  await server.owner.update(helpOldPage).set({ problems: [] });
+  await expect(point.getByText("CNAME record")).toBeVisible();
+  await server.owner.update(helpCenter).set({ formerOrigin: "https://acme.crisp.help" });
+  await server.owner.update(helpOldPage).set({ problems: ["not_forwarded"] });
+  await owner.reload();
 
   await tab(owner, "Settings").click();
   await expect(owner.getByText("CNAME record")).toHaveCount(0);
@@ -204,10 +216,10 @@ test("several images go in side by side, and Save waits for them", async ({ brow
     const at = box.value.indexOf("Uploading Second");
     box.setSelectionRange(at, at + "Uploading Second".length);
   });
-  await text.pressSequentially("The button");
+  await text.pressSequentially("Press [OK]");
   release();
   await expect(text).toHaveValue(
-    /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[The button\]\(image:[0-9a-f-]+\) And more\.$/,
+    /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[Press \[OK\]\]\(image:[0-9a-f-]+\) And more\.$/,
   );
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByRole("button", { name: "Edit Two pictures" })).toBeVisible();

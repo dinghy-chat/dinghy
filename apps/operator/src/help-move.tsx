@@ -169,7 +169,7 @@ export function MoveTab({
       )}
     </Step>
   );
-  const isForwarding = former === null || (isChecked && forwarded > 0);
+  const isForwarding = isChecked && (former === null || forwarded > 0);
   const switchSteps = domain !== null && (
     <>
       {publishStep}

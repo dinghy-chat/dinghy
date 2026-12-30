@@ -595,7 +595,7 @@ describe("images", () => {
     );
   });
 
-  test("an image leaves with the last article that shows it, after a day", async () => {
+  test("an image that leaves its last article stays 7 days, for an editor that still shows it", async () => {
     const { space, boss, base, add, done } = await team();
     const upload = async () => {
       const answer = await app.request(`${base}/help-center/images`, {
@@ -605,19 +605,36 @@ describe("images", () => {
       });
       return ((await answer.json()) as { markdown: string }).markdown;
     };
-    const [old, fresh] = [await upload(), await upload()];
+    const [taken, deleted, forgotten] = [await upload(), await upload(), await upload()];
     const { helpImage } = await import("../db/schema.ts");
-    const { id } = await add("Steps", `![a](${old}) ![b](${fresh})`);
+    const { id } = await add("Steps", `![a](${taken})`);
+    const { id: other } = await add("More", `![b](${deleted})`);
+    const age = () =>
+      owner
+        .update(helpImage)
+        .set({ createdAt: new Date(Date.now() - 8 * 86_400_000), checkedAt: new Date() })
+        .where(eq(helpImage.workspaceId, space.id));
+    const [finder, db] = [database.connect("worker").db, database.connect("app").db];
+    const left = async () => {
+      await dropAbandonedImages(finder, db);
+      const rows = await owner
+        .select({ id: helpImage.id })
+        .from(helpImage)
+        .where(eq(helpImage.workspaceId, space.id));
+      return rows.map((row) => `image:${row.id}`).sort();
+    };
+    await age();
+    await done("PATCH", `articles/${id}`, { body: "No image." });
+    await done("DELETE", `articles/${other}`);
+    expect(await left()).toEqual([taken, deleted, forgotten].sort());
+    // A translation that was open all along still shows one.
+    await add("Schritte", `![a](${taken})`);
+    await age();
     await owner
       .update(helpImage)
-      .set({ createdAt: new Date(Date.now() - 31 * 86_400_000) })
-      .where(eq(helpImage.id, old.slice("image:".length)));
-    await done("PATCH", `articles/${id}`, { body: "No image." });
-    const left = await owner
-      .select({ id: helpImage.id })
-      .from(helpImage)
+      .set({ checkedAt: null })
       .where(eq(helpImage.workspaceId, space.id));
-    expect(left.map((row) => `image:${row.id}`)).toEqual([fresh]);
+    expect(await left()).toEqual([taken]);
   });
 
   test("an image of up to 5 MB fits, and a larger one gets a clear answer", async () => {
@@ -641,7 +658,7 @@ describe("images", () => {
     expect(await refused.json()).toMatchObject({ error: { code: "too_large" } });
   });
 
-  test("an image that never got into an article goes after 30 days", async () => {
+  test("an image that never got into an article goes after 7 days", async () => {
     const { space, base, boss, add } = await team();
     const send = async () => {
       const answer = await app.request(`${base}/help-center/images`, {
@@ -653,11 +670,11 @@ describe("images", () => {
     };
     const [shown, abandoned, young] = [await send(), await send(), await send()];
     await add("Refunds", `![Button](${shown})`);
-    const monthOld = [shown, abandoned].map((one) => one.replace("image:", ""));
+    const weekOld = [shown, abandoned].map((one) => one.replace("image:", ""));
     await owner
       .update(helpImage)
-      .set({ createdAt: new Date(Date.now() - 31 * 86_400_000) })
-      .where(inArray(helpImage.id, monthOld));
+      .set({ createdAt: new Date(Date.now() - 8 * 86_400_000) })
+      .where(inArray(helpImage.id, weekOld));
     const [finder, db] = [database.connect("worker").db, database.connect("app").db];
     await dropAbandonedImages(finder, db);
     const left = await owner

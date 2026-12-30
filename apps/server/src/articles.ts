@@ -26,7 +26,7 @@ import {
 import { Locale } from "./help/addresses.ts";
 import { baseOf, type HelpHosts, lockHelpCenter, readCenter } from "./help/center.ts";
 import { givePaths, imageIdsIn, noteDeleted } from "./help/content.ts";
-import { dropUnusedImages } from "./help/images.ts";
+import { renewImages } from "./help/images.ts";
 import { boundedText, textWithoutNul } from "./inputs.ts";
 import type { Live } from "./live.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
@@ -496,9 +496,11 @@ export async function changeArticle(
     .where(and(eq(article.workspaceId, workspaceId), eq(article.id, articleId)));
   if (words.body !== undefined) {
     const shown = new Set(imageIdsIn(words.body));
-    if (imageIdsIn(known.body).some((id) => !shown.has(id))) {
-      await dropUnusedImages(tx, workspaceId);
-    }
+    await renewImages(
+      tx,
+      workspaceId,
+      imageIdsIn(known.body).filter((id) => !shown.has(id)),
+    );
   }
   await givePaths(tx, workspaceId);
   return { id: articleId };
@@ -591,7 +593,7 @@ export function registerArticleRoutes(app: App, db: Database, live: Live, hosts:
         .returning({ body: article.body, sourceId: article.sourceId, path: article.path });
       if (deleted === undefined) return null;
       await noteDeleted(tx, id, [deleted]);
-      if (imageIdsIn(deleted.body).length > 0) await dropUnusedImages(tx, id);
+      await renewImages(tx, id, imageIdsIn(deleted.body));
       return { ok: true as const };
     });
     return outcome === null ? c.json(NOT_FOUND, 404) : c.json(outcome, 200);

@@ -1,7 +1,7 @@
 import type { Document, Element } from "domhandler";
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { articleHtml, parseArticle } from "../../../../packages/widget/src/article-markdown.ts";
-import { type HelpPageProblem, helpCenter, helpOldPage } from "../db/schema.ts";
+import { type HelpPageProblem, helpOldPage } from "../db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
 import { createImportHttp, type Transport } from "../imports/http.ts";
 import { type ImportHttp, RetryLater, SourceError } from "../imports/source.ts";
@@ -113,14 +113,14 @@ async function pageAt(
   locales: string[],
   path: string,
 ): Promise<PageHere | null> {
-  const home = homeNamedBy(path);
-  if (path === "/" || (home !== null && locales.includes(home))) return { article: null, to: null };
+  const isHome = (at: string) => at === "/" || locales.includes(homeNamedBy(at) ?? "");
+  if (isHome(path)) return { article: null, to: null };
   let to: string | null = null;
   let found = await findPage(tx, center.workspaceId, path, center.defaultLocale);
   for (let forwards = 0; found?.kind === "redirect" && forwards < FORWARDS_MAX; forwards += 1) {
     to = found.to;
-    // A page of another site has nothing here to compare.
-    if (!to.startsWith("/")) return { article: null, to };
+    // A home page and a page of another site have nothing here to compare.
+    if (!to.startsWith("/") || isHome(to)) return { article: null, to };
     found = await findPage(tx, center.workspaceId, to, center.defaultLocale);
   }
   if (found === null || found.kind === "redirect") return null;
@@ -215,35 +215,36 @@ const claimPages = (tx: Transaction, workspaceId: string) =>
           .for("update", { skipLocked: true })})`,
       ),
     )
-    .returning({ path: helpOldPage.path });
+    // As text, because a date in JavaScript drops the microseconds.
+    .returning({ path: helpOldPage.path, claimedAt: sql<string>`${helpOldPage.checkedAt}::text` });
 
 async function checkWorkspace(db: Database, http: ImportHttp, workspaceId: string) {
   const claimed = await withWorkspace(db, workspaceId, async (tx) => {
-    const center = await readCenter(tx, workspaceId);
+    // Before the settings: a change of the domain after this ends the claim, and one before it shows.
     const pages = await claimPages(tx, workspaceId);
+    const center = await readCenter(tx, workspaceId);
     return center === null ? null : { center, pages, locales: await localesOf(tx, center) };
   });
   if (claimed === null) return;
   const { center, pages, locales } = claimed;
-  const waiting = pages.map((page) => page.path);
   const work = async () => {
-    for (let path = waiting.shift(); path !== undefined; path = waiting.shift()) {
+    for (let page = pages.shift(); page !== undefined; page = pages.shift()) {
+      const { path, claimedAt } = page;
       try {
         const problems = await checkPage(db, http, center, locales, path);
-        await withWorkspace(db, workspaceId, async (tx) => {
-          // A change of the domain has every page checked again, so what this one saw is void. The
-          // lock waits for such a change to end.
-          const [now] = await tx
-            .select({ hostname: helpCenter.hostname, formerOrigin: helpCenter.formerOrigin })
-            .from(helpCenter)
-            .where(eq(helpCenter.workspaceId, workspaceId))
-            .for("share");
-          if (now?.hostname !== center.hostname || now.formerOrigin !== center.formerOrigin) return;
-          await tx
+        // A new check, such as after a change of the domain, ends this claim. What it saw is void.
+        await withWorkspace(db, workspaceId, (tx) =>
+          tx
             .update(helpOldPage)
             .set({ problems })
-            .where(and(eq(helpOldPage.workspaceId, workspaceId), eq(helpOldPage.path, path)));
-        });
+            .where(
+              and(
+                eq(helpOldPage.workspaceId, workspaceId),
+                eq(helpOldPage.path, path),
+                sql`${helpOldPage.checkedAt} = ${claimedAt}::timestamptz`,
+              ),
+            ),
+        );
       } catch (error) {
         // The old help center asked to wait. These come again after RETRY_AFTER.
         if (error instanceof RetryLater) return;

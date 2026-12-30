@@ -112,9 +112,9 @@ Dinghy imports a help center from Crisp, Intercom and Zendesk: articles, categor
 
 ### Import it
 
-Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited or deleted here as they are.
+Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited or deleted here as they are. A draft that you move to another folder in Crisp comes in a second time, because Crisp gives it a new ID and it has no address yet.
 
-Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. Intercom does not say who can read an article, so Dinghy opens its public page. Without the article's text on that page, it comes in as a draft too. An article that is already public here stays as it is, and the import names it.
+Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. Intercom does not say who can read an article, so Dinghy opens its public page. If that page does not show every word of the article, or the article has fewer than 5 words, it comes in as a draft too. Dinghy checks each language on its own. An article that is already public here stays as it is, and the import names it.
 
 The import lists what it left out, such as an article over 200,000 characters or with no text.
 
@@ -155,7 +155,7 @@ Your DNS stays as it is. **Move from your old tool** shows these steps:
 - If the old tool does not give an article's address, the article gets a new one. The report counts these.
 - The design is Dinghy's. Colored text, custom HTML and scripts do not come along.
 - Files that an article links to, such as a PDF, stay at the old tool. The import lists those articles, so you can host the files before you leave.
-- Nobody can promise your exact rankings. Google decides, and a new design can move them. Dinghy keeps the addresses and the content the same, and its report shows which pages differ.
+- Nobody can promise your exact rankings. Google decides, and a new design can move them. Dinghy keeps each address that the old tool gives and copies the text and images. Its report shows which pages differ.
 
 ## For AI agents and search engines
 

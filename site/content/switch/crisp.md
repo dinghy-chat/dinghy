@@ -88,7 +88,7 @@ Dinghy imports your help center from Crisp: articles, categories, languages, ima
 6. Replace the domain's DNS record with the CNAME record Dinghy shows, then check that your domain opens the new help center. To go back, restore the old record. Leave the domain set up in Crisp so you can.
 7. If your old address was on Crisp's domain, check the old addresses again after the switch, because Crisp can stop its forwards when the domain leaves it. Keep Crisp active for a year if you can.
 
-Nobody can promise the same rankings, because Google decides them. Dinghy keeps the addresses and the content the same, and its report shows which pages differ. Dinghy also brings the redirects you made in Crisp. A help center that asks for a password or an account comes in as drafts, and you choose what to publish. See [Help center](/docs/help-center#move-from-another-tool) for every step.
+Nobody can promise the same rankings, because Google decides them. Dinghy keeps each address that the old tool gives and copies the text and images. Its report shows which pages differ. Dinghy also brings the redirects you made in Crisp. A help center that asks for a password or an account comes in as drafts, and you choose what to publish. See [Help center](/docs/help-center#move-from-another-tool) for every step.
 
 ## Questions
 

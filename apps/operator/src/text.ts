@@ -559,7 +559,7 @@ const en = {
   helpStepDomainText: "Add a domain of yours in the settings, such as help.acme.com.",
   helpStepConnect: "Connect {domain} in {tool}",
   helpStepConnectText:
-    "Do this in {tool} while your help center is still there. {host} then forwards to {domain}. When it's connected, check the addresses again below.",
+    "Do this in {tool} while your help center is still there. {tool} can then forward {host} to {domain}. When it's connected, check the addresses again below.",
   helpStepConnectLink: "How to connect a domain in {tool}",
   helpStepWait: "Wait for Google",
   helpStepWaitText:

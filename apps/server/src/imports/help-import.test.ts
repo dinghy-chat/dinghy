@@ -306,8 +306,7 @@ describe("a help center from Crisp", () => {
     const { space, start, job, call } = await team();
     await start(body(id));
     await runAll();
-    const before = await articlesOf(space.id);
-    const [refund, pay] = before;
+    const [refund, pay] = await articlesOf(space.id);
     expect((await call("DELETE", `/articles/${pay?.id}`)).status).toBe(200);
     const french = await owner
       .select()
@@ -330,22 +329,42 @@ describe("a help center from Crisp", () => {
     const { id: again } = await start(body(id));
     await runAll();
     const after = await articlesOf(space.id);
+    // A draft has no address, so nothing says that it is the same one.
     expect(after.map((row) => row.title)).toEqual([
       "Get a refund",
+      "Our plan",
       "Our plan",
       "Se faire rembourser",
     ]);
     // The same row, so its address and its links stay.
     expect(after[0]).toMatchObject({ id: refund?.id, path: refund?.path });
     expect(after[0]?.sourceId).toContain("en/articles/money/refunds.md");
-    // A draft has no address, and its words tell that it is the same one.
-    expect(after[1]?.id).toBe(before[2]?.id);
     expect((await job(again)).skipped).toEqual(
       expect.arrayContaining([
         { name: "How to pay", reason: "deleted_here" },
         { name: "Facturation", reason: "deleted_here" },
       ]),
     );
+  });
+
+  it("keeps drafts with the same words apart", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    const help = `https://api.crisp.chat/v1/website/${id}/helpdesk/tree`;
+    const draft = { title: "To do", state: { published: false } };
+    for (const path of ["en/articles/billing/plan.md", "fr/articles/facturation/rembourser.md"]) {
+      routes.set(`${help}/metadata/${path}`, data(draft));
+      routes.set(`${help}/content/${path}`, data({ content: "Write this." }));
+    }
+    routes.set(`${help}/alternates/en/articles/billing/refunds.md`, data({}));
+    routes.set(`${help}/alternates/fr/articles/facturation/rembourser.md`, data({}));
+    const { space, start } = await team();
+    for (let run = 0; run < 2; run += 1) {
+      await start(body(id));
+      await runAll();
+      const drafts = (await articlesOf(space.id)).filter((row) => row.title === "To do");
+      expect(drafts.map((row) => row.locale).sort()).toEqual(["en", "fr"]);
+    }
   });
 
   it("keeps the copy here when an article is now empty or too long, and brings the rest", async () => {
@@ -656,12 +675,20 @@ describe("the check of the old addresses", () => {
         redirect("/en/article/older/", "/en/article/old-words/"),
         redirect("/en/article/lost/", "/en/article/lost-too/"),
         redirect("/en/article/lost-too/", "/en/article/nowhere/"),
+        redirect("/en/article/welcome/", "/en/"),
       ]);
     const page = (path: string) => ({ workspaceId: space.id, path, title: path });
-    await owner.insert(helpOldPage).values([page("/en/article/older/"), page("/en/article/lost/")]);
+    await owner
+      .insert(helpOldPage)
+      .values([
+        page("/en/article/older/"),
+        page("/en/article/lost/"),
+        page("/en/article/welcome/"),
+      ]);
     const refund = oldPage("en", "Get a refund", OLD_REFUNDS);
     routes.set("https://help.acme.test/en/article/older/", refund);
     routes.set("https://help.acme.test/en/article/lost/", refund);
+    routes.set("https://help.acme.test/en/article/welcome/", refund);
     await checkAll();
     expect((await report(call)).pages.map(({ path, problems }) => [path, problems])).toEqual([
       ["/en/article/lost/", ["missing"]],
@@ -696,6 +723,33 @@ describe("the check of the old addresses", () => {
     // Checked again with the new domain, to which nothing forwards yet.
     expect(page?.problems).toEqual(["not_forwarded"]);
     expect((await report(call)).forwarded).toBe(0);
+  });
+
+  it("keeps the result of the newest check when an earlier one ends after it", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    crispPages("https://help.acme.test");
+    const { space, start, call } = await team();
+    await start(body(id));
+    await runAll();
+    const path = "/en/article/how-to-pay-2abc/";
+    const url = `https://help.acme.test${path}`;
+    const answer = routes.get(url) as ToolAnswer;
+    let isFirst = true;
+    routes.set(url, async () => {
+      if (!isFirst) return answer;
+      isFirst = false;
+      // The team fixes the page and checks again, while this check still has the old answer.
+      expect((await call("POST", "/help-center/old-pages/check")).status).toBe(200);
+      await checkAll();
+      return oldPage("en", "Another title", "<p>By card.</p>");
+    });
+    await checkAll();
+    const [page] = await owner
+      .select()
+      .from(helpOldPage)
+      .where(and(eq(helpOldPage.workspaceId, space.id), eq(helpOldPage.path, path)));
+    expect(page?.problems).toEqual([]);
   });
 
   it("waits when the old help center asks for it", async () => {
@@ -878,7 +932,7 @@ describe("a help center from Intercom", () => {
     const refund = {
       id: "5",
       title: "Get a refund",
-      body: "<p>In 5 days.</p>",
+      body: "<p>The money comes in 5 days.</p>",
       state: "published",
       url: `${at}/en/articles/5-get-a-refund`,
       parent_ids: [1, 2],
@@ -899,6 +953,13 @@ describe("a help center from Intercom", () => {
                 state: "draft",
                 url: `${at}/fr/articles/5-se-faire-rembourser`,
               },
+              de: {
+                type: "article_content",
+                title: "Geld zurück",
+                body: "<p>Das Geld kommt in 5 Tagen.</p>",
+                state: "published",
+                url: `${at}/de/articles/5-geld-zuruck`,
+              },
             },
           },
         ],
@@ -913,8 +974,10 @@ describe("a help center from Intercom", () => {
     });
     answers.set(
       `${at}/en/articles/5-get-a-refund`,
-      text("<html lang='en'><h1>Get a refund</h1><p>In 5 days.</p></html>"),
+      text("<html lang='en'><h1>Get a refund</h1><p>The money comes in 5 days.</p></html>"),
     );
+    // Everyone can read the English one, which says nothing about the German one.
+    answers.set(`${at}/de/articles/5-geld-zuruck`, text("<html><h1>Anmelden</h1></html>"));
     const { items } = await readAllPages(
       intercomSource,
       { workspaceId: "ws", token: "token" },
@@ -937,28 +1000,43 @@ describe("a help center from Intercom", () => {
         "fr/collection/2",
         false,
       ],
+      ["helpArticle", "de", "Geld zurück", "/de/articles/5-geld-zuruck", "de/collection/2", false],
     ]);
   });
 
   it.each([
-    ["https://www.acme.test/en", "https://www.acme.test/en"],
-    ["https://help.acme.test/en/", "https://help.acme.test"],
-  ])("tells a folder with a language's name from a language, at %s", async (url, address) => {
-    const answers: ToolRoutes = new Map();
-    const api = "https://api.intercom.io/help_center";
-    answers.set(`${api}/help_centers`, { json: { data: [{ id: "9", url, locales: ["en"] }] } });
-    const first = { id: "1", name: "Billing", url: `${address}/en/collections/1-billing` };
-    answers.set(`${api}/collections?page=1&per_page=100`, { json: { data: [first] } });
-    answers.set("https://api.intercom.io/articles?page=1&per_page=10", { json: { data: [] } });
-    const { items } = await readAllPages(
-      intercomSource,
-      { workspaceId: "ws", token: "token" },
-      ["helpCenter"],
-      fakeTool(answers),
-    );
-    expect(items[0]).toMatchObject({ url: address, isToolAddress: false });
-    expect(items.at(-1)).toMatchObject({ path: "/en/collections/1-billing" });
-  });
+    ["https://www.acme.test/en", "https://www.acme.test/en", ["collections"]],
+    ["https://help.acme.test/en/", "https://help.acme.test", ["collections"]],
+    ["https://help.acme.test/en", "https://help.acme.test", ["articles"]],
+    // With nothing to tell, a DNS record must not move the whole site.
+    ["https://www.acme.test/en", "https://www.acme.test/en", []],
+  ])(
+    "tells a folder with a language's name from a language, at %s (%s, %j)",
+    async (url, address, parts) => {
+      const answers: ToolRoutes = new Map();
+      const api = "https://api.intercom.io/help_center";
+      answers.set(`${api}/help_centers`, { json: { data: [{ id: "9", url, locales: ["en"] }] } });
+      const listOf = (part: string) => ({
+        json: {
+          data: parts.includes(part)
+            ? [{ id: "1", name: "Billing", url: `${address}/en/${part}/1-billing` }]
+            : [],
+        },
+      });
+      answers.set(`${api}/collections?page=1&per_page=100`, listOf("collections"));
+      answers.set("https://api.intercom.io/articles?page=1&per_page=10", listOf("articles"));
+      const { items } = await readAllPages(
+        intercomSource,
+        { workspaceId: "ws", token: "token" },
+        ["helpCenter"],
+        fakeTool(answers),
+      );
+      expect(items[0]).toMatchObject({ url: address, isToolAddress: false });
+      expect(items.slice(2).map((item) => "path" in item && item.path)).toEqual(
+        parts.map((part) => `/en/${part}/1-billing`),
+      );
+    },
+  );
 
   it("reads one in a folder of the team's site, and keeps what only some people may read a draft", async () => {
     const id = randomUUID().replaceAll("-", "");
@@ -986,7 +1064,7 @@ describe("a help center from Intercom", () => {
           data: ["Get a refund", "For partners"].map((title, index) => ({
             id: String(index + 5),
             title,
-            body: `<p>Read <a href="${at}/en/articles/5-page">this</a>.</p>`,
+            body: `<p>Read <a href="${at}/en/articles/5-page">this</a> before you ask.</p>`,
             state: "published",
             url: `${at}/en/articles/${index + 5}-page`,
           })),
@@ -996,7 +1074,9 @@ describe("a help center from Intercom", () => {
       routes.set(api + path, { json });
     }
     routes.set(at, text("<html></html>"));
-    const publicPage = text("<html><h1>Get a refund</h1><p>Read <a>this</a>.</p></html>");
+    const publicPage = text(
+      "<html><h1>Get a refund</h1><p>Read <a>this</a> before you ask.</p></html>",
+    );
     routes.set(`${at}/en/articles/5-page`, publicPage);
     // Someone with no account gets the sign-in page.
     const signIn = text("<html><h1>Sign in to read this article</h1></html>");
@@ -1061,6 +1141,8 @@ describe("a help center from Intercom", () => {
       { status: 302, location: `${at}/login?next=/en/articles/5-page` },
       // The copy that is public here says nothing about the old one.
       text(`${own}<script src="/_/site.js?v=1"></script>`),
+      // A part of the text is for some people only.
+      text(own.replace("discount is 40 percent", "discount")),
     ]) {
       routes.set(`${at}/en/articles/5-page`, answer);
       const { id: again } = await start(body);
@@ -1076,5 +1158,51 @@ describe("a help center from Intercom", () => {
     await start(body);
     await runAll();
     expect((await articlesOf(space.id))[1]?.body).toContain("partners");
+
+    // Now for some people only, with a new address, and then also with no text.
+    const change = (content: string, page: string) =>
+      routes.set(list, {
+        json: {
+          data: [
+            {
+              id: "5",
+              title: "Get a refund",
+              body: content,
+              state: "published",
+              url: `${at}/en/articles/${page}`,
+            },
+            // Its title is all it says, as a sign-in page does.
+            {
+              id: "7",
+              title: "Sign in",
+              body: "<img src='https://a.test/b.png'>",
+              state: "published",
+              url: `${at}/en/articles/7-sign-in`,
+            },
+          ],
+        },
+      });
+    routes.set(`${at}/en/articles/7-sign-in`, text("<html><h1>Sign in</h1></html>"));
+    change("<p>These words are for partners only.</p>", "5-new-name");
+    routes.set(`${at}/en/articles/5-new-name`, signIn);
+    const { id: renamed } = await start(body);
+    await runAll();
+    expect((await job(renamed)).skipped).toEqual(
+      expect.arrayContaining([
+        { name: "Get a refund", reason: "stays_public" },
+        { name: "Sign in", reason: "not_public" },
+      ]),
+    );
+    expect(
+      (await app.request(`/help/${slug}/en/articles/5-new-name`)).headers.get("location"),
+    ).toBe(`${at}/en/articles/5-page`);
+    expect((await articlesOf(space.id)).at(-1)).toMatchObject({
+      title: "Sign in",
+      publishedAt: null,
+    });
+    change("", "5-new-name");
+    const { id: emptied } = await start(body);
+    await runAll();
+    expect((await job(emptied)).skipped).toContainEqual({ name: "Get a refund", reason: "empty" });
   });
 });

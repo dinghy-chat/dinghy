@@ -54,19 +54,20 @@ function applyEdit(area: HTMLTextAreaElement, { from, to, insert, select }: Text
  * person now writes. Without the focus it stays without, because the person may be in another field.
  */
 function replaceMark(area: HTMLTextAreaElement, id: number, next: (words: string) => string) {
-  const found = new RegExp(`!\\[([^\\]]*)\\]\\(#upload-${id}\\)`).exec(area.value);
-  if (found === null) return;
-  const [mark, words = ""] = found;
-  const from = found.index;
-  const to = from + mark.length;
-  const insert = next(words);
+  // The person may write brackets in the description, so the mark's end is found first.
+  const end = `](#upload-${id})`;
+  const wordsEnd = area.value.indexOf(end);
+  const from = area.value.lastIndexOf("![", wordsEnd);
+  if (wordsEnd < 0 || from < 0) return;
+  const to = wordsEnd + end.length;
+  const insert = next(area.value.slice(from + "![".length, wordsEnd));
   if (document.activeElement !== area) {
     area.setRangeText(insert, from, to, "preserve");
     area.dispatchEvent(new Event("input", { bubbles: true }));
     return;
   }
   const moved = (at: number) =>
-    at <= from ? at : at >= to ? at + insert.length - mark.length : from + insert.length;
+    at <= from ? at : at >= to ? at + insert.length - (to - from) : from + insert.length;
   const select: [number, number] = [moved(area.selectionStart), moved(area.selectionEnd)];
   applyEdit(area, { from, to, insert, select });
 }

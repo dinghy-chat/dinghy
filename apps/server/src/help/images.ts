@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { helpImage, storageDeletion } from "../db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
@@ -77,13 +77,26 @@ export async function keepImage(
  * Until then, an image may belong to an article that someone still writes, in a tab open for days.
  * `help_images_due` has the same time.
  */
-const isOld = sql`${helpImage.createdAt} < now() - interval '30 days'`;
+const isOld = sql`${helpImage.createdAt} < now() - interval '7 days'`;
 
 /**
- * Deletes the images that no article shows. Call it after a change that took an image out of an
- * article.
+ * Counts images as new from now. Call it for the ones that a change took out of an article, because
+ * someone may still write a translation that shows them. The worker deletes them later.
  */
-export async function dropUnusedImages(tx: Transaction, workspaceId: string): Promise<void> {
+export async function renewImages(
+  tx: Transaction,
+  workspaceId: string,
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  await tx
+    .update(helpImage)
+    .set({ createdAt: sql`now()`, checkedAt: null })
+    .where(and(eq(helpImage.workspaceId, workspaceId), inArray(helpImage.id, ids)));
+}
+
+/** Deletes the old images that no article shows. */
+async function dropUnusedImages(tx: Transaction, workspaceId: string): Promise<void> {
   const dropped = await tx
     .delete(helpImage)
     .where(
@@ -108,8 +121,8 @@ export async function dropUnusedImages(tx: Transaction, workspaceId: string): Pr
 const IMAGES_PER_STEP = 1000;
 
 /**
- * Looks once at each image after its first 30 days, and deletes the ones that never got into an article:
- * someone left the editor, or an import stopped.
+ * Looks once at each image 7 days after it came or left an article, and deletes the ones that no
+ * article shows.
  */
 export async function dropAbandonedImages(finder: Database, db: Database): Promise<void> {
   const due = await finder.execute<{ workspace_id: string }>(
