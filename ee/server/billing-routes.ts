@@ -83,6 +83,8 @@ export function registerBillingRoutes(
             readOnlyAt: subscription.readOnlyAt,
             status: subscription.status,
             activatedAt: subscription.activatedAt,
+            trialEndsAt: subscription.trialEndsAt,
+            firstPaidAt: subscription.firstPaidAt,
             plan: subscription.plan,
           })
           .from(workspace)
@@ -147,6 +149,9 @@ export function registerBillingRoutes(
     );
     if (stored === undefined) throw new Error("A workspace's billing row is missing");
 
+    // A workspace that was ever on had its trial, or paid without one.
+    const hasTrial =
+      current.activatedAt === null && (await client.claimTrial(c.get("operatorId"), id));
     let attempt = stored.attempt;
     let lastSession = "first";
     if (current.customerId !== null) {
@@ -187,7 +192,11 @@ export function registerBillingRoutes(
         attempt += 1;
       }
       if (newest?.status === "open" && newest.url) {
-        if ((newest.metadata?.dinghy_plan ?? "cloud") === plan)
+        // The button said whether a trial starts. An older Checkout may ask for the other thing.
+        if (
+          (newest.metadata?.dinghy_plan ?? "cloud") === plan &&
+          (newest.metadata?.dinghy_trial === "true") === hasTrial
+        )
           return c.json({ url: newest.url }, 200);
         // Only a successful expiry rules out a payment in the other tab.
         await expireCheckout(newest.id);
@@ -195,10 +204,9 @@ export function registerBillingRoutes(
       lastSession = newest?.id ?? "first";
     }
 
-    // A workspace that was ever on had its trial, or paid without one.
-    const hasTrial =
-      current.activatedAt === null && (await client.claimTrial(c.get("operatorId"), id));
     const back = publicUrl.replace(/\/$/, "");
+    // The worker reports the first payment after a trial, so the return page must not.
+    const isFirstPayment = current.trialEndsAt !== null && current.firstPaidAt === null;
     // Requests at the same moment see the same newest session and attempt, so they share a key and
     // Stripe makes one session. An expired session changes the key. Stripe keeps a 5xx under its
     // key, so after a 5xx the attempt moves on, as above. A timeout, a 409 for a create still
@@ -220,6 +228,7 @@ export function registerBillingRoutes(
         "metadata[workspace_id]": id,
         "metadata[dinghy_attempt]": String(attempt),
         "metadata[dinghy_plan]": plan,
+        "metadata[dinghy_trial]": String(hasTrial),
         "subscription_data[metadata][workspace_id]": id,
         // No card for the trial. Without one at its end, Stripe cancels and charges nothing.
         ...(hasTrial && {
@@ -227,7 +236,7 @@ export function registerBillingRoutes(
           "subscription_data[trial_period_days]": String(TRIAL_DAYS),
           "subscription_data[trial_settings][end_behavior][missing_payment_method]": "cancel",
         }),
-        success_url: `${back}/billing/return?workspace=${id}`,
+        success_url: `${back}/billing/return?workspace=${id}${isFirstPayment ? "&first=1" : ""}`,
         cancel_url: `${back}/?workspace=${id}${plan === "cloud" ? "" : `&plan=${plan}`}`,
       },
       `dinghy-checkout-${id}-${lastSession}-${attempt}`,
@@ -249,6 +258,12 @@ export function registerBillingRoutes(
     });
     if (created === null) return c.json(RETRY_LATER, 503);
     const session = z.object({ id: z.string().regex(STRIPE_ID), url: z.url() }).parse(created);
+    // Another workspace took the trial while the create ran, and may have looked for this session
+    // before Stripe had it.
+    if (hasTrial && !(await client.holdsTrial(c.get("operatorId"), id))) {
+      await client.expireOpen(stored.customerId);
+      return c.json(RETRY_LATER, 503);
+    }
     // The owner may have deleted the workspace while the create ran, after its billing was
     // cleared. Nobody may pay for it then.
     if ((await readWorkspace()) === undefined) {

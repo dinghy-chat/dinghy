@@ -1,5 +1,6 @@
 ALTER TYPE "public"."lifecycle_email_kind" ADD VALUE 'first_payment';--> statement-breakpoint
 ALTER TABLE "operator" ADD COLUMN "trial_workspace_id" uuid;--> statement-breakpoint
+ALTER TABLE "operator" ADD COLUMN "trial_moved_from" uuid;--> statement-breakpoint
 ALTER TABLE "operator" ADD COLUMN "trial_closed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "subscription" ADD COLUMN "trial_ends_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "subscription" ADD COLUMN "first_paid_at" timestamp with time zone;--> statement-breakpoint

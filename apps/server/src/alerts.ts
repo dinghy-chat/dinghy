@@ -77,7 +77,7 @@ import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
-import { readTrial, visitorWrote } from "./trial.ts";
+import { readTrial, TRIAL_VISITOR_EMAILS_PER_DAY, visitorWrote } from "./trial.ts";
 import {
   emailRoom,
   emailStopped,
@@ -92,6 +92,7 @@ import {
   visitorAuthorName,
   visitorLetterHtml,
   visitorLetterText,
+  WORKSPACE_EMAILS_PER_DAY,
 } from "./visitor-email.ts";
 import { type VisitorWords, visitorWords } from "./visitor-words.ts";
 import { waitAlertTime } from "./wait-time.ts";
@@ -715,10 +716,13 @@ export type AlertPlan =
       replyTo?: NamedAddress | undefined;
       /** The first and last message a visitor's email carries, which the plan records. */
       carries?: { fromSeq: bigint; toSeq: bigint };
-      /** A visitor's email from a Cloud free trial, which sends a limited number a day. */
-      isFromTrial?: boolean;
     }
-  | { channel: "later"; until: Date };
+  | {
+      channel: "later";
+      until: Date;
+      /** A Cloud free trial sent its emails of the day. */
+      isTrialFull?: boolean;
+    };
 
 /** The workspace that a visitor's email comes from, as its header shows it. */
 export interface Place {
@@ -766,9 +770,12 @@ export function planDelivery(
       name: written.name,
       logoUrl: imageUrls(options.uploadsOrigin).logo(written.publicKey, written.logoUpdatedAt),
     };
+    // The workspace was suspended or closed while this waited. A read-only one still alerts its
+    // members about their chat with Dinghy's founder.
+    const access = await workspaceAccess(tx, workspaceId);
+    if (access === "suspended" || access === "deleted") return null;
     if (row.visitorId !== null) {
-      // The workspace was suspended or closed while the email waited.
-      if (!writable(await workspaceAccess(tx, workspaceId))) return null;
+      if (!writable(access)) return null;
       const isFromTrial = (await readTrial(tx, workspaceId)) !== null;
       if (isFromTrial && !(await visitorWrote(tx, workspaceId, row.visitorId))) return null;
       const [target] = await tx
@@ -780,21 +787,25 @@ export function planDelivery(
       if (row.channel === "email" && target?.delay === 0) return null;
       if (target === undefined || target.email === null) return null;
       const recipientHash = emailAddressHash(target.email);
-      const room = await emailRoom(tx, workspaceId, recipientHash);
+      const perDay = isFromTrial ? TRIAL_VISITOR_EMAILS_PER_DAY : WORKSPACE_EMAILS_PER_DAY;
+      const room = await emailRoom(tx, workspaceId, recipientHash, perDay);
       // The chat has a reply that is skipped, unless the visitor has only email.
       const canSkip = row.channel === "transcript" || !target.isEmailOnly;
       if (room?.isAddressFull && canSkip) return null;
-      if (room !== null) return { channel: "later", until: room.until };
+      if (room !== null) {
+        const isTrialFull = isFromTrial && !room.isAddressFull;
+        return { channel: "later", until: room.until, isTrialFull };
+      }
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
-          ? await transcriptPlan(tx, row, row.visitorId, from, options)
+          ? await transcriptPlan(tx, row, row.visitorId, from, options, isFromTrial)
           : await replyEmailPlan(tx, row, row.visitorId, from, options, isFromTrial);
       if (plan?.channel !== "email") return plan;
       if (plan.carries !== undefined) {
         await recordCoverage(tx, row, plan.carries, recipientHash);
       }
-      return { ...plan, isFromTrial };
+      return plan;
     }
     const threadUrl = new URL(threadPath(workspaceId, conversationId), publicUrl).href;
     const handoff = await handoffNote(tx, workspaceId, row.eventSeq);

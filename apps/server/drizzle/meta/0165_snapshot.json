@@ -5499,6 +5499,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "trial_moved_from": {
+          "name": "trial_moved_from",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "trial_closed_at": {
           "name": "trial_closed_at",
           "type": "timestamp with time zone",

@@ -37,7 +37,6 @@ import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
 import type { Push } from "./push.ts";
-import { createRateLimit } from "./rate-limit.ts";
 import { rollUpHours } from "./site-hours.ts";
 import {
   type ClaimedDeletion,
@@ -49,7 +48,7 @@ import {
 import type { TelegramBot } from "./telegram-bot.ts";
 import { pruneReports, sendDueReport } from "./telemetry.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
-import { TRIAL_DAY_SECONDS, TRIAL_VISITOR_EMAILS_PER_DAY, trialEmailsWait } from "./trial.ts";
+import { trialEmailsWait } from "./trial.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
 import { alertLongWaits } from "./wait-alerts.ts";
@@ -260,7 +259,6 @@ export function startWorker({
     inboundDomain,
   });
   const noticeCloud = cloudNotice(cloud, db, logger);
-  const rateLimit = createRateLimit(valkey ?? null, logger);
   const removalStep = removalWorkerStep({
     db,
     logger,
@@ -322,24 +320,11 @@ export function startWorker({
     if (visitorId !== null) signals.tell(workspaceId, { kind: "receipts", visitorId });
   };
 
-  /**
-   * Counts a trial's email to a visitor. When the day's number is reached, answers the time to send
-   * it, and the inbox and the cloud's admins hear about the first one that waits.
-   */
-  const trialEmailWait = async (workspaceId: string): Promise<Date | null> => {
-    const wait = await rateLimit.hit(
-      "trial-visitor-email",
-      workspaceId,
-      TRIAL_VISITOR_EMAILS_PER_DAY,
-      TRIAL_DAY_SECONDS,
-    );
-    if (wait === null) return null;
-    const until = new Date(Date.now() + wait * 1000);
-    if (await trialEmailsWait(db, workspaceId, until)) {
-      signals.wake(workspaceId, OPERATORS);
-      noticeCloud?.({ kind: "trial_emails_full", workspaceId });
-    }
-    return until;
+  /** The inbox and the cloud's admins hear about a trial's first email that waits. */
+  const tellTrialFull = async (workspaceId: string, until: Date) => {
+    if (!(await trialEmailsWait(db, workspaceId, until))) return;
+    signals.wake(workspaceId, OPERATORS);
+    noticeCloud?.({ kind: "trial_emails_full", workspaceId });
   };
 
   const deliver = async (row: ClaimedDelivery) => {
@@ -358,15 +343,9 @@ export function startWorker({
         inboundDomain,
       });
       if (plan?.channel === "later") {
+        if (plan.isTrialFull) await tellTrialFull(row.workspaceId, plan.until);
         await postponeDelivery(db, row, plan.until);
         return;
-      }
-      if (plan?.channel === "email" && plan.isFromTrial === true) {
-        const until = await trialEmailWait(row.workspaceId);
-        if (until !== null) {
-          await postponeDelivery(db, row, until);
-          return;
-        }
       }
       await finishDelivery(db, row, plan === null ? "skipped" : await send(plan));
       tellReceipts(row);

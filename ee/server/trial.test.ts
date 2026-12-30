@@ -6,10 +6,16 @@ import { pino } from "pino";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type App, createApp } from "../../apps/server/src/app.ts";
 import { type Auth, createAuth } from "../../apps/server/src/auth.ts";
-import { lifecycleEmail, operator, subscription } from "../../apps/server/src/db/schema.ts";
+import {
+  lifecycleEmail,
+  operator,
+  subscription,
+  visitor,
+} from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { createSignals } from "../../apps/server/src/live.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
+import { appendMessage } from "../../apps/server/src/messages.ts";
 import { createTestDatabase, type TestDatabase } from "../../apps/server/test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
 import { signIn } from "../../apps/server/test/operators.ts";
@@ -312,6 +318,90 @@ test("a first charge that fails keeps the trial's limits until a retry clears", 
   ]);
 });
 
+test("the worker finds a retry that cleared, with no webhook, and writes nothing until then", async () => {
+  const trial = await trialWorkspace();
+  later(TRIAL_DAYS * DAY_MS + HOUR_MS);
+  await stripeSays(trial, "past_due");
+  later(DAY_MS);
+  const { revision } = await rowOf(trial.id);
+  await work();
+  expect((await rowOf(trial.id)).revision).toBe(revision);
+  trial.stripeSubscription.status = "active";
+  stripe.settleTrial(trial.stripeSubscription.id);
+  await work();
+  expect(await rowOf(trial.id)).toMatchObject({
+    status: "active",
+    firstPaidAt: clock,
+    paymentFailedAt: null,
+  });
+});
+
+test("an invoice that a coupon settled for $0 keeps the trial's limits", async () => {
+  const trial = await trialWorkspace();
+  mails.length = 0;
+  later(TRIAL_DAYS * DAY_MS + HOUR_MS);
+  stripe.settleTrial(trial.stripeSubscription.id, 0);
+  await stripeSays(trial, "active");
+  await work();
+  expect((await rowOf(trial.id)).firstPaidAt).toBeNull();
+  expect((await billingOf(trial)).state).toBe("active");
+  expect(mails).toEqual([]);
+
+  // The next month has no coupon.
+  later(30 * DAY_MS);
+  stripe.settleTrial(trial.stripeSubscription.id);
+  await work();
+  expect((await rowOf(trial.id)).firstPaidAt).toEqual(clock);
+});
+
+test("subscribing again with a coupon that takes the whole price is no first payment", async () => {
+  const trial = await trialWorkspace();
+  later(TRIAL_DAYS * DAY_MS);
+  await stripeSays(trial, "canceled");
+  await work();
+  const again = await checkout(trial.id, trial);
+  // The worker counts this payment, so the return page does not.
+  expect(again.params?.get("success_url")).toContain("&first=1");
+  stripe.discounts.next = [{ promotion_code: null, source: { coupon: { id: "free" } } }];
+  const paid = stripe.pay(again.id);
+  expect((await deliver(app, stripe.completed(trial.id, paid.id))).status).toBe(200);
+  expect(await rowOf(trial.id)).toMatchObject({ status: "active", firstPaidAt: null });
+});
+
+test("the storage warning names the trial's limit, not the plan's", async () => {
+  const trial = await trialWorkspace("business");
+  mails.length = 0;
+  const visitorId = randomUUID();
+  await owner
+    .insert(visitor)
+    .values({ workspaceId: trial.id, id: visitorId, tokenHash: randomUUID() });
+  await withWorkspace(db, trial.id, (tx) =>
+    appendMessage(
+      tx,
+      trial.id,
+      { kind: "visitor", visitorId },
+      {
+        clientId: randomUUID(),
+        attachment: {
+          type: "image",
+          attachmentId: randomUUID(),
+          storageKey: `${trial.id}/${randomUUID()}`,
+          byteSize: 950_000_000,
+          contentType: "image/png",
+          width: 1,
+          height: 1,
+        },
+      },
+    ),
+  );
+  await owner
+    .update(subscription)
+    .set({ nextUsageCheck: clock })
+    .where(eq(subscription.workspaceId, trial.id));
+  await work();
+  expect(mailsTo(trial.email)[0]?.text).toContain("has used 0.95 GB of its 1 GB");
+});
+
 test("a first charge that never clears closes the workspace after the grace", async () => {
   const trial = await trialWorkspace();
   later(TRIAL_DAYS * DAY_MS);
@@ -360,6 +450,72 @@ test("an account gets 1 trial, whichever workspace it starts in", async () => {
   expect((await meOf(account)).canTry).toBeUndefined();
   const third = await newWorkspace(account);
   expect((await checkout(third.id, account)).isTrial).toBe(false);
+});
+
+test("a Checkout under way when another workspace takes the trial closes itself", async () => {
+  const account = await newAccount();
+  const first = await newWorkspace(account);
+  const second = await newWorkspace(account);
+  // The customer exists already, so the other workspace can look for this one's Checkouts.
+  stripe.expire((await checkout(first.id, account)).id);
+  let used: Awaited<ReturnType<typeof checkout>> | undefined;
+  stripe.hooks.beforeCheckoutCreate = async () => {
+    used = await checkout(second.id, account);
+  };
+  const late = await request(app, "POST", `/v1/operator/workspaces/${first.id}/checkout`, account);
+  expect(late.status).toBe(503);
+  expect(used?.isTrial).toBe(true);
+  const open = [...stripe.sessions.values()].filter(
+    (session) =>
+      !session.expired &&
+      [first.id, second.id].includes(session.params.get("client_reference_id") ?? ""),
+  );
+  expect(open.map((session) => session.id)).toEqual([used?.id]);
+});
+
+test("a move of the trial that stopped halfway is finished before the next Checkout", async () => {
+  const account = await newAccount();
+  const first = await newWorkspace(account);
+  const second = await newWorkspace(account);
+  const left = await checkout(first.id, account);
+  stripe.failures.expire = 1;
+  const move = () => request(app, "POST", `/v1/operator/workspaces/${second.id}/checkout`, account);
+  expect((await move()).status).toBe(500);
+  expect(stripe.sessions.get(left.id)?.expired).toBeUndefined();
+  expect((await checkout(second.id, account)).isTrial).toBe(true);
+  expect(stripe.sessions.get(left.id)?.expired).toBe(true);
+});
+
+test("a trial that Stripe canceled before its first webhook still counts as used", async () => {
+  for (const webhookFirst of [true, false]) {
+    const account = await newAccount();
+    const first = await newWorkspace(account);
+    const started = stripe.startTrial((await checkout(first.id, account)).id, clock);
+    started.status = "canceled";
+    if (webhookFirst) {
+      expect((await deliver(app, stripe.completed(first.id, started.id))).status).toBe(200);
+      expect((await meOf(account)).canTry).toBeUndefined();
+    }
+    const second = await newWorkspace(account);
+    expect((await checkout(second.id, account)).isTrial).toBe(false);
+    expect((await checkout(first.id, account)).isTrial).toBe(false);
+  }
+});
+
+test("an open Checkout that asks for a payment gives way to one with the trial", async () => {
+  const account = await newAccount();
+  const { id } = await newWorkspace(account);
+  const closed = (trialClosedAt: Date | null) =>
+    owner.update(operator).set({ trialClosedAt }).where(eq(operator.email, account.email));
+  await closed(new Date(0));
+  const old = await checkout(id, account);
+  expect(old.isTrial).toBe(false);
+  // As for a Checkout from before the trial existed.
+  await closed(null);
+  const fresh = await checkout(id, account);
+  expect(fresh.isTrial).toBe(true);
+  expect(stripe.sessions.get(old.id)?.expired).toBe(true);
+  expect((await checkout(id, account)).id).toBe(fresh.id);
 });
 
 test("deleting the trial's workspace gives no second trial", async () => {

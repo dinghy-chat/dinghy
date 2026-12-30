@@ -179,7 +179,9 @@ export async function startFakeStripe() {
     if (method === "GET" && path === "/v1/subscriptions") {
       const customer = params.get("customer");
       const data = [...subscriptions.values()].filter(
-        (one) => one.customer === customer && one.status !== "canceled",
+        (one) =>
+          one.customer === customer &&
+          (one.status !== "canceled" || params.get("status") === "all"),
       );
       return [200, { data }];
     }
@@ -442,8 +444,11 @@ export async function startFakeStripe() {
       if (zero !== undefined) Object.assign(zero, { created: start, amount_paid: 0 });
       return subscription;
     },
-    /** Settles the first invoice after a trial, as Stripe does about an hour after its end. */
-    settleTrial(subscriptionId: string) {
+    /**
+     * Settles the first invoice after a trial, as Stripe does about an hour after its end. A coupon
+     * can leave nothing to collect.
+     */
+    settleTrial(subscriptionId: string, amount?: number) {
       const found = subscriptions.get(subscriptionId);
       if (found?.trial_end === undefined) throw new Error(`No trial in ${subscriptionId}`);
       invoices.push({
@@ -452,7 +457,7 @@ export async function startFakeStripe() {
         subscription: subscriptionId,
         created: found.trial_end,
         status: "paid",
-        amount_paid: found.items.data[0].price.unit_amount,
+        amount_paid: amount ?? found.items.data[0].price.unit_amount,
         discounts: [],
       });
     },

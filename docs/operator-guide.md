@@ -504,7 +504,7 @@ To keep the chat after the trial, select **Add a payment method** in **Billing**
 Until the first payment succeeds, the workspace has these limits:
 
 - **Files.** 1 GB, on every plan.
-- **Emails to visitors.** 100 a day, for replies and transcripts. When they are used up, a banner in the inbox says when the next replies go out. Nothing is lost, and visitors see every reply in the chat at once.
+- **Emails to visitors.** 100 a day, for replies and transcripts. A transcript leaves out outbound messages. When they are used up, a banner in the inbox says when the next replies go out. Nothing is lost, and visitors see every reply in the chat at once.
 - **Emails you write first.** None. Campaigns and outbound messages show in the chat on your site. **Also send by email** and **Email if unread after** unlock after the first payment.
 - **Invites.** 10 emails a day.
 

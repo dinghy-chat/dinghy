@@ -19,15 +19,17 @@ import {
   visitor,
   webhook,
   webhookDelivery,
+  widgetSettings,
   workspace,
+  workspaceMember,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import type { Mailer } from "./mailer.ts";
-import { appendMessage } from "./messages.ts";
+import { appendMessage, setConversationStatus } from "./messages.ts";
 import { materializeOutbound } from "./outbound-delivery.ts";
-import { createRateLimit } from "./rate-limit.ts";
 import { DAY_MS } from "./time.ts";
-import { TRIAL_DAY_SECONDS, TRIAL_INVITE_EMAILS_PER_DAY } from "./trial.ts";
+import { queueTranscript } from "./transcripts.ts";
+import { TRIAL_INVITE_EMAILS_PER_DAY, TRIAL_VISITOR_EMAILS_PER_DAY } from "./trial.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -203,6 +205,33 @@ test("a trial emails the team's answers to people who wrote, and leaves out outb
   expect(mails[0]?.text).not.toContain("Our winter sale started");
 });
 
+test("a trial's transcripts leave out outbound messages", async () => {
+  await startTrial();
+  const ada = await addVisitor("ada@example.com");
+  const { conversationId } = (await visitorWrites(ada)).message;
+  await outbound(ada, "Our winter sale started");
+  expect(await queueTranscript(db, space.id, conversationId)).toBe("queued");
+  await sendEmails();
+  expect(mails).toHaveLength(1);
+  expect(mails[0]?.text).toContain("Do you ship to Spain?");
+  expect(mails[0]?.text).not.toContain("Our winter sale started");
+
+  // An outbound message alone is no answer, so closing its chat sends nothing.
+  mails.length = 0;
+  await owner
+    .update(widgetSettings)
+    .set({ transcript: true })
+    .where(eq(widgetSettings.workspaceId, space.id));
+  const ben = await addVisitor("ben@example.com");
+  const chat = (await visitorWrites(ben)).message.conversationId;
+  await outbound(ben, "Our winter sale started");
+  await withWorkspace(db, space.id, (tx) =>
+    setConversationStatus(tx, space.id, chat, "closed", { kind: "operator", operatorId: boss.id }),
+  );
+  await sendEmails();
+  expect(mails).toEqual([]);
+});
+
 test("a trial sends no email to a contact who never wrote, and the first payment allows it", async () => {
   await startTrial();
   const stranger = await addVisitor("stranger@example.com");
@@ -221,15 +250,18 @@ test("a trial sends no email to a contact who never wrote, and the first payment
 
 test("a trial's emails past the day's number wait, and the inbox hears until when", async () => {
   await startTrial();
-  const { conversationId } = (await visitorWrites(await addVisitor("ada@example.com"))).message;
+  const ada = await addVisitor("ada@example.com");
+  const { conversationId } = (await visitorWrites(ada)).message;
   await teamAnswers(conversationId, "Yes");
-  await createRateLimit(valkey, logger).hit(
-    "trial-visitor-email",
-    space.id,
-    1,
-    TRIAL_DAY_SECONDS,
-    100,
-  );
+  // The day's emails, sent to someone else an hour ago.
+  const ben = await addVisitor("ben@example.com");
+  await owner.execute(sql`
+    insert into alert_delivery (workspace_id, conversation_id, message_id, visitor_id, event_seq,
+      channel, recipient_hash, outcome, finished_at)
+    select workspace_id, conversation_id, id, ${ben}, -n, 'email', 'hash-' || n, 'sent',
+      now() - interval '1 hour'
+    from message, generate_series(1, ${TRIAL_VISITOR_EMAILS_PER_DAY}::int) as n
+    where conversation_id = ${conversationId} and author_visitor_id is not null`);
   const lastEvent = () =>
     owner.$count(
       event,
@@ -238,12 +270,12 @@ test("a trial's emails past the day's number wait, and the inbox hears until whe
   const before = await lastEvent();
   await sendEmails();
   expect(mails).toEqual([]);
-  expect(await outcomes()).toEqual([null]);
+  expect((await outcomes()).filter((outcome) => outcome === null)).toHaveLength(1);
   const [row] = await owner
     .select({ until: subscription.trialEmailsWaitUntil })
     .from(subscription)
     .where(eq(subscription.workspaceId, space.id));
-  expect(row?.until?.getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+  expect(row?.until?.getTime()).toBeGreaterThan(Date.now() + 22 * 3_600_000);
   expect(await lastEvent()).toBe(before + 1);
 
   // The first payment ends the limit, and the waiting email goes out at its time.
@@ -264,6 +296,10 @@ test("a suspended workspace sends no waiting email or webhook, also without a tr
     .returning({ id: webhook.id });
   const { conversationId } = (await visitorWrites(await addVisitor("ada@example.com"))).message;
   await teamAnswers(conversationId, "Yes");
+  await owner
+    .update(workspaceMember)
+    .set({ alertEmail: true, alertScope: "all" })
+    .where(eq(workspaceMember.workspaceId, space.id));
   await owner.update(workspace).set({ suspendedAt: new Date() }).where(eq(workspace.id, space.id));
   const hookErrors = async () => {
     const rows = await owner
@@ -278,7 +314,8 @@ test("a suspended workspace sends no waiting email or webhook, also without a tr
     return errors.length === 2 && !errors.includes(null);
   });
   expect(mails).toEqual([]);
-  expect(await outcomes()).toEqual(["skipped"]);
+  // The visitor's reply and the member's alert.
+  expect(await outcomes()).toEqual(["skipped", "skipped"]);
   const stopped = "Dinghy stopped this delivery because the workspace is not active.";
   expect(await hookErrors()).toEqual([stopped, stopped]);
 });

@@ -102,7 +102,7 @@ export function billingState(
       payWith,
     };
   }
-  if (!row.cancelAtPeriodEnd && row.trialEndsAt !== null && row.firstPaidAt === null) {
+  if (!row.cancelAtPeriodEnd && row.status === "trialing" && row.trialEndsAt !== null) {
     return { state: "trial", date: day(row.trialEndsAt), payWith };
   }
   return {
@@ -126,13 +126,13 @@ export function nextStep(row: LifecycleRow, now: Date): Step | null {
       return "read_only";
     }
     // Stripe charges about an hour after the trial ends, and its event for that says nothing new
-    // about the subscription. So the worker asks until the payment settles or fails.
+    // about the subscription. So the worker asks until a payment settles, also after one failed.
     if (
       row.firstPaidAt === null &&
       row.trialEndsAt !== null &&
       now >= row.trialEndsAt &&
       row.status !== null &&
-      PAID.has(row.status)
+      (PAID.has(row.status) || FAILING.has(row.status))
     ) {
       return "check_trial";
     }
@@ -280,7 +280,7 @@ function dueBy(now: Date) {
   const unpaidTrial = and(
     isNull(subscription.firstPaidAt),
     lte(subscription.trialEndsAt, now),
-    inArray(subscription.status, [...PAID]),
+    inArray(subscription.status, [...PAID, ...FAILING]),
   );
   return sql`${subscription.activatedAt} is not null and (
     (${subscription.readOnlyAt} is null and (
@@ -378,7 +378,7 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
       const step = nextStep(row, now);
       // The claim stays, so an unsettled payment is asked about once per claim.
       if (step === "check_trial" && row.subscriptionId !== null) {
-        await billing.apply(null, row.workspaceId, row.subscriptionId);
+        await checkTrial(row.workspaceId, row.subscriptionId, row.status);
       }
       if (step === "read_only") await makeReadOnly(row);
       if (step === "delete") await deleteAfterCheck(row);
@@ -393,6 +393,13 @@ export async function runLifecycle(options: LifecycleOptions): Promise<number> {
   await sendLifecycleEmails({ ...options, now });
   await clearDeletedBilling(db, billing, logger);
   return claimed.length;
+
+  /** Applies only news, because each change wakes the open inboxes and a coupon can last months. */
+  async function checkTrial(workspaceId: string, subscriptionId: string, status: string | null) {
+    const current = await billing.fetchSubscription(subscriptionId);
+    if (current.status === status && !(await billing.hasPayment(subscriptionId))) return;
+    await billing.apply(null, workspaceId, subscriptionId);
+  }
 
   async function makeReadOnly(row: Claimed) {
     // A payment whose webhook never came keeps the workspace, even after a cancellation: the
@@ -808,14 +815,14 @@ async function sendLifecycleEmails({
         case "seats":
         case "storage": {
           if (!plan || plan !== email.plan) return drop(email);
-          const current = await read((tx) => usage(tx, workspaceId, plan, now));
+          const current = await read((tx) => usage(tx, workspaceId, now));
           if (kind === "seats" ? !current.seatWarning : !current.storageWarning) return drop(email);
           message =
             kind === "seats"
               ? draft({ topic: kind, limit: PLANS[plan].operators })
               : draft({
                   topic: kind,
-                  limit: PLANS[plan].storageGB,
+                  limit: current.storageGB,
                   used: String(Math.floor(current.used * 100) / 100),
                 });
           break;

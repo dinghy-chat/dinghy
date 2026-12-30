@@ -65,7 +65,7 @@ import { revokeGrantsOf } from "./oauth-grants.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { DAY_MS, HOUR_SECONDS, MINUTE_MS } from "./time.ts";
-import { readTrial, TRIAL_DAY_SECONDS, TRIAL_INVITE_EMAILS_PER_DAY } from "./trial.ts";
+import { trialInviteWait } from "./trial.ts";
 import { removeTwoFactor, waitingRemoval } from "./two-factor-removal.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
 import { forgetWidgetWorkspaces } from "./workspaces.ts";
@@ -1003,16 +1003,6 @@ export function registerTeamRoutes(
           HOUR_SECONDS,
         ));
       if (wait !== null) return tooManyRequests(c, wait);
-      const isTrial = (await withWorkspace(db, id, (tx) => readTrial(tx, id))) !== null;
-      const trialWait =
-        isTrial &&
-        (await rateLimit.hit(
-          "trial-invite-mail",
-          id,
-          TRIAL_INVITE_EMAILS_PER_DAY,
-          TRIAL_DAY_SECONDS,
-        ));
-      if (trialWait) return tooManyRequests(c, trialWait);
     }
     const token = `${id}.${randomBytes(32).toString("base64url")}`;
     const expiresAt = new Date(Date.now() + INVITE_LIFETIME_MS);
@@ -1043,6 +1033,8 @@ export function registerTeamRoutes(
           ),
         );
       if (member !== undefined) return "member" as const;
+      const trialWait = mailer === undefined ? null : await trialInviteWait(tx, id);
+      if (trialWait !== null) return trialWait;
       // Inviting someone again replaces their invite, so only the newest link works. Two inviters
       // lock different creator rows, so this lock on the address makes the second one wait and
       // revoke the first one's invite.
@@ -1084,6 +1076,7 @@ export function registerTeamRoutes(
     if (created === "forbidden") return c.json(FORBIDDEN, 403);
     if (created === "member") return c.json(INVITEE_IS_MEMBER, 409);
     if (created === "full") return c.json(OPERATOR_LIMIT, 409);
+    if (typeof created === "number") return tooManyRequests(c, created);
     const answer = { id: created.id, email, role, expiresAt: expiresAt.toISOString() };
     // With no mail server, the admin hands the link out, so the answer is the only place it shows.
     if (mailer === undefined) {

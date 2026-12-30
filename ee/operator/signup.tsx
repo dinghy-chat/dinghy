@@ -368,7 +368,14 @@ export function FinishPayment({
 }
 
 /** Stripe sends the browser here. The webhook activates the workspace, usually within seconds. */
-export function BillingReturn({ workspaceId }: { workspaceId: string }) {
+export function BillingReturn({
+  workspaceId,
+  isFirstPayment,
+}: {
+  workspaceId: string;
+  /** The first payment after a trial, which the server counts. */
+  isFirstPayment: boolean;
+}) {
   const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
@@ -383,7 +390,7 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
         (one) => one.workspaceId === workspaceId && one.active && !one.readOnly,
       );
       if (ready) {
-        trackEvent(ready.trial ? "trial started" : "subscription paid");
+        if (!isFirstPayment) trackEvent(ready.trial ? "trial started" : "subscription paid");
         navigate(`/?workspace=${workspaceId}`);
         return;
       }
@@ -395,7 +402,7 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [workspaceId]);
+  }, [workspaceId, isFirstPayment]);
 
   return (
     <AuthPage time="afternoon">

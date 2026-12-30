@@ -2,8 +2,8 @@
 // without these limits anyone could use it to email strangers from Dinghy's address. A self-hosted
 // workspace has no subscription, so none of this applies to it.
 
-import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
-import { conversation, message, subscription } from "./db/schema.ts";
+import { and, desc, eq, gt, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { conversation, invite, message, subscription } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { recordBillingChange } from "./messages.ts";
 import { DAY_MS } from "./time.ts";
@@ -12,7 +12,6 @@ import { DAY_MS } from "./time.ts";
 export const TRIAL_VISITOR_EMAILS_PER_DAY = 100;
 /** The invite emails that a trial sends in a day. */
 export const TRIAL_INVITE_EMAILS_PER_DAY = 10;
-export const TRIAL_DAY_SECONDS = DAY_MS / 1000;
 
 /** Had a free trial and no payment yet. A failed first payment, or a trial that ended, counts too. */
 const isUnpaidTrial = () =>
@@ -25,6 +24,37 @@ export async function readTrial(tx: Transaction, workspaceId: string) {
     .from(subscription)
     .where(and(eq(subscription.workspaceId, workspaceId), isUnpaidTrial()));
   return found ?? null;
+}
+
+/**
+ * The seconds until a trial may email another invite, or null when it may now or is no trial. The
+ * lock makes invites at the same moment take turns, until this one's row is in.
+ */
+export async function trialInviteWait(
+  tx: Transaction,
+  workspaceId: string,
+): Promise<number | null> {
+  if ((await readTrial(tx, workspaceId)) === null) return null;
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`trial-invite:${workspaceId}`}, 0))`,
+  );
+  const dayAgo = Date.now() - DAY_MS;
+  const [oldest] = await tx
+    .select({ createdAt: invite.createdAt })
+    .from(invite)
+    .where(
+      and(
+        eq(invite.workspaceId, workspaceId),
+        eq(invite.mailed, true),
+        gt(invite.createdAt, new Date(dayAgo)),
+      ),
+    )
+    .orderBy(desc(invite.createdAt))
+    .offset(TRIAL_INVITE_EMAILS_PER_DAY - 1)
+    .limit(1);
+  return oldest === undefined
+    ? null
+    : Math.max(1, Math.ceil((oldest.createdAt.getTime() - dayAgo) / 1000));
 }
 
 /**

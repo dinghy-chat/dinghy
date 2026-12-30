@@ -68,6 +68,7 @@ export async function emailRoom(
   tx: Transaction,
   workspaceId: string,
   recipientHash: string,
+  perDay = WORKSPACE_EMAILS_PER_DAY,
 ): Promise<{ isAddressFull: boolean; until: Date } | null> {
   const sent = and(
     eq(alertDelivery.workspaceId, workspaceId),
@@ -76,20 +77,20 @@ export async function emailRoom(
     gt(alertDelivery.finishedAt, new Date(Date.now() - DAY_MS)),
   );
   /** With this many emails in the last day, there is room once the oldest of them is a day old. */
-  const roomAfter = async (which: SQL | undefined, perDay: number) => {
+  const roomAfter = async (which: SQL | undefined, most: number) => {
     const [oldest] = await tx
       .select({ finishedAt: alertDelivery.finishedAt })
       .from(alertDelivery)
       .where(which)
       .orderBy(desc(alertDelivery.finishedAt))
-      .offset(perDay - 1)
+      .offset(most - 1)
       .limit(1);
     return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
   };
   const toAddress = and(sent, eq(alertDelivery.recipientHash, recipientHash));
   const address = await roomAfter(toAddress, ADDRESS_EMAILS_PER_DAY);
   if (address !== null) return { isAddressFull: true, until: address };
-  const all = await roomAfter(sent, WORKSPACE_EMAILS_PER_DAY);
+  const all = await roomAfter(sent, perDay);
   return all && { isAddressFull: false, until: all };
 }
 
