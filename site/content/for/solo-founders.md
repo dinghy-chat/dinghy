@@ -59,4 +59,4 @@ Self-host it if you want the data on your own machine or don't want to pay $9 a 
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free.
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud), free for 14 days and then $9 a month, or [host it yourself](/docs/self-hosting) for free.

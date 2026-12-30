@@ -29,7 +29,7 @@ Members answer, assign, close and block. Admins can also change settings and inv
 A workspace has its own inbox, team, widget tag, allowed sites and signing secret. Each team can open the workspaces it belongs to.
 
 1. Have the chosen owner sign up on Dinghy Cloud and create the client's workspace.
-2. If the agency owns the next workspace too, open the workspace menu at the top of the sidebar and select Create a workspace. Each one has its own subscription.
+2. If the agency owns the next workspace too, open the workspace menu at the top of the sidebar and select Create a workspace. Each one has its own subscription. The 14-day free trial covers only the first workspace of a new account.
 3. Paste each workspace's tag on that client's site, from Settings > Install, and add the client's domain under Allowed sites on the same page.
 4. Set the client's colors, chat button and words in Settings > Appearance, with no code, and their logo in Settings > Workspace.
 

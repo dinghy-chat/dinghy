@@ -46,7 +46,7 @@ Above about 50 messages a second inside one workspace, delivery starts to lag. W
 
 | | Self-hosted | Dinghy Cloud |
 |---|---|---|
-| Price | Free | $9, $19 or $39 a month per workspace |
+| Price | Free | Free for 14 days, then $9, $19 or $39 a month per workspace |
 | Who runs it | You | Us |
 | Updates and backups | You do | We do |
 | Operators | As many as you want | Up to 5, 15 or 50 |

@@ -53,4 +53,4 @@ Dinghy Cloud doesn't count conversations or contacts. December with three times 
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud), free for 14 days and then $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress).

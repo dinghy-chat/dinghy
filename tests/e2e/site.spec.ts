@@ -19,6 +19,8 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== site || url.pathname === "/js/analytics.js") return route.abort();
+    // The inbox in the demo's frame. Only `bun run docs:build` writes it, so a clean checkout has none.
+    if (url.pathname.startsWith("/assets/")) return route.abort();
     const path = join(
       PUBLIC,
       url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname,

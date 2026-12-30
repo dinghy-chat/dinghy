@@ -140,26 +140,42 @@ test("recipe 5: text in the dashboard, trigger in code", async ({ browser }) => 
   const href = await reply.getAttribute("href");
   expect(href).toMatch(/^\/\?workspace=.+&conversation=.+/);
   await dialog.getByRole("button", { name: "Close" }).click();
+  // The pointer reaches a bar while it still grows, and the tooltip follows it to its full height.
+  await operator.evaluate(() => {
+    const slow = new CSSStyleSheet();
+    slow.replaceSync(".day-bar i { animation-duration: 1.5s !important; }");
+    document.adoptedStyleSheets = [slow];
+  });
   await operator.getByRole("button", { name: "Analytics", exact: true }).click();
   await operator.getByRole("radio", { name: "7 days" }).check();
   await expect(operator.locator(".day-bar")).toHaveCount(7);
   // A day's whole column responds, but the tooltip sits just above its actual value.
   const bars = operator.locator(".day-bar");
-  for (const bar of [bars.first(), bars.last()]) {
-    await bar.hover({ position: { x: 2, y: 2 } });
+  const { height } = (await bars.last().boundingBox()) ?? { height: 0 };
+  for (const [bar, y] of [
+    // First, and low on the bar, so the pointer is on it before it has grown.
+    [bars.last(), height - 4],
+    [bars.first(), 2],
+  ] as const) {
+    await bar.hover({ position: { x: 2, y } });
     const tip = operator.locator(".chart-tip");
     const value = await bar.getAttribute("data-value");
     if (value === null) throw new Error("Missing daily count");
     expect(value).toMatch(/^\d+ conversations?$/);
     await expect(tip).toContainText(value);
-    const gap = await bar.evaluate((column) => {
-      const mark = column.querySelector("i");
-      const card = document.querySelector(".chart-tip");
-      if (!mark || !card) throw new Error("Missing daily value or tooltip");
-      return mark.getBoundingClientRect().top - card.getBoundingClientRect().bottom;
-    });
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThanOrEqual(12);
+    await bar.evaluate((column) =>
+      Promise.all(column.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+    await expect(async () => {
+      const gap = await bar.evaluate((column) => {
+        const mark = column.querySelector("i");
+        const card = document.querySelector(".chart-tip");
+        if (!mark || !card) throw new Error("Missing daily value or tooltip");
+        return mark.getBoundingClientRect().top - card.getBoundingClientRect().bottom;
+      });
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(12);
+    }).toPass({ timeout: 5_000 });
   }
   for (const [label, count] of [
     ["Show daily counts", 7],

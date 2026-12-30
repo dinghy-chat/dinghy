@@ -15,6 +15,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - **Settings > Help center** shows the address of a public help center as a link with a **Copy** button, in the **Articles** and **Settings** tabs.
 - The home page of a help center without categories has a description for search engines, made of its article titles. It had none.
 
+### Fixed
+
+- In **Analytics**, the card over a day's bar moves to the top of the bar once the bar has grown. It stayed over the bar when the pointer was there early.
+
 ## [0.107.0] - 2026-12-30
 
 ### Added

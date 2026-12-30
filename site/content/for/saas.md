@@ -75,4 +75,4 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Next.js guide](/guides/nextjs) or [Add the chat to your site](/docs/add-to-your-site).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud), free for 14 days and then $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Next.js guide](/guides/nextjs) or [Add the chat to your site](/docs/add-to-your-site).
