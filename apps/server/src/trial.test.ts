@@ -330,6 +330,21 @@ test("a suspended workspace sends no waiting email or webhook, also without a tr
   expect(await hookErrors()).toEqual([stopped, stopped]);
 });
 
+test("a suspended workspace that waits for its payment sends its members no alert", async () => {
+  await visitorWrites(await addVisitor("ada@example.com"));
+  await owner
+    .update(workspaceMember)
+    .set({ alertEmail: true })
+    .where(eq(workspaceMember.workspaceId, space.id));
+  await owner
+    .update(workspace)
+    .set({ active: false, suspendedAt: new Date() })
+    .where(eq(workspace.id, space.id));
+  await sendEmails();
+  expect(mails).toEqual([]);
+  expect(await outcomes()).toEqual(["skipped"]);
+});
+
 test("a trial refuses a campaign with email, and accepts one without", async () => {
   await startTrial();
   const definition = {

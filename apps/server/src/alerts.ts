@@ -44,6 +44,7 @@ import {
   type Database,
   enterWorkspace,
   type Transaction,
+  welcomeAccess,
   withWorkspace,
   workspaceAccess,
   writable,
@@ -771,7 +772,7 @@ export function planDelivery(
     };
     // The workspace was suspended or closed while this waited. A read-only one still alerts its
     // members about their chat with Dinghy's founder.
-    const access = await workspaceAccess(tx, workspaceId);
+    const access = await welcomeAccess(tx, workspaceId, await workspaceAccess(tx, workspaceId));
     if (access === "suspended" || access === "deleted") return null;
     if (row.visitorId !== null) {
       if (!writable(access)) return null;

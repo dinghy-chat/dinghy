@@ -205,8 +205,9 @@ export function registerBillingRoutes(
     }
 
     const back = publicUrl.replace(/\/$/, "");
-    // The worker reports the first payment after a trial, so the return page must not.
-    const isFirstPayment = current.trialEndsAt !== null && current.firstPaidAt === null;
+    // The worker reports the first payment after a trial that ran, so the return page must not.
+    const isFirstPayment =
+      current.activatedAt !== null && current.trialEndsAt !== null && current.firstPaidAt === null;
     // Requests at the same moment see the same newest session and attempt, so they share a key and
     // Stripe makes one session. An expired session changes the key. Stripe keeps a 5xx under its
     // key, so after a 5xx the attempt moves on, as above. A timeout, a 409 for a create still

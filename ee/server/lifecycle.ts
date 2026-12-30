@@ -1008,8 +1008,7 @@ async function sendLifecycleEmails({
     email: ClaimedEmail,
     found: NonNullable<Awaited<ReturnType<typeof loadEmailState>>>,
   ): Promise<Notice | undefined> {
-    const { firstPaidAt, trialEndsAt } = found.state;
-    const unpaidTrialEnd = firstPaidAt === null ? trialEndsAt : null;
+    const unpaidTrialEnd = unpaidTrialEndFor(email.kind, found.state);
     const title = (unpaidTrialEnd && TRIAL_TITLES[email.kind]) ?? BILLING_TITLES[email.kind];
     if (title === undefined) return undefined;
     const fields: Notice["fields"] = [["Workspace", { name: found.name, id: email.workspaceId }]];
@@ -1052,6 +1051,15 @@ async function sendLifecycleEmails({
       tx.delete(lifecycleEmail).where(isEmail(email)),
     );
   }
+}
+
+/**
+ * The end of a trial that no payment followed, for an email that speaks of it. The first email says
+ * that a trial started, so an earlier one, whose events were late, is not its business.
+ */
+function unpaidTrialEndFor(kind: LifecycleEmailKind, state: EmailState): Date | null {
+  if (state.firstPaidAt !== null || (kind === "ready" && state.status !== "trialing")) return null;
+  return state.trialEndsAt;
 }
 
 /** The titles that differ while a workspace has not paid after its free trial. */
@@ -1102,7 +1110,7 @@ function emailDates(email: ClaimedEmail, state: EmailState) {
     payUntil: addDays(email.occurrenceAt, GRACE_DAYS),
     deleteOn: addDays(email.occurrenceAt, READ_ONLY_DAYS),
     endsOn: serviceEnd(state),
-    unpaidTrialEndsOn: state.firstPaidAt === null ? state.trialEndsAt : null,
+    unpaidTrialEndsOn: unpaidTrialEndFor(email.kind, state),
   };
 }
 
@@ -1128,6 +1136,7 @@ async function clearDeletedBilling(db: Database, billing: Billing, logger: Logge
   for (const { workspace_id: workspaceId, stripe_customer_id: customerId } of due.rows) {
     try {
       await billing.settleSubscriptions(customerId, "cancel_all");
+      await billing.closeDeletedTrial(workspaceId);
       await withWorkspace(db, workspaceId, (tx) =>
         tx
           .update(subscription)

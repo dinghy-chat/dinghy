@@ -11,6 +11,7 @@ import {
   operator,
   subscription,
   visitor,
+  workspace,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { createSignals } from "../../apps/server/src/live.ts";
@@ -186,7 +187,9 @@ afterAll(async () => {
   await database.drop();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // One run sends 20 emails, so those that earlier tests left would come first.
+  await owner.delete(lifecycleEmail).where(isNull(lifecycleEmail.sentAt));
   clock = new Date("2027-03-01T12:00:00Z");
   mails.length = 0;
   notices.length = 0;
@@ -378,6 +381,11 @@ test("a trial whose events never came still counts when a coupon pays for the ne
   expect((await deliver(app, stripe.completed(id, stripe.pay(again.id).id))).status).toBe(200);
   expect(await rowOf(id)).toMatchObject({ status: "active", firstPaidAt: null });
   expect((await meOf(account)).workspaces[0]?.trial).toBeDefined();
+  // The return page counts this one, as no trial ran here.
+  expect(again.params?.get("success_url")).not.toContain("&first=1");
+  await work();
+  expect(mailsTo(account.email)[0]?.text).toContain("Thanks for subscribing.");
+  expect(notices.map((notice) => notice.title)).not.toContain("⏳ Trial started");
 });
 
 test("the storage warning names the trial's limit, not the plan's", async () => {
@@ -483,6 +491,52 @@ test("a Checkout under way when another workspace takes the trial closes itself"
       [first.id, second.id].includes(session.params.get("client_reference_id") ?? ""),
   );
   expect(open.map((session) => session.id)).toEqual([used?.id]);
+});
+
+test("a Checkout under way starts no trial after the trial left, started and was asked for again", async () => {
+  const account = await newAccount();
+  const first = await newWorkspace(account);
+  const second = await newWorkspace(account);
+  stripe.expire((await checkout(first.id, account)).id);
+  const path = `/v1/operator/workspaces/${first.id}/checkout`;
+  stripe.hooks.beforeCheckoutCreate = async () => {
+    stripe.startTrial((await checkout(second.id, account)).id, clock);
+    // Its webhook is late. Asking again brings the claim back here, and closes it. Stripe refuses
+    // that create, as the first one still runs under the same key.
+    stripe.failures.checkout = 1;
+    stripe.failures.checkoutStatus = 409;
+    const again = await request(app, "POST", path, account);
+    stripe.failures.checkoutStatus = 500;
+    expect(again.status).toBeGreaterThanOrEqual(500);
+  };
+  const late = await request(app, "POST", path, account);
+  expect(late.status).toBe(503);
+  const open = [...stripe.sessions.values()].filter(
+    (session) => !session.expired && session.params.get("client_reference_id") === first.id,
+  );
+  expect(open).toEqual([]);
+});
+
+test("a trial of a deleted workspace counts, also when its events never came", async () => {
+  const account = await newAccount();
+  const { id } = await newWorkspace(account);
+  stripe.startTrial((await checkout(id, account)).id, clock);
+  await owner
+    .update(workspace)
+    .set({ deletedAt: new Date(0) })
+    .where(eq(workspace.id, id));
+  await work();
+  await owner.delete(subscription).where(eq(subscription.workspaceId, id));
+  expect((await meOf(account)).canTry).toBeUndefined();
+  expect((await checkout((await newWorkspace(account)).id, account)).isTrial).toBe(false);
+});
+
+test("a first payment counts when Stripe ends the subscription before Dinghy looks", async () => {
+  const trial = await trialWorkspace();
+  later(TRIAL_DAYS * DAY_MS + HOUR_MS);
+  stripe.settleTrial(trial.stripeSubscription.id);
+  await stripeSays(trial, "canceled");
+  expect(await rowOf(trial.id)).toMatchObject({ status: "canceled", firstPaidAt: clock });
 });
 
 test("a move of the trial that stopped halfway is finished before the next Checkout", async () => {
