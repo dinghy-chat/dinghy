@@ -441,7 +441,8 @@ const en = {
   articleHeading: "Heading",
   articleTip: "Tip box",
   articleImage: "Add an image",
-  articleImageUploading: "Uploading the image…",
+  articleImageUploading: "Uploading the image. You can save once it’s there.",
+  articleImageMark: "Uploading {name}",
   articleBodyHint:
     "Markdown works, with tables and code. A YouTube, Vimeo, Loom or Dailymotion link on its own line shows the video on your help center.",
   articlePreview: "Preview",
@@ -501,15 +502,23 @@ const en = {
   helpDomainRemoveTitle: "Remove {domain}?",
   helpDomainRemoveText:
     "Links to {domain} stop working. Your help center goes back to its Dinghy address.",
-  helpDnsHelp:
-    "Add these records where you manage your domain. The TXT record proves the domain is yours. The CNAME record sends readers to Dinghy. If another help center uses this domain now, add the CNAME last.",
+  helpDnsProve:
+    "Add this record where you manage your domain. It proves the domain is yours, and readers notice nothing. The record that sends readers here comes next.",
+  helpDnsPoint:
+    "This record sends the domain's readers to Dinghy. If the domain shows another page now, this record replaces it.",
+  helpDnsCloudflare: "On Cloudflare, set this record to DNS only.",
+  helpDnsMove:
+    "This domain may still show your old help center. The records to add are in the steps to switch.",
+  helpDomainLive: "{domain} shows this help center.",
+  helpDomainNotLive:
+    "The record is there, but {domain} doesn't open this help center yet. The certificate can take a few minutes. If you use a proxy such as Cloudflare's, turn it off for this record.",
   helpDnsRecord: "{type} record",
   helpDnsName: "Name",
   helpDnsValue: "Value",
   helpDnsFound: "Found",
   helpDnsMissing: "Not found yet",
-  helpDnsCheck: "Check records",
-  helpDnsChecking: "Checking records",
+  helpDnsCheck: "Check record",
+  helpDnsChecking: "Checking record",
   helpDnsWait: "A new record can take up to an hour to show. Dinghy finds it when you check again.",
   helpFolderTitle: "A folder of your site",
   helpFolderHelp:
@@ -531,7 +540,9 @@ const en = {
   helpWriteLabel: "Write an article about {query}",
   helpMoveOwnTitle: "Your addresses stay the same",
   helpMoveOwnText:
-    "Your help center is on {domain}, which is yours. Dinghy uses the same address for each page, so your links and search results keep working.",
+    "Your help center is on {domain}, which is yours. Dinghy uses the same address for each page, so your links keep working.",
+  helpMoveFolderText:
+    "Your help center is at {url}, on your own site. Dinghy uses the same address for each page, so your links keep working. You switch with a rule of your site, and your DNS stays as it is.",
   helpMoveToolTitle: "Move to your own domain before you leave {tool}",
   helpMoveToolText:
     "Your help center is on {host}, which belongs to {tool}. If you leave now, your old links can stop working and you can lose your Google traffic.",
@@ -550,19 +561,34 @@ const en = {
   helpStepWaitText:
     "Search Google for site:{domain}. Continue when your articles show there. This can take a few weeks.",
   helpStepPublish: "Publish your help center",
-  helpStepPublishText: "Look at your articles here first. Search engines can't list them yet.",
+  helpStepPublishText:
+    "Turn on Public help center, then look at your articles at their Dinghy address. Readers still see your old help center, and search engines can't list the new one yet.",
   helpStepProve: "Prove that {domain} is yours",
   helpStepProveText: "Add this record where you manage your domain. Readers notice nothing.",
   helpStepPoint: "Point {domain} to Dinghy",
   helpStepPointText:
-    "Replace the domain's current record with this one. Write the old value down first: if you put it back, {domain} shows your old help center again.",
+    "Replace the domain's current record with this one. Write the old value down first, and keep the domain set up in your old tool. You need both to go back.",
+  helpStepLater: "Finish the steps above first.",
+  helpStepForwarded: "{count} of {total} old addresses forward to the same page on {domain}.",
+  helpStepFolder: "Save the folder in Dinghy",
+  helpStepFolderText:
+    "Enter {url} under “A folder of your site” in the settings. The links and the sitemap then use it.",
+  helpStepProxy: "Change the rule of your site",
+  helpStepProxyText:
+    "Pass {from} on to {to} in place of your old tool. Write the old rule down first, so you can go back.",
   helpStepKeepOld: "Keep your old help center for a few weeks, so you can go back.",
   helpStepKeepForwards:
-    "Keep {tool} active for a year if you can. It forwards the old links for as long as you have it.",
+    "Then check the old addresses again below, because a tool can stop its forwards after the domain leaves it. Keep {tool} and its domain settings for a year if you can.",
   helpReportTitle: "Old addresses",
-  helpReportHelp: "Every address of your old help center, compared with the page here.",
+  helpReportHelp:
+    "The addresses that the import found, compared with the pages here. This includes the redirects you made in Crisp. Dinghy can't read the ones made in Intercom or Zendesk, so open those yourself.",
   helpCheckRunning: "Checked {checked} of {total} addresses.",
-  helpCheckClean: "All {total} addresses work here, with the same content.",
+  helpCheckClean:
+    "Dinghy opened {total} old addresses. Each has its page here, with the same content.",
+  helpNoAddressOne:
+    "{count} article has a new address here, because your old tool didn't give its old one. Its old link isn't checked.",
+  helpNoAddressMany:
+    "{count} articles have new addresses here, because your old tool didn't give their old ones. Their old links aren't checked.",
   helpCheckProblems: "{count} of {total} addresses need a look.",
   helpCheckMore: "The first {count} show here. Fix some, then check again to see more.",
   helpCheckAgain: "Check again",
@@ -3183,11 +3209,13 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importHelpOwnTitle: "Your help center’s addresses stay the same",
   importHelpOwnText:
     "It’s on {host}, which is yours. Dinghy keeps the address of each page. Readers still see your old help center until you change your domain’s DNS record.",
+  importHelpFolderText:
+    "It’s in a folder of {host}, which is yours. Dinghy keeps the address of each page. Readers still see your old help center until you change your site’s rule for this folder.",
   importHelpToolTitle: "Move to your own domain before you leave {tool}",
   importHelpToolText:
     "Your help center is on {host}, which belongs to {tool}. If you leave now, your old links can stop working and you can lose your Google traffic. Import it now, and Dinghy then shows you the steps.",
   importHelpRestricted:
-    "Your help center needs a password or an account now. On Dinghy, everyone can read a public help center. It stays off until you publish it.",
+    "Readers need a password or an account there now, so its articles come in as drafts that only your team can read. Everyone can read an article you publish on Dinghy.",
   importHelpNext:
     "Your help center isn’t public yet. Open it to see how its pages compare with the old ones, and how to switch.",
   importHelpOpen: "Open help center",
@@ -3246,6 +3274,12 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipCategoryLimit: "The help center has as many categories as it can hold.",
   importSkipEditedHere: "Someone changed it here, so it stayed as it is.",
   importSkipAddressTaken: "Another page here has its address.",
+  importSkipTooLong: "It is longer than the 200,000 characters an article can hold.",
+  importSkipEmpty: "It has no text that Dinghy can bring over.",
+  importSkipNotPublic: "Not everyone can read it in the old tool, so it came in as a draft.",
+  importSkipDeletedHere: "Someone deleted it here after an earlier import, so it stayed out.",
+  importSkipAddressUnknown:
+    "The tool did not give its address, so it gets a new one here. Its old links end on the page of its language.",
   importSkipFileStays:
     "Dinghy could not copy this file, so the article still links to the old one.",
   importErrorWorkspaceClosed: "The workspace closed, so the import stopped.",

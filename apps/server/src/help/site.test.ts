@@ -1,6 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { pino } from "pino";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../../test/env.ts";
@@ -10,11 +11,14 @@ import { asOperator, ORIGIN } from "../../test/requests.ts";
 import { SITE } from "../../test/visitors.ts";
 import { type App, createApp } from "../app.ts";
 import { type Auth, createAuth } from "../auth.ts";
-import { helpRedirect, widgetSettings } from "../db/schema.ts";
-import type { Database } from "../db/tenant.ts";
+import { article, helpImage, helpRedirect, widgetSettings } from "../db/schema.ts";
+import { type Database, withWorkspace } from "../db/tenant.ts";
+import type { Transport } from "../imports/http.ts";
 import type { ObjectStore } from "../storage.ts";
 import { createUploads } from "../uploads.ts";
 import { createWorkspace } from "../workspaces.ts";
+import { lockHelpCenter } from "./center.ts";
+import { dropAbandonedImages } from "./images.ts";
 
 const HELP_DOMAIN = "dinghy.test";
 const logger = pino({ level: "silent" });
@@ -34,6 +38,18 @@ const texts = new Map<string, string>();
 const helpDns = {
   cname: async (name: string) => [cnames.get(name) ?? []].flat(),
   txt: async (name: string) => [texts.get(name) ?? []].flat(),
+};
+
+/** The internet as this server reaches it: a domain that points here shows this server. */
+const importTransport: Transport = async (url) => {
+  if (!cnames.has(url.hostname)) throw new Error("No such host");
+  const answer = await app.request(url.href);
+  return {
+    status: answer.status,
+    location: answer.headers.get("location") ?? undefined,
+    retryAfter: undefined,
+    read: async () => new Uint8Array(await answer.arrayBuffer()),
+  };
 };
 
 const objects = new Map<string, Uint8Array>();
@@ -58,6 +74,7 @@ beforeAll(async () => {
     checks: { postgres: ok, valkey: ok },
     publicUrl: PUBLIC_URL,
     helpDns,
+    importTransport,
     uploads: createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL }),
   };
   app = createApp(options);
@@ -319,6 +336,8 @@ describe("a team's own domain", () => {
       cname: false,
       txt: true,
       isVerified: true,
+      // The domain still shows the old help center.
+      isLive: false,
     });
     expect((await app.request(`/v1/help/tls-check?domain=${hostname}`)).status).toBe(200);
     const own = await app.request(`https://${hostname}${path}`);
@@ -328,6 +347,11 @@ describe("a team's own domain", () => {
     const old = await page(path);
     expect(old.status).toBe(301);
     expect(old.headers.get("location")).toBe(`https://${hostname}${path}`);
+    cnames.set(hostname, new URL(PUBLIC_URL).hostname);
+    expect(await done("POST", "help-center/domain/check")).toMatchObject({
+      cname: true,
+      isLive: true,
+    });
     // The app itself does not answer on the team's domain.
     expect((await app.request(`https://${hostname}/v1/config`)).status).toBe(404);
   });
@@ -404,6 +428,50 @@ describe("a team's own domain", () => {
     }
     expect((await page("/en")).status).toBe(200);
   });
+
+  test("a site that passes its folder on gets files, search, votes and MCP too", async () => {
+    const { add, open, page } = await team();
+    for (const folder of ["/help", "/en"]) {
+      const folderUrl = `https://acme.example.com${folder}`;
+      await open({ folderUrl });
+      const { id, url } = await add("Refunds", "Text");
+      const path = pathOf(url, folderUrl);
+      for (const before of ["", folder]) {
+        const at = (asked: string, init?: RequestInit) => page(before + asked, init);
+        expect((await at("/_/site.css")).headers.get("content-type"), before).toContain("text/css");
+        expect(await (await at("/en/search/?q=refund")).text(), before).toContain("Refunds");
+        expect((await at("/sitemap.xml")).status, before).toBe(200);
+        expect((await at(path)).status, before).toBe(200);
+        // A home page, and never a forward to itself.
+        expect((await at("/en/")).status, before).toBe(200);
+        expect((await at("/mcp", { method: "GET" })).status, before).not.toBe(404);
+        // Next.js adds a slash to each address when its site has them.
+        for (const vote of ["/_/vote", "/_/vote/"]) {
+          const voted = await at(vote, {
+            method: "POST",
+            body: new URLSearchParams({ article: id, helped: "yes" }),
+          });
+          expect(voted.status, before + vote).toBe(303);
+        }
+      }
+    }
+  });
+
+  test("a publish while the help center goes public still gets an address", async () => {
+    const { space, add, slug, ask, done } = await team();
+    const { id } = await add("Refunds", "Text", { isPublished: false });
+    await done("PATCH", "help-center", { slug });
+    const app = database.connect("app").db;
+    let publishing: Promise<Response> | undefined;
+    await withWorkspace(app, space.id, async (tx) => {
+      await lockHelpCenter(tx, space.id);
+      publishing = Promise.resolve(ask("PATCH", `articles/${id}`, { isPublished: true }));
+      // Long enough for the publish to read a help center that is not public yet.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tx.execute(sql`update help_center set is_public = true`);
+    });
+    expect(await (await publishing)?.json()).toMatchObject({ url: expect.any(String) });
+  });
 });
 
 describe("search engines and agents", () => {
@@ -427,6 +495,20 @@ describe("search engines and agents", () => {
     expect(copy.headers.get("content-type")).toContain("text/markdown");
     expect(copy.headers.get("link")).toBe(`<${url}>; rel="canonical"`);
     expect(await copy.text()).toContain(`[Billing](${base}/en/)`);
+  });
+
+  test("the Markdown copy of a page with no last slash in its address is there", async () => {
+    const { space, add, open, page } = await team();
+    await open();
+    const { id } = await add("Refunds", "Within 30 days.");
+    const path = "/hc/en-us/articles/360-Refunds";
+    await owner
+      .update(article)
+      .set({ path, code: "360" })
+      .where(and(eq(article.workspaceId, space.id), eq(article.id, id)));
+    const copy = await page(`${path}.md`);
+    expect(copy.status).toBe(200);
+    expect(await copy.text()).toContain("Within 30 days.");
   });
 
   test("a team can hide its help center from search engines", async () => {
@@ -532,6 +614,55 @@ describe("images", () => {
       .from(helpImage)
       .where(eq(helpImage.workspaceId, space.id));
     expect(left.map((row) => `image:${row.id}`)).toEqual([fresh]);
+  });
+
+  test("an image of up to 5 MB fits, and a larger one gets a clear answer", async () => {
+    const { base, boss } = await team();
+    const send = (bytes: Uint8Array<ArrayBuffer>) =>
+      app.request(`${base}/help-center/images`, {
+        method: "POST",
+        headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "image/png" },
+        body: bytes,
+      });
+    // Noise does not compress, so its PNG is over 2 MB.
+    const large = await sharp(randomBytes(1000 * 1000 * 3), {
+      raw: { width: 1000, height: 1000, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+    expect(large.byteLength).toBeGreaterThan(2 * 1024 * 1024);
+    expect((await send(new Uint8Array(large))).status).toBe(201);
+    const refused = await send(new Uint8Array(5 * 1024 * 1024 + 1));
+    expect(refused.status).toBe(413);
+    expect(await refused.json()).toMatchObject({ error: { code: "too_large" } });
+  });
+
+  test("an image that never got into an article goes after a day", async () => {
+    const { space, base, boss, add } = await team();
+    const send = async () => {
+      const answer = await app.request(`${base}/help-center/images`, {
+        method: "POST",
+        headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "image/png" },
+        body: await png(4, 3),
+      });
+      return ((await answer.json()) as { markdown: string }).markdown;
+    };
+    const [shown, abandoned, young] = [await send(), await send(), await send()];
+    await add("Refunds", `![Button](${shown})`);
+    const dayOld = [shown, abandoned].map((one) => one.replace("image:", ""));
+    await owner
+      .update(helpImage)
+      .set({ createdAt: new Date(Date.now() - 25 * 60 * 60_000) })
+      .where(inArray(helpImage.id, dayOld));
+    const [finder, db] = [database.connect("worker").db, database.connect("app").db];
+    await dropAbandonedImages(finder, db);
+    const left = await owner
+      .select({ id: helpImage.id, checkedAt: helpImage.checkedAt })
+      .from(helpImage)
+      .where(eq(helpImage.workspaceId, space.id));
+    expect(left.map((row) => `image:${row.id}`).sort()).toEqual([shown, young].sort());
+    // Looked at once, so the next pass reads no article for it.
+    expect(left.find((row) => `image:${row.id}` === shown)?.checkedAt).not.toBeNull();
   });
 });
 

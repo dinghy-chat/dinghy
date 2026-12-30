@@ -22,6 +22,7 @@ import {
 import { openRuns, runCampaignRuns } from "./campaign-runs.ts";
 import { endDueCampaigns } from "./campaigns.ts";
 import type { Database } from "./db/tenant.ts";
+import { dropAbandonedImages } from "./help/images.ts";
 import { checkOldPages } from "./help/old-pages.ts";
 import {
   type DueImport,
@@ -635,6 +636,7 @@ export function startWorker({
         await stage("prune", async () => {
           await pruneOnce(db, new Date(Date.now() - RETENTION_MS));
           await pruneOAuth(db);
+          await dropAbandonedImages(db, appDb);
           if (cloud !== undefined) await pruneReports(db);
         });
       }

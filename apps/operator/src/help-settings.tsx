@@ -3,10 +3,10 @@ import { useState } from "react";
 import type { HelpCenterOverview, HelpCenterSettings, WorkspaceApi } from "./api.ts";
 import {
   DEFAULT_LOCALE,
-  DnsRecordCard,
-  type FoundRecords,
+  DomainRecord,
   localeChoices,
   toolAt,
+  useDomainCheck,
 } from "./help-parts.tsx";
 import { useAction } from "./load.ts";
 import { Confirm, Select } from "./popup.tsx";
@@ -87,21 +87,25 @@ function NameRow({
 function DomainRow({
   api,
   center,
+  hasOldPages,
   busy,
   save,
   onReload,
+  onMove,
 }: {
   api: WorkspaceApi;
   center: HelpCenterSettings | null;
+  /** The domain may still show the old help center, so the records come with the steps to switch. */
+  hasOldPages: boolean;
   busy: boolean;
   save: Save;
   onReload(): void;
+  onMove(): void;
 }) {
   const domain = center?.domain ?? null;
   const [typed, setTyped] = useState("");
-  const [found, setFound] = useState<FoundRecords>(null);
   const [isRemoving, setRemoving] = useState(false);
-  const check = useAction(onReload);
+  const status = useDomainCheck(api, onReload);
   return (
     <PageRow
       title={t("helpDomainTitle")}
@@ -140,24 +144,26 @@ function DomainRow({
               {t(domain.isVerified ? "helpDomainVerified" : "helpDomainWaiting")}
             </span>
           </p>
-          {/* The TXT record proves the domain before the switch, and the CNAME record is the switch. */}
-          <p className="hint">{t("helpDnsHelp")}</p>
-          {domain.records.map((record) => (
-            <DnsRecordCard
-              key={record.type}
-              record={record}
-              isFound={found === null ? null : found[record.type === "TXT" ? "txt" : "cname"]}
-            />
-          ))}
+          {hasOldPages ? (
+            <>
+              <p className="hint">{t("helpDnsMove")}</p>
+              <div className="actions">
+                <button type="button" className="pill dark" onClick={onMove}>
+                  {t("helpTabMove")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="hint">{t(domain.isVerified ? "helpDnsPoint" : "helpDnsProve")}</p>
+              <DomainRecord
+                type={domain.isVerified ? "CNAME" : "TXT"}
+                domain={domain}
+                status={status}
+              />
+            </>
+          )}
           <div className="actions">
-            <button
-              type="button"
-              className="pill dark"
-              disabled={check.busy}
-              onClick={() => void check.run(async () => setFound(await api.checkHelpDomain()))}
-            >
-              {t(check.busy ? "helpDnsChecking" : "helpDnsCheck")}
-            </button>
             <button
               type="button"
               className="pill danger-soft"
@@ -167,10 +173,6 @@ function DomainRow({
               {t("helpDomainRemove")}
             </button>
           </div>
-          {found !== null && !(found.cname && found.txt) && (
-            <p className="hint">{t("helpDnsWait")}</p>
-          )}
-          <ErrorNote text={check.failure} />
         </div>
       )}
       {isRemoving && domain !== null && (
@@ -181,7 +183,6 @@ function DomainRow({
           disabled={busy}
           onConfirm={async () => {
             await save({ hostname: null });
-            setFound(null);
             setRemoving(false);
           }}
           onCancel={() => setRemoving(false)}
@@ -244,12 +245,14 @@ export function HelpSettingsTab({
   locales,
   onSaved,
   onReload,
+  onMove,
 }: {
   api: WorkspaceApi;
   overview: HelpCenterOverview;
   locales: string[];
   onSaved(overview: HelpCenterOverview): void;
   onReload(): void;
+  onMove(): void;
 }) {
   const { center, suggested } = overview;
   const { busy, failure, setFailure, run } = useAction(() => toast("saved"), {
@@ -260,8 +263,9 @@ export function HelpSettingsTab({
   const defaultUrl = center?.defaultUrl ?? suggested.url;
   const slug = center?.slug ?? suggested.slug;
   // The old tool can end its address, so the team first needs one of its own.
-  const former = center?.formerOrigin ?? null;
-  const losesLinks = former !== null && center?.domain == null && center?.folderUrl == null;
+  const former = center?.formerOrigin == null ? null : toolAt(center.formerOrigin);
+  const losesLinks =
+    former?.isToolAddress === true && center?.domain == null && center?.folderUrl == null;
   const defaultLocale = center?.defaultLocale ?? locales[0] ?? DEFAULT_LOCALE;
   return (
     <>
@@ -302,7 +306,17 @@ export function HelpSettingsTab({
         busy={busy}
         save={save}
       />
-      <DomainRow api={api} center={center} busy={busy} save={save} onReload={onReload} />
+      {/* The records of another domain start with no check. */}
+      <DomainRow
+        key={center?.domain?.hostname}
+        api={api}
+        center={center}
+        hasOldPages={overview.oldPages > 0}
+        busy={busy}
+        save={save}
+        onReload={onReload}
+        onMove={onMove}
+      />
       <FolderRow
         key={center?.folderUrl ?? ""}
         center={center}
@@ -313,7 +327,7 @@ export function HelpSettingsTab({
       {isAsking && former !== null && (
         <Confirm
           title={t("helpLosesLinksTitle")}
-          text={t("helpLosesLinksText", { host: toolAt(former).host, tool: toolAt(former).name })}
+          text={t("helpLosesLinksText", { host: former.host, tool: former.name })}
           confirm={t("helpLosesLinksYes")}
           disabled={busy}
           onConfirm={async () => {

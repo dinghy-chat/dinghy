@@ -33,7 +33,12 @@ ALTER TABLE help_old_page ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON help_old_page TO dinghy_app, dinghy_worker
   USING (workspace_id = current_workspace_id()) WITH CHECK (workspace_id = current_workspace_id());
 --> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE, DELETE ON help_center, help_collection, help_redirect, help_image, article_vote, help_miss, help_old_page TO dinghy_app;
+ALTER TABLE help_deleted ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE POLICY tenant_isolation ON help_deleted TO dinghy_app, dinghy_worker
+  USING (workspace_id = current_workspace_id()) WITH CHECK (workspace_id = current_workspace_id());
+--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE, DELETE ON help_deleted, help_center, help_collection, help_redirect, help_image, article_vote, help_miss, help_old_page TO dinghy_app;
 --> statement-breakpoint
 -- For what a workspace on Dinghy Cloud stores.
 GRANT SELECT (workspace_id, byte_size) ON help_image TO dinghy_worker;
@@ -45,11 +50,11 @@ UPDATE article AS a SET locale = s.language::text
 --> statement-breakpoint
 -- A visitor's request names only the domain or the name in the default address.
 CREATE FUNCTION help_center_at(target_slug text, target_hostname text)
-  RETURNS TABLE (workspace_id uuid)
+  RETURNS TABLE (workspace_id uuid, folder_url text)
   LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path = public, pg_temp
   AS $$
-    SELECT c.workspace_id FROM help_center AS c
+    SELECT c.workspace_id, c.folder_url FROM help_center AS c
     WHERE c.slug = target_slug
       OR (c.hostname = target_hostname AND c.hostname_verified_at IS NOT NULL)
     LIMIT 1
@@ -142,6 +147,24 @@ CREATE FUNCTION help_pages_due(max_rows integer)
 REVOKE ALL ON FUNCTION help_pages_due(integer) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION help_pages_due(integer) TO dinghy_worker;
+--> statement-breakpoint
+-- The workspaces with images that a day ago were new, and that nobody looked for in an article since.
+CREATE FUNCTION help_images_due(max_rows integer)
+  RETURNS TABLE (workspace_id uuid)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = public, pg_temp
+  AS $$
+    SELECT DISTINCT i.workspace_id FROM (
+      SELECT h.workspace_id FROM help_image AS h
+      WHERE h.checked_at IS NULL AND h.created_at < now() - interval '1 day'
+      ORDER BY h.created_at
+      LIMIT max_rows
+    ) AS i
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION help_images_due(integer) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION help_images_due(integer) TO dinghy_worker;
 --> statement-breakpoint
 -- With the public help center's addresses, where the widget runs without a place in the sites list.
 DROP FUNCTION widget_workspace(text);

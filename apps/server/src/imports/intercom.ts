@@ -340,7 +340,7 @@ export const intercomSource: ImportSource<IntercomCredential> = {
     const contacts = await read(http, `/contacts?per_page=${CONTACTS_PER_PAGE}`, Contacts);
     const conversations = await read(http, "/conversations?per_page=1", Conversations);
     const tags = await read(http, "/tags", Tags);
-    const help = await checkIntercomHelp((path, schema) => read(http, path, schema));
+    const help = await checkIntercomHelp((path, schema) => read(http, path, schema), http);
     return {
       ...(help !== null && { helpCenter: help.helpCenter }),
       counts: {
@@ -365,6 +365,7 @@ export const intercomSource: ImportSource<IntercomCredential> = {
     if (at.stage === "help" || at.stage === "helpCenter") {
       const page = await intercomHelpPage(
         (path, schema) => read(http, path, schema),
+        http,
         at.stage === "help" ? null : at,
       );
       return { ...page, next: page.next ?? stageAfter("help", bring) };

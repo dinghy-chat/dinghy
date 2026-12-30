@@ -49,6 +49,8 @@ export const HelpAt = z.object({
   locales: z.array(z.string()),
   part: z.enum(PARTS),
   after: z.string().nullable(),
+  /** Readers sign in, so each article comes in as a draft. */
+  isRestricted: z.boolean(),
   /** The account's public address, for images that name no domain. */
   url: z.string(),
 });
@@ -62,6 +64,10 @@ async function brandOf(http: ImportHttp, base: string, subdomain: string) {
   const { brands } = await read(http, `${base}/api/v2/brands?page[size]=${PAGE_SIZE}`, Brands);
   return brands.find((one) => one.subdomain === subdomain);
 }
+
+type Brand = z.infer<typeof Brands>["brands"][number];
+/** Zendesk says "enabled" for a help center that anyone can open. */
+const isRestrictedBy = (brand: Brand | undefined) => brand?.help_center_state !== "enabled";
 
 const addressOf = (base: string, mapping: string | null | undefined) => ({
   url: mapping ? `https://${mapping}` : base,
@@ -82,7 +88,7 @@ export async function checkZendeskHelp(http: ImportHttp, base: string, subdomain
       articles: count ?? null,
       helpCenter: {
         ...addressOf(base, brand?.host_mapping),
-        isRestricted: brand?.help_center_state === "restricted",
+        isRestricted: isRestrictedBy(brand),
       },
     };
   } catch (error) {
@@ -125,6 +131,7 @@ async function firstPage(
       locales: [first, ...locales.filter((one) => one !== first)],
       part: "categories",
       after: null,
+      isRestricted: isRestrictedBy(brand),
       url: address.url,
     },
   };
@@ -191,7 +198,7 @@ export async function zendeskHelpPage(
         body: markdownOf(one.body ?? "", at.url),
         categorySourceId: one.section_id == null ? null : `${locale}/section/${one.section_id}`,
         // An article that only some people may read comes in as a draft.
-        isPublished: one.draft !== true && isForAll,
+        isPublished: one.draft !== true && isForAll && !at.isRestricted,
         updatedAt: changed ? new Date(changed) : null,
       };
     });

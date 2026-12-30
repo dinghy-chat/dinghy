@@ -36,6 +36,7 @@ import {
   event,
   helpCenter,
   helpCollection,
+  helpDeleted,
   helpMiss,
   helpOldPage,
   helpRedirect,
@@ -1719,6 +1720,11 @@ test("the help center comes with its addresses and images, and proves its domain
     problems: ["text"],
     checkedAt: new Date(),
   });
+  await owner.insert(helpDeleted).values({
+    workspaceId: space.id,
+    sourceId: "crisp:acme:en/articles/gone.md",
+    path: "/en/gone/",
+  });
   const archived = await collect(exportArchive(install.db, install.store, space.id));
   const target = await freshInstall();
   await importArchive(target.db, target.store, () => once(archived));
@@ -1747,6 +1753,7 @@ test("the help center comes with its addresses and images, and proves its domain
       redirects: await owner.select().from(helpRedirect),
       searches: await owner.select().from(helpMiss),
       oldPages: await owner.select().from(helpOldPage),
+      deleted: await owner.select().from(helpDeleted),
     };
   };
   const kept = await read(target);

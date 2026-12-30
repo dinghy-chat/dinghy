@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   ARTICLE_BODY_MAX,
   ARTICLE_TITLE_MAX,
@@ -9,11 +9,12 @@ import {
   article,
   helpCenter,
   helpCollection,
+  helpDeleted,
   helpImage,
   helpOldPage,
   helpRedirect,
 } from "../db/schema.ts";
-import { lockWrites, type Transaction } from "../db/tenant.ts";
+import type { Transaction } from "../db/tenant.ts";
 import { Locale, normalPath, PATH_MAX } from "../help/addresses.ts";
 import {
   CATEGORIES_MAX,
@@ -25,7 +26,8 @@ import {
 } from "../help/center.ts";
 import { givePaths } from "../help/content.ts";
 import type { Imported } from "./source.ts";
-import type { JobScope, Written } from "./writer.ts";
+import type { SkipReason } from "./types.ts";
+import { type JobScope, skippedEntry, type Written } from "./writer.ts";
 
 const NAME_MAX = 100;
 const CATEGORY_NAME_MAX = 200;
@@ -120,14 +122,17 @@ async function writeCenter(tx: Transaction, { workspaceId }: JobScope, item: Of<
     name,
     defaultLocale: Locale.safeParse(item.defaultLocale).data ?? "en",
   });
-  const { hostname } = new URL(item.url);
+  const { hostname, pathname } = new URL(item.url);
+  // The team's site shows it in a folder, so a DNS record of its own would move the whole site.
+  const isInFolder = !item.isToolAddress && pathname !== "/";
   await tx
     .update(helpCenter)
     .set({
       ...(known === null && { isIndexed: item.isIndexed }),
-      ...(item.isToolAddress && { formerOrigin: item.url }),
+      ...((item.isToolAddress || isInFolder) && { formerOrigin: item.url }),
       // The records to make are then ready on the Help center page.
       ...(!item.isToolAddress &&
+        !isInFolder &&
         center.hostname === null &&
         center.folderUrl === null && { hostname, hostnameToken: newHostnameToken() }),
       updatedAt: sql`now()`,
@@ -137,60 +142,129 @@ async function writeCenter(tx: Transaction, { workspaceId }: JobScope, item: Of<
 
 const entryPath = (path: string | null) => (path === null ? null : normalPath(path));
 
-/**
- * The paths of these that a page from elsewhere has already, in this workspace. Two pages cannot
- * share an address, so the one that comes later gets a new one.
- */
-async function takenPaths(
-  tx: Transaction,
-  table: typeof article | typeof helpCollection,
-  workspaceId: string,
-  rows: { path: string | null; sourceId: string }[],
-) {
-  const paths = rows.flatMap(({ path }) => path ?? []);
-  if (paths.length === 0) return new Set<string>();
-  const found = await tx
-    .select({ path: table.path, sourceId: table.sourceId })
-    .from(table)
-    .where(and(eq(table.workspaceId, workspaceId), inArray(table.path, paths)));
-  const mine = new Map(rows.map((row) => [row.path, row.sourceId]));
-  return new Set(
-    found.flatMap(({ path, sourceId }) =>
-      path !== null && mine.get(path) !== sourceId ? [path] : [],
-    ),
-  );
+/** What the import knows of an entry before it writes it. */
+interface Arriving {
+  sourceId: string;
+  path: string | null;
+  groupId: string;
+  locale: string;
+  /** The IDs of its other translations. */
+  translationIds: string[];
+}
+/** Where an entry goes: its row here, if it has one, and the group it shares with its translations. */
+interface Place {
+  id: string | null;
+  groupId: string;
+  /** Another page here has its address. Two pages cannot share one, so this one gets a new one. */
+  isPathTaken: boolean;
+  /** The team deleted it here after an earlier import, so it stays out. */
+  isDeletedHere: boolean;
 }
 
-/** The groups that another page already fills in the same language, so this one stands alone. */
-async function takenGroups(
+/**
+ * Finds the place of each entry. A tool may give a page a new ID, as Crisp does for one that moves to
+ * another folder, so a page of the same account at the same address is the same page.
+ */
+async function placesOf(
   tx: Transaction,
   table: typeof article | typeof helpCollection,
-  workspaceId: string,
-  rows: { groupId: string; locale: string; sourceId: string }[],
-) {
-  if (rows.length === 0) return new Set<string>();
+  scope: JobScope,
+  rows: Arriving[],
+): Promise<Map<string, Place>> {
+  const { workspaceId } = scope;
+  const arriving = new Set(rows.map((row) => row.sourceId));
+  const paths = rows.flatMap(({ path }) => path ?? []);
   const found = await tx
-    .select({ groupId: table.groupId, locale: table.locale, sourceId: table.sourceId })
+    .select({
+      id: table.id,
+      sourceId: table.sourceId,
+      path: table.path,
+      groupId: table.groupId,
+      locale: table.locale,
+    })
     .from(table)
     .where(
       and(
         eq(table.workspaceId, workspaceId),
-        inArray(
-          table.groupId,
-          rows.map((row) => row.groupId),
+        or(
+          inArray(
+            table.sourceId,
+            rows.flatMap((row) => [row.sourceId, ...row.translationIds]),
+          ),
+          inArray(table.path, paths),
+          inArray(
+            table.groupId,
+            rows.map((row) => row.groupId),
+          ),
         ),
       ),
     );
-  const filled = new Map(found.map((row) => [`${row.groupId} ${row.locale}`, row.sourceId]));
-  const taken = new Set<string>();
-  for (const { groupId, locale, sourceId } of rows) {
-    const key = `${groupId} ${locale}`;
-    const by = filled.get(key);
-    if (by !== undefined && by !== sourceId) taken.add(sourceId);
-    else filled.set(key, sourceId);
-  }
-  return taken;
+  const deleted = await tx
+    .select({ sourceId: helpDeleted.sourceId, path: helpDeleted.path })
+    .from(helpDeleted)
+    .where(
+      and(
+        eq(helpDeleted.workspaceId, workspaceId),
+        or(inArray(helpDeleted.sourceId, [...arriving]), inArray(helpDeleted.path, paths)),
+      ),
+    );
+  const isOfAccount = (sourceId: string | null) => sourceId?.startsWith(sourceIdOf(scope, ""));
+  const bySource = new Map(found.map((one) => [one.sourceId, one]));
+  const byPath = new Map(found.map((one) => [one.path, one]));
+  const groups = new Map(found.map((one) => [one.sourceId, one.groupId]));
+  const filled = new Set(found.map((one) => `${one.groupId} ${one.locale}`));
+  return new Map(
+    rows.map((row): [string, Place] => {
+      const atPath = row.path === null ? undefined : byPath.get(row.path);
+      const isMoved =
+        isOfAccount(atPath?.sourceId ?? null) && !arriving.has(atPath?.sourceId ?? "");
+      const now = bySource.get(row.sourceId) ?? (isMoved ? atPath : undefined);
+      let groupId = now?.groupId;
+      if (groupId === undefined) {
+        const [shared = row.groupId] = row.translationIds.flatMap((one) => groups.get(one) ?? []);
+        // Another page already fills the group in this language, so this one stands alone.
+        groupId = filled.has(`${shared} ${row.locale}`) ? randomUUID() : shared;
+      }
+      groups.set(row.sourceId, groupId);
+      filled.add(`${groupId} ${row.locale}`);
+      return [
+        row.sourceId,
+        {
+          id: now?.id ?? null,
+          groupId,
+          isPathTaken: atPath !== undefined && atPath.id !== now?.id,
+          isDeletedHere:
+            now === undefined &&
+            deleted.some(
+              (one) =>
+                one.sourceId === row.sourceId ||
+                (one.path !== null && one.path === row.path && isOfAccount(one.sourceId)),
+            ),
+        },
+      ];
+    }),
+  );
 }
+
+/** The categories here with these IDs in the old tool. */
+async function categoryIds(tx: Transaction, workspaceId: string, sourceIds: string[]) {
+  if (sourceIds.length === 0) return new Map<string | null, string>();
+  const rows = await tx
+    .select({ id: helpCollection.id, sourceId: helpCollection.sourceId })
+    .from(helpCollection)
+    .where(
+      and(eq(helpCollection.workspaceId, workspaceId), inArray(helpCollection.sourceId, sourceIds)),
+    );
+  return new Map(rows.map((row) => [row.sourceId, row.id]));
+}
+
+/** The parts that an article and a category share, with the IDs as this workspace keeps them. */
+const entryOf = (scope: JobScope, item: Of<"helpArticle"> | Of<"helpCategory">) => ({
+  sourceId: sourceIdOf(scope, item.sourceId),
+  groupId: groupIdOf(scope, item.groupSourceId),
+  translationIds: (item.translationSourceIds ?? []).map((one) => sourceIdOf(scope, one)),
+  path: entryPath(item.path),
+});
 
 /** The last of each source ID, with one row for each path. */
 function distinct<T extends { sourceId: string; path: string | null }>(rows: T[]): T[] {
@@ -221,32 +295,41 @@ async function writeCategories(
         .filter((item) => (item.parentSourceId !== null) === isSection)
         .map((item) => ({
           ...item,
-          sourceId: sourceIdOf(scope, item.sourceId),
-          groupId: groupIdOf(scope, item.groupSourceId),
-          path: entryPath(item.path),
+          ...entryOf(scope, item),
+          parentSourceId:
+            item.parentSourceId === null ? null : sourceIdOf(scope, item.parentSourceId),
           name: item.name.trim().slice(0, CATEGORY_NAME_MAX) || "-",
           description: item.description.trim().slice(0, DESCRIPTION_MAX),
         })),
     );
-    const ids = rows.flatMap((row) => [
-      row.sourceId,
-      ...(row.parentSourceId === null ? [] : [sourceIdOf(scope, row.parentSourceId)]),
-    ]);
-    if (ids.length === 0) continue;
-    const known = new Map(
-      (
-        await tx
-          .select()
-          .from(helpCollection)
-          .where(
-            and(eq(helpCollection.workspaceId, workspaceId), inArray(helpCollection.sourceId, ids)),
-          )
-      ).map((row) => [row.sourceId, row]),
+    if (rows.length === 0) continue;
+    const places = await placesOf(tx, helpCollection, scope, rows);
+    const parents = await categoryIds(
+      tx,
+      workspaceId,
+      rows.flatMap((row) => row.parentSourceId ?? []),
     );
-    const paths = await takenPaths(tx, helpCollection, workspaceId, rows);
-    const groups = await takenGroups(tx, helpCollection, workspaceId, rows);
+    const ids = [...places.values()].flatMap(({ id }) => id ?? []);
+    const known = new Map(
+      ids.length === 0
+        ? []
+        : (
+            await tx
+              .select()
+              .from(helpCollection)
+              .where(
+                and(eq(helpCollection.workspaceId, workspaceId), inArray(helpCollection.id, ids)),
+              )
+          ).map((row) => [row.id, row]),
+    );
     const values = rows.flatMap((row) => {
-      const now = known.get(row.sourceId);
+      const place = places.get(row.sourceId);
+      if (place === undefined) return [];
+      if (place.isDeletedHere) {
+        out.skipped.push({ name: row.name, reason: "deleted_here" });
+        return [];
+      }
+      const now = known.get(place.id ?? "");
       if (now === undefined && room <= 0) {
         out.skipped.push({ name: row.name, reason: "category_limit" });
         return [];
@@ -260,17 +343,12 @@ async function writeCategories(
           id: now?.id ?? randomUUID(),
           sourceId: row.sourceId,
           locale: row.locale,
-          groupId: now?.groupId ?? (groups.has(row.sourceId) ? randomUUID() : row.groupId),
+          groupId: place.groupId,
           position: now?.position ?? row.position,
-          parentId:
-            now !== undefined
-              ? now.parentId
-              : row.parentSourceId === null
-                ? null
-                : (known.get(sourceIdOf(scope, row.parentSourceId))?.id ?? null),
+          parentId: now !== undefined ? now.parentId : (parents.get(row.parentSourceId) ?? null),
           name,
           description,
-          path: now?.path ?? (row.path !== null && paths.has(row.path) ? null : row.path),
+          path: now?.path ?? (place.isPathTaken ? null : row.path),
           code: now?.code ?? row.code,
           importedHash: isEdited ? now.importedHash : hashOf(row.name, row.description),
         },
@@ -283,6 +361,7 @@ async function writeCategories(
       .onConflictDoUpdate({
         target: [helpCollection.workspaceId, helpCollection.id],
         set: {
+          sourceId: sql`excluded.source_id`,
           name: sql`excluded.name`,
           description: sql`excluded.description`,
           path: sql`excluded.path`,
@@ -302,93 +381,89 @@ interface Words {
 const articleHash = ({ title, description, body }: Words, isPublished: boolean) =>
   hashOf(title, description, body, isPublished ? "published" : "draft");
 
-/** Articles come in, or take the old help center's current words, unless the team edited them here. */
+/**
+ * Articles come in, or take the old help center's current words, unless the team edited or deleted
+ * them here. Answers the old addresses of articles that have another one here.
+ */
 async function writeArticles(
   tx: Transaction,
   scope: JobScope,
   items: Of<"helpArticle">[],
   images: Map<string, string>,
   out: Written,
-) {
+): Promise<Of<"helpRedirect">[]> {
   const { workspaceId } = scope;
-  if (items.length === 0) return;
-  await lockWrites(tx, "articles", workspaceId);
+  if (items.length === 0) return [];
   const center = await readCenter(tx, workspaceId);
   const bases = center === null ? [] : oldBases(center);
+  const skip = (name: string, reason: SkipReason) => out.skipped.push(skippedEntry(name, reason));
   const rows = distinct(
     items.map((item) => ({
       ...item,
-      sourceId: sourceIdOf(scope, item.sourceId),
-      groupId: groupIdOf(scope, item.groupSourceId),
-      path: entryPath(item.path),
+      ...entryOf(scope, item),
       title: item.title.trim().slice(0, ARTICLE_TITLE_MAX) || "-",
       description: item.description.trim().slice(0, DESCRIPTION_MAX),
-      body: movedBody(item.body, images, bases).trim().slice(0, ARTICLE_BODY_MAX),
+      body: movedBody(item.body, images, bases).trim(),
     })),
-    // An empty draft holds nothing to bring.
-  ).filter((row) => row.body !== "" || row.isPublished);
-  if (rows.length === 0) return;
+  ).filter((row) => {
+    if (row.body.length > ARTICLE_BODY_MAX) skip(row.title, "too_long");
+    // An empty draft holds nothing to bring. A page that readers see is one to look at.
+    else if (row.body === "" && row.isPublished) skip(row.title, "empty");
+    return row.body !== "" && row.body.length <= ARTICLE_BODY_MAX;
+  });
+  if (rows.length === 0) return [];
+  const places = await placesOf(tx, article, scope, rows);
+  const ids = [...places.values()].flatMap(({ id }) => id ?? []);
   const known = new Map(
-    (
-      await tx
-        .select()
-        .from(article)
-        .where(
-          and(
-            eq(article.workspaceId, workspaceId),
-            inArray(
-              article.sourceId,
-              rows.map((row) => row.sourceId),
-            ),
-          ),
-        )
-    ).map((row) => [row.sourceId, row]),
-  );
-  const categorySources = rows.flatMap(({ categorySourceId }) =>
-    categorySourceId === null ? [] : [sourceIdOf(scope, categorySourceId)],
-  );
-  const categories = new Map(
-    categorySources.length === 0
+    ids.length === 0
       ? []
       : (
           await tx
-            .select({ id: helpCollection.id, sourceId: helpCollection.sourceId })
-            .from(helpCollection)
-            .where(
-              and(
-                eq(helpCollection.workspaceId, workspaceId),
-                inArray(helpCollection.sourceId, categorySources),
-              ),
-            )
-        ).map((row) => [row.sourceId, row.id]),
+            .select()
+            .from(article)
+            .where(and(eq(article.workspaceId, workspaceId), inArray(article.id, ids)))
+        ).map((row) => [row.id, row]),
   );
-  const paths = await takenPaths(tx, article, workspaceId, rows);
-  const groups = await takenGroups(tx, article, workspaceId, rows);
+  const categories = await categoryIds(
+    tx,
+    workspaceId,
+    rows.flatMap(({ categorySourceId }) =>
+      categorySourceId === null ? [] : [sourceIdOf(scope, categorySourceId)],
+    ),
+  );
   let room = ARTICLES_MAX - (await tx.$count(article, eq(article.workspaceId, workspaceId)));
   let added = 0;
+  const forwards: Of<"helpRedirect">[] = [];
   const values = rows.flatMap((row) => {
-    const now = known.get(row.sourceId);
+    const place = places.get(row.sourceId);
+    if (place === undefined) return [];
+    if (place.isDeletedHere) {
+      skip(row.title, "deleted_here");
+      return [];
+    }
+    const now = known.get(place.id ?? "");
     if (now === undefined) {
       if (room <= 0) {
-        out.skipped.push({ name: row.title.slice(0, 200), reason: "article_limit" });
+        skip(row.title, "article_limit");
         return [];
       }
       room -= 1;
       added += 1;
+      if (place.isPathTaken) skip(row.title, "address_taken");
     }
-    const isTaken = row.path !== null && paths.has(row.path);
-    if (now === undefined && isTaken) {
-      out.skipped.push({ name: row.title.slice(0, 200), reason: "address_taken" });
+    if (row.isPublished && row.path === null && now?.path == null) {
+      skip(row.title, "address_unknown");
+    }
+    if (now?.path != null && row.path !== null && now.path !== row.path && !place.isPathTaken) {
+      forwards.push({ kind: "helpRedirect", path: row.path, target: now.path });
     }
     const isEdited =
       now !== undefined && now.importedHash !== articleHash(now, now.publishedAt !== null);
     if (isEdited && articleHash(row, row.isPublished) !== now.importedHash) {
-      out.skipped.push({ name: row.title.slice(0, 200), reason: "edited_here" });
+      skip(row.title, "edited_here");
     }
     const words = isEdited ? now : row;
-    for (const url of toolFilesIn(words.body)) {
-      out.skipped.push({ name: url.slice(0, 200), reason: "file_stays" });
-    }
+    for (const url of toolFilesIn(words.body)) skip(url, "file_stays");
     const updatedAt = row.updatedAt ?? new Date();
     return [
       {
@@ -396,7 +471,7 @@ async function writeArticles(
         id: now?.id ?? randomUUID(),
         sourceId: row.sourceId,
         locale: row.locale,
-        groupId: now?.groupId ?? (groups.has(row.sourceId) ? randomUUID() : row.groupId),
+        groupId: place.groupId,
         position: now?.position ?? row.position,
         collectionId:
           now !== undefined
@@ -407,7 +482,7 @@ async function writeArticles(
         title: words.title,
         description: words.description,
         body: words.body,
-        path: now?.path ?? (isTaken ? null : row.path),
+        path: now?.path ?? (place.isPathTaken ? null : row.path),
         code: now?.code ?? row.code,
         importedHash: isEdited ? now.importedHash : articleHash(row, row.isPublished),
         publishedAt: isEdited
@@ -426,6 +501,7 @@ async function writeArticles(
       .onConflictDoUpdate({
         target: [article.workspaceId, article.id],
         set: {
+          sourceId: sql`excluded.source_id`,
           title: sql`excluded.title`,
           description: sql`excluded.description`,
           body: sql`excluded.body`,
@@ -438,6 +514,7 @@ async function writeArticles(
       });
   }
   if (added > 0) out.counts.helpCenter = (out.counts.helpCenter ?? 0) + added;
+  return forwards;
 }
 
 /** Keeps the old addresses, for the check that opens each one and compares it with the page here. */
@@ -447,6 +524,7 @@ async function writeOldPages(tx: Transaction, workspaceId: string, items: Import
     const normal = entryPath(path);
     if (normal !== null) pages.set(normal, title.trim().slice(0, ARTICLE_TITLE_MAX));
   };
+  for (const item of ofKind(items, "helpRedirect")) add(item.path, item.path);
   for (const item of ofKind(items, "helpPage")) add(item.path, item.title);
   for (const item of ofKind(items, "helpCategory")) add(item.path, item.name);
   for (const item of ofKind(items, "helpArticle")) if (item.isPublished) add(item.path, item.title);
@@ -485,7 +563,10 @@ async function writeRedirects(tx: Transaction, workspaceId: string, items: Of<"h
     });
 }
 
-/** Writes a page's part of the help center, with `images` by the address each had. */
+/**
+ * Writes a page's part of the help center, with `images` by the address each had. The transaction
+ * holds `lockHelpCenter`.
+ */
 export async function writeHelpCenter(
   tx: Transaction,
   scope: JobScope,
@@ -498,8 +579,8 @@ export async function writeHelpCenter(
   const isLanguage = (item: { locale: string }) => Locale.safeParse(item.locale).success;
   await writeCategories(tx, scope, ofKind(items, "helpCategory").filter(isLanguage), out);
   const articles = ofKind(items, "helpArticle").filter(isLanguage);
-  await writeArticles(tx, scope, articles, images, out);
-  await writeRedirects(tx, workspaceId, ofKind(items, "helpRedirect"));
+  const forwards = await writeArticles(tx, scope, articles, images, out);
+  await writeRedirects(tx, workspaceId, [...forwards, ...ofKind(items, "helpRedirect")]);
   await writeOldPages(tx, workspaceId, items);
   if (articles.length > 0) await givePaths(tx, workspaceId);
 }

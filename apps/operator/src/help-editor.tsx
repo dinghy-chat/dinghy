@@ -17,7 +17,7 @@ import { LeaveGuard } from "./appearance.tsx";
 import { type ArticleFormat, formatEdit, type TextEdit } from "./article-format.ts";
 import { localeChoices, localeLabel } from "./help-parts.tsx";
 import { Icon, type IconName } from "./icons.tsx";
-import { useAction } from "./load.ts";
+import { type Action, useAction } from "./load.ts";
 import { leave } from "./nav.ts";
 import { Select } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
@@ -49,12 +49,33 @@ function applyEdit(area: HTMLTextAreaElement, { from, to, insert, select }: Text
   area.setSelectionRange(...select);
 }
 
-/** Uploads images into the text, each at the place where the caret was. */
+/**
+ * Puts `next` in place of the first `old`, and keeps the caret where the person now writes. Without
+ * the focus it stays without, because the person may be in another field.
+ */
+function replaceText(area: HTMLTextAreaElement, old: string, next: string) {
+  const from = area.value.indexOf(old);
+  if (from < 0) return;
+  const to = from + old.length;
+  if (document.activeElement !== area) {
+    area.setRangeText(next, from, to, "preserve");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  const moved = (at: number) =>
+    at <= from ? at : at >= to ? at + next.length - old.length : from + next.length;
+  const select: [number, number] = [moved(area.selectionStart), moved(area.selectionEnd)];
+  applyEdit(area, { from, to, insert: next, select });
+}
+
+/** Uploads images into the text. Each has a mark at the caret until it is there. */
 function useImages(
   api: WorkspaceApi,
   area: RefObject<HTMLTextAreaElement | null>,
   /** The article whose images the text shows when it opens. */
   shownIn: string | null,
+  /** Takes 1 when an upload starts and -1 when it ends. */
+  onUploads: (change: 1 | -1) => void,
 ) {
   const [images, setImages] = useState<ReadonlyMap<string, HelpImage>>(new Map());
   const add = (more: HelpImage[]) =>
@@ -68,25 +89,41 @@ function useImages(
       () => {},
     );
   }, [api, shownIn]);
-  const { busy, failure, run } = useAction(undefined, {
+  const { failure, run } = useAction(undefined, {
     400: "uploadWrongType",
     413: "helpImageTooLarge",
   });
-  const upload = (files: Iterable<File>) =>
-    run(async () => {
-      for (const file of files) {
+  const marks = useRef(0);
+  const upload = async (files: File[]) => {
+    const box = area.current;
+    if (box === null || files.length === 0) return;
+    const waiting = files.map((file) => {
+      marks.current += 1;
+      const words = file.name.replace(/\.\w+$/, "").replace(/[[\]]/g, "");
+      return {
+        file,
+        words,
+        mark: `![${t("articleImageMark", { name: words })}](#${marks.current})`,
+      };
+    });
+    const insert = waiting.map((one) => one.mark).join("\n\n");
+    const { selectionStart: from, selectionEnd: to } = box;
+    applyEdit(box, { from, to, insert, select: [from + insert.length, from + insert.length] });
+    const replace = (old: string, next: string) =>
+      area.current !== null && replaceText(area.current, old, next);
+    onUploads(1);
+    await run(async () => {
+      for (const { file, words, mark } of waiting) {
         const image = await api.addHelpImage(file);
         add([image]);
-        const box = area.current;
-        if (box === null) return;
-        const words = file.name.replace(/\.\w+$/, "").replace(/[[\]]/g, "");
-        const insert = `![${words}](${image.markdown})`;
-        const { selectionStart: from, selectionEnd: to } = box;
-        // The words are the image's description, so they are selected to write a better one.
-        applyEdit(box, { from, to, insert, select: [from + 2, from + 2 + words.length] });
+        replace(mark, `![${words}](${image.markdown})`);
       }
     });
-  return { images, isUploading: busy, failure, upload };
+    // After a failure, the marks of the images that did not come.
+    for (const { mark } of waiting) replace(mark, "");
+    onUploads(-1);
+  };
+  return { images, failure, upload };
 }
 
 function BodyField({
@@ -94,16 +131,20 @@ function BodyField({
   body,
   setBody,
   shownIn,
+  isUploading,
+  onUploads,
 }: {
   api: WorkspaceApi;
   body: string;
   setBody(body: string): void;
   shownIn: string | null;
+  isUploading: boolean;
+  onUploads(change: 1 | -1): void;
 }) {
   const id = useId();
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const { images, isUploading, failure, upload } = useImages(api, area, shownIn);
+  const { images, failure, upload } = useImages(api, area, shownIn, onUploads);
   // A long article must not slow the typing down, so its preview follows.
   const shown = useDeferredValue(body);
   const preview = useMemo(() => {
@@ -304,6 +345,7 @@ export function ArticleEditor({
   overview,
   articles,
   locales,
+  opening,
   onOpen,
   onTranslate,
   onDone,
@@ -314,8 +356,10 @@ export function ArticleEditor({
   articles: ListedArticle[];
   /** The languages the help center has already. */
   locales: string[];
+  /** The load of another article, which takes this one's place. */
+  opening: Action;
   onOpen(id: string): void;
-  onTranslate(of: Article, locale: string): void;
+  onTranslate(id: string, locale: string): void;
   onDone(): void;
 }) {
   const [start] = useState(() => startOf(source));
@@ -326,6 +370,7 @@ export function ArticleEditor({
   const [locale, setLocale] = useState(start.locale);
   const [categoryId, setCategoryId] = useState(start.categoryId);
   const [isPublished, setIsPublished] = useState(start.isPublished);
+  const [uploads, setUploads] = useState(0);
   const { busy, failure, run } = useAction(() => toast("saved"));
   const saved = article ?? start;
   const unsaved =
@@ -335,7 +380,7 @@ export function ArticleEditor({
     (article !== null &&
       (isPublished !== (article.publishedAt !== null) || categoryId !== article.categoryId));
   const tooLong = body.length > ARTICLE_BODY_MAX;
-  const disabled = busy || tooLong || !unsaved || !title.trim() || !body.trim();
+  const disabled = busy || uploads > 0 || tooLong || !unsaved || !title.trim() || !body.trim();
   const save = () =>
     run(async () => {
       const input = {
@@ -386,7 +431,7 @@ export function ArticleEditor({
       <LeaveGuard unsaved={unsaved} {...(!disabled && { save })} busy={busy} />
       <form
         className="article-form"
-        inert={busy}
+        inert={busy || opening.busy}
         onSubmit={async (event) => {
           event.preventDefault();
           if (!disabled && (await save())) onDone();
@@ -436,7 +481,14 @@ export function ArticleEditor({
             </div>
           )}
         </div>
-        <BodyField api={api} body={body} setBody={setBody} shownIn={start.shownIn} />
+        <BodyField
+          api={api}
+          body={body}
+          setBody={setBody}
+          shownIn={start.shownIn}
+          isUploading={uploads > 0}
+          onUploads={(change) => setUploads((count) => count + change)}
+        />
         {tooLong && (
           <p className="bad" role="alert">
             {t("articleTooLong", { limit: ARTICLE_BODY_MAX.toLocaleString() })}
@@ -454,10 +506,10 @@ export function ArticleEditor({
             articles={articles}
             locales={locales}
             onOpen={onOpen}
-            onTranslate={(next) => onTranslate(article, next)}
+            onTranslate={(next) => onTranslate(article.id, next)}
           />
         )}
-        <ErrorNote text={failure} />
+        <ErrorNote text={failure ?? opening.failure} />
         <div className="dialog-actions">
           <button type="button" className="pill" disabled={busy} onClick={() => leave(onDone)}>
             {t("cancel")}

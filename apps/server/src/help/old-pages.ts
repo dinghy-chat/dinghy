@@ -102,20 +102,29 @@ function compareArticle(html: string, article: ArticlePage) {
   return { problems, links };
 }
 
-/** The page here at an old address, `true` for one with no words to compare, or null for none. */
+/** The page here at an old address. */
+interface PageHere {
+  /** Null for one with no words to compare, such as a category. */
+  article: ArticlePage | null;
+  /** The address it forwards to, for one that came over as a forward. */
+  to: string | null;
+}
+
+/** The page here at an old address, or null for none. */
 async function pageAt(
   tx: Transaction,
   center: HelpCenter,
   locales: string[],
   path: string,
-): Promise<ArticlePage | true | null> {
+): Promise<PageHere | null> {
   const home = homeNamedBy(path);
-  if (path === "/" || (home !== null && locales.includes(home))) return true;
+  if (path === "/" || (home !== null && locales.includes(home))) return { article: null, to: null };
   const find = (at: string) => findPage(tx, center.workspaceId, at, center.defaultLocale);
-  const found = await find(path);
-  if (found?.kind === "article") return found.article;
-  if (found?.kind !== "redirect") return found === null ? null : true;
-  return !found.to.startsWith("/") || (await find(found.to)) !== null ? true : null;
+  let found = await find(path);
+  const to = found?.kind === "redirect" ? found.to : null;
+  if (to?.startsWith("/")) found = await find(to);
+  if (found === null) return null;
+  return { article: found.kind === "article" ? found.article : null, to };
 }
 
 async function checkPage(
@@ -137,17 +146,21 @@ async function checkPage(
   }
   const problems: HelpPageProblem[] = [];
   const ended = new URL(old.url);
-  // A forward to the home page loses the page as much as none does.
-  const isForwarded = ended.hostname === hostname && normalPath(ended.pathname) === path;
-  if (formerOrigin !== null && hostname !== null && !isForwarded) problems.push("not_forwarded");
 
   return withWorkspace(db, workspaceId, async (tx) => {
     const here = await pageAt(tx, center, locales, path);
-    if (here === null) return [...problems, "missing"];
-    if (here === true) {
-      return pageNamedBy(path)?.kind === "article" ? [...problems, "address"] : problems;
+    if (formerOrigin !== null && hostname !== null) {
+      const endedPath = normalPath(ended.pathname);
+      // A forward to the home page loses the page as much as none does.
+      const isSamePage = endedPath !== null && (endedPath === path || endedPath === here?.to);
+      if (ended.hostname !== hostname || !isSamePage) problems.push("not_forwarded");
     }
-    const { problems: differences, links } = compareArticle(old.text, here);
+    if (here === null) return [...problems, "missing"];
+    if (here.article === null) {
+      const isLost = here.to === null && pageNamedBy(path)?.kind === "article";
+      return isLost ? [...problems, "address"] : problems;
+    }
+    const { problems: differences, links } = compareArticle(old.text, here.article);
     problems.push(...differences);
     const base = new URL(start);
     const folder = base.pathname.replace(/\/$/, "");

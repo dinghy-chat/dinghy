@@ -40,6 +40,7 @@ import { type RateLimit, SIGNUP_LINKS, tooManyRequests } from "./rate-limit.ts";
 import { type TwoFactorCodeChecker, type TwoFactorState, twoFactorStateOf } from "./two-factor.ts";
 import { waitingRemoval } from "./two-factor-removal.ts";
 import {
+  MAX_BYTES,
   PUBLIC_IMAGE_MAX_BYTES,
   PUBLIC_IMAGE_TOO_LARGE,
   processPicture,
@@ -183,7 +184,9 @@ const BEFORE_SECOND_STEP = new Set([
 ]);
 
 /** The routes whose body is an image, read as bytes rather than as text. */
-const PUBLIC_IMAGE_PATH = /\/(logo|picture|help-center\/images)$/;
+const PUBLIC_IMAGE_PATH = /\/(logo|picture)$/;
+/** An image of a help article, which can be as large as one in a chat. */
+const HELP_IMAGE_PATH = /\/help-center\/images$/;
 /** A reply, whose body may carry a link's card on top of its text. */
 const REPLY_PATH = /\/conversations\/[^/]+\/messages$/;
 /** A help article, whose text is longer than any other. */
@@ -311,8 +314,8 @@ export function registerOperatorRoutes(
     // keeps the text for the route. An image streams instead, and its route checks again.
     if (c.req.method !== "GET" && !c.req.path.endsWith("/uploads")) {
       // A logo or a picture is binary, which reading it as text would garble for its route.
-      const body = PUBLIC_IMAGE_PATH.test(c.req.path) ? c.req.arrayBuffer() : c.req.text();
-      await body.catch(() => undefined);
+      const isImage = PUBLIC_IMAGE_PATH.test(c.req.path) || HELP_IMAGE_PATH.test(c.req.path);
+      await (isImage ? c.req.arrayBuffer() : c.req.text()).catch(() => undefined);
     }
     const { response: found, headers } = await auth.api.getSession({
       headers: c.req.raw.headers,
@@ -440,6 +443,10 @@ export function registerOperatorRoutes(
   const articleBody = bodyLimit({ maxSize: ARTICLE_BODY_MAX_BYTES });
   const importBody = bodyLimit({ maxSize: IMPORT_BODY_MAX_BYTES });
   const replyBody = bodyLimit({ maxSize: SMALL_BODY_BYTES + SENT_PREVIEW_MAX_BYTES });
+  const helpImageBody = bodyLimit({
+    maxSize: MAX_BYTES,
+    onError: (c) => refuseUpload(c, "too_large"),
+  });
   const imageBody = bodyLimit({
     maxSize: PUBLIC_IMAGE_MAX_BYTES,
     onError: (c) => c.json(PUBLIC_IMAGE_TOO_LARGE, 413),
@@ -451,6 +458,7 @@ export function registerOperatorRoutes(
       if (c.req.method === "POST" && IMPORT_PATH.test(c.req.path)) return importBody(c, next);
       if (ARTICLE_PATH.test(c.req.path)) return articleBody(c, next);
       if (c.req.method === "POST" && REPLY_PATH.test(c.req.path)) return replyBody(c, next);
+      if (HELP_IMAGE_PATH.test(c.req.path)) return helpImageBody(c, next);
       return (PUBLIC_IMAGE_PATH.test(c.req.path) ? imageBody : smallBody)(c, next);
     },
     requireOperator,

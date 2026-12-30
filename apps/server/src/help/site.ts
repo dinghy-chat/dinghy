@@ -15,10 +15,11 @@ import type { App } from "../app.ts";
 import { listArticles } from "../articles.ts";
 import { article } from "../db/schema.ts";
 import { type Database, readSlowly, type Transaction, withWorkspace } from "../db/tenant.ts";
+import type { ImportHttp } from "../imports/source.ts";
 import type { ImageUrls } from "../public-images.ts";
 import type { RateLimit } from "../rate-limit.ts";
 import { VERSIONED_CACHE } from "../static-files.ts";
-import { homeNamedBy, homePath, normalPath } from "./addresses.ts";
+import { homeNamedBy, homePath, Locale, normalPath, pathInside } from "./addresses.ts";
 import {
   baseOf,
   type HelpDns,
@@ -91,6 +92,13 @@ const ASSETS = {
 };
 const VERSIONS = { css: ASSETS["/_/site.css"].hash, js: ASSETS["/_/site.js"].hash };
 
+/** Whether the team's domain shows its help center here now, with a certificate that browsers take. */
+export const isLiveAt = (http: ImportHttp, hostname: string): Promise<boolean> =>
+  http.page(`https://${hostname}/_/site.js`).then(
+    ({ text }) => text === ASSETS["/_/site.js"].contents,
+    () => false,
+  );
+
 export interface HelpSiteOptions {
   db: Database;
   hosts: HelpHosts;
@@ -103,6 +111,7 @@ export interface HelpSiteOptions {
 /** How a request reached a help center. */
 interface Reached {
   workspaceId: string;
+  folderUrl: string | null;
   /** What comes before every path on this host, such as `/help/acme`, or nothing. */
   prefix: string;
   /** On the team's own domain. */
@@ -420,7 +429,9 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
 
   /** Answers one request to a help center. `rawPath` has no prefix. */
   const answer = async (c: Context, reached: Reached, rawPath: string): Promise<Response> => {
-    const known = ASSETS[rawPath as keyof typeof ASSETS];
+    const { workspaceId, folderUrl } = reached;
+    const asked = pathInside(folderUrl, rawPath, (name) => Locale.safeParse(name).success);
+    const known = ASSETS[asked as keyof typeof ASSETS];
     if (known !== undefined) {
       return c.body(known.contents, 200, {
         "content-type": known.type,
@@ -429,19 +440,19 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       });
     }
     const { method } = c.req;
-    if (rawPath === "/mcp" || rawPath === "/mcp/") {
-      return (await limited(c, "help-mcp", PAGES_PER_MINUTE)) ?? mcp(c, reached.workspaceId);
+    if (asked === "/mcp" || asked === "/mcp/") {
+      return (await limited(c, "help-mcp", PAGES_PER_MINUTE)) ?? mcp(c, workspaceId);
     }
-    if (method === "POST" && rawPath === "/_/vote") return vote(c, reached);
+    // The team's site may add a slash at the end, and a form's POST does not survive a forward.
+    if (method === "POST" && /^\/_\/vote\/?$/.test(asked)) return vote(c, reached);
     if (method !== "GET" && method !== "HEAD") {
       return c.text("Method not allowed", 405, { allow: "GET, HEAD" });
     }
     const refused = await limited(c, "help", PAGES_PER_MINUTE);
     if (refused !== null) return refused;
-    const searched = /^\/([a-z0-9-]+)\/search\/?$/.exec(rawPath)?.[1];
+    const searched = /^\/([a-z0-9-]+)\/search\/?$/.exec(asked)?.[1];
     if (searched !== undefined) return search(c, reached, searched);
 
-    const { workspaceId } = reached;
     return readSlowly(db, workspaceId, async (tx): Promise<Response> => {
       const frame = await readFrame(tx, workspaceId);
       if (frame === null) return c.text("Not found", 404);
@@ -454,12 +465,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
         });
       }
       const site = siteOf(frame, reached);
-      const folder = center.folderUrl === null ? "" : new URL(center.folderUrl).pathname;
-      const inFolder =
-        folder !== "" && (rawPath === folder || rawPath.startsWith(`${folder}/`))
-          ? rawPath.slice(folder.length) || "/"
-          : rawPath;
-      const path = normalPath(inFolder);
+      const path = normalPath(pathInside(folderUrl, rawPath, (name) => locales.includes(name)));
       // Every page has one address: the team's own domain, once it has one.
       const hasOwnDomain = center.folderUrl === null && center.hostnameVerifiedAt !== null;
       if (hasOwnDomain && !reached.isOwnDomain) {
@@ -512,12 +518,18 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       const languageIn = path.split("/").find((part) => locales.includes(part.toLowerCase()));
       if (path.endsWith(".md")) {
         const without = path.slice(0, -".md".length);
-        for (const one of [`${without}/`, without]) {
-          const found = await findPage(tx, workspaceId, one, center.defaultLocale);
-          if (found?.kind === "redirect" && found.to.startsWith("/")) {
-            return forward(c, site.link(`${found.to.replace(/\/$/, "")}.md`));
-          }
-          if (found?.kind !== "article") continue;
+        // The page's address ends with a slash, or does not when it comes from Zendesk or Intercom.
+        const pages = [
+          await findPage(tx, workspaceId, `${without}/`, center.defaultLocale),
+          await findPage(tx, workspaceId, without, center.defaultLocale),
+        ];
+        const found =
+          pages.find((one) => one?.kind === "article") ??
+          pages.find((one) => one?.kind === "redirect" && one.to.startsWith("/"));
+        if (found?.kind === "redirect") {
+          return forward(c, site.link(`${found.to.replace(/\/$/, "")}.md`));
+        }
+        if (found?.kind === "article") {
           const images = await imagesOf(tx, workspaceId, found.article.body, (id) =>
             urls.article(frame.publicKey, id),
           );
@@ -558,9 +570,9 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     const { hostname } = url;
     if (ownHosts.has(hostname)) return next();
     const slug = slugInHost(hosts, hostname);
-    const workspaceId = await helpCenterAt(db, slug === null ? { hostname } : { slug });
-    if (workspaceId !== null) {
-      return answer(c, { workspaceId, prefix: "", isOwnDomain: slug === null }, url.pathname);
+    const found = await helpCenterAt(db, slug === null ? { hostname } : { slug });
+    if (found !== null) {
+      return answer(c, { ...found, prefix: "", isOwnDomain: slug === null }, url.pathname);
     }
     // With a help domain, every public name that points here is a help center's. A name with no dot,
     // and an address, are this server's own network.
@@ -573,11 +585,11 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
   app.all("/help/:slug{[a-z0-9-]+}", (c) => c.redirect(`/help/${c.req.param("slug")}/`, 301));
   app.all("/help/:slug{[a-z0-9-]+}/*", async (c) => {
     const slug = c.req.param("slug");
-    const workspaceId = await helpCenterAt(db, { slug });
-    if (workspaceId === null) return c.text("Not found", 404);
+    const found = await helpCenterAt(db, { slug });
+    if (found === null) return c.text("Not found", 404);
     const prefix = `/help/${slug}`;
     const path = new URL(c.req.url).pathname.slice(prefix.length);
-    return answer(c, { workspaceId, prefix, isOwnDomain: false }, path);
+    return answer(c, { ...found, prefix, isOwnDomain: false }, path);
   });
 
   // For the proxy, which asks before it gets a certificate for a domain that someone points here.

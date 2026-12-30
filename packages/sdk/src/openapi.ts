@@ -9042,8 +9042,13 @@ export interface components {
           | "hidden_by_tool"
           | "article_limit"
           | "category_limit"
+          | "too_long"
+          | "empty"
+          | "not_public"
           | "edited_here"
+          | "deleted_here"
           | "address_taken"
+          | "address_unknown"
           | "file_stays";
       }[];
       /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */

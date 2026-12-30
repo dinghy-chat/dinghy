@@ -11,7 +11,8 @@ import { SITE } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { article, event } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { lockHelpCenter } from "./help/center.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -216,7 +217,7 @@ describe("reading", () => {
   });
 
   test("a bot writes a draft and a translation, and only a person publishes them", async () => {
-    const { base, boss, add, widget, titles } = await team();
+    const { space, base, boss, add, widget, titles } = await team();
     const made = await asOperator(app, boss.cookie, "POST", `${base}/api-keys`, { name: "Bot" });
     const { token } = (await made.json()) as { token: string };
     const live = await add("Refunds", "Open Billing.");
@@ -241,6 +242,18 @@ describe("reading", () => {
       expect(refused.isError).toBe(true);
     }
     expect(await read()).toMatchObject({ title: "Se faire rembourser" });
+
+    // A person publishes a draft while a bot rewrites it.
+    const second = await draft({ title: "Hours", body: "All day." });
+    const { id: hours } = second.structuredContent as { id: string };
+    let rewriting: ReturnType<typeof draft> | undefined;
+    await withWorkspace(database.connect("app").db, space.id, async (tx) => {
+      await lockHelpCenter(tx, space.id);
+      rewriting = draft({ articleId: hours, title: "Hours", body: "Never." });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tx.update(article).set({ publishedAt: new Date() }).where(eq(article.id, hours));
+    });
+    expect((await rewriting)?.isError).toBe(true);
     expect(
       (await draft({ title: "x", body: "y", locale: "fr", translationOf: live.id })).isError,
     ).toBe(true);

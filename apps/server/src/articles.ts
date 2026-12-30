@@ -9,7 +9,7 @@ import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { forgetAppearances } from "./appearance-cache.ts";
 import { article, articleVote, helpCollection } from "./db/schema.ts";
-import { type Database, lockWrites, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
   errorAnswer,
   FORBIDDEN,
@@ -24,8 +24,8 @@ import {
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { Locale } from "./help/addresses.ts";
-import { baseOf, type HelpHosts, readCenter } from "./help/center.ts";
-import { givePaths, imageIdsIn } from "./help/content.ts";
+import { baseOf, type HelpHosts, lockHelpCenter, readCenter } from "./help/center.ts";
+import { givePaths, imageIdsIn, noteDeleted } from "./help/content.ts";
 import { dropUnusedImages } from "./help/images.ts";
 import { boundedText, textWithoutNul } from "./inputs.ts";
 import type { Live } from "./live.ts";
@@ -404,14 +404,12 @@ async function categoryRefusal(
   return row.locale === locale ? null : WRONG_LANGUAGE;
 }
 
-/** Adds an article in the caller's transaction. A translation goes in the original's category. */
+/** Adds an article in the caller's transaction, which holds `lockHelpCenter`. A translation goes in the original's category. */
 export async function addArticle(
   tx: Transaction,
   workspaceId: string,
   { translationOf, isPublished = false, ...given }: NewArticle,
 ) {
-  // Two adds at once take turns, so neither can pass the limit.
-  await lockWrites(tx, "articles", workspaceId);
   if ((await tx.$count(article, eq(article.workspaceId, workspaceId))) >= ARTICLES_MAX) {
     return LIMIT;
   }
@@ -468,7 +466,7 @@ export async function addArticle(
   return row;
 }
 
-/** Changes an article in the caller's transaction. Null when there is none. */
+/** Changes an article in the caller's transaction, which holds `lockHelpCenter`. Null when there is none. */
 export async function changeArticle(
   tx: Transaction,
   workspaceId: string,
@@ -517,7 +515,10 @@ export function registerArticleRoutes(app: App, db: Database, live: Live, hosts:
     workspaceId: string,
     work: (tx: Transaction) => Promise<T>,
   ) => {
-    const outcome = await changeWorkspace(db, live, workspaceId, work);
+    const outcome = await changeWorkspace(db, live, workspaceId, async (tx) => {
+      await lockHelpCenter(tx, workspaceId);
+      return work(tx);
+    });
     forgetAppearances();
     return outcome;
   };
@@ -587,8 +588,9 @@ export function registerArticleRoutes(app: App, db: Database, live: Live, hosts:
       const [deleted] = await tx
         .delete(article)
         .where(and(eq(article.workspaceId, id), eq(article.id, articleId)))
-        .returning({ body: article.body });
+        .returning({ body: article.body, sourceId: article.sourceId, path: article.path });
       if (deleted === undefined) return null;
+      await noteDeleted(tx, id, [deleted]);
       if (imageIdsIn(deleted.body).length > 0) await dropUnusedImages(tx, id);
       return { ok: true as const };
     });

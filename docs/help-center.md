@@ -47,14 +47,16 @@ An article's address never changes after it is public, even when you change its 
 ### Your own domain
 
 1. In **Settings > Help center > Settings**, enter a domain such as `help.acme.com` and select **Add domain**.
-2. Dinghy shows 2 records. Add them where you manage your domain's DNS:
-   - The **TXT** record proves that the domain is yours. Readers notice nothing.
-   - The **CNAME** record sends readers to Dinghy. If another help center uses this domain now, add this record last.
-3. Select **Check records**. A new record can take up to an hour to show.
+2. Add the **TXT** record that Dinghy shows where you manage your domain's DNS. It proves that the domain is yours, and readers notice nothing.
+3. Select **Check record**. A new record can take up to an hour to show.
+4. Dinghy then shows the **CNAME** record, which sends readers to your new help center. On Cloudflare, set it to **DNS only**.
+5. Select **Check record** again. Dinghy opens the domain and says when it shows your help center.
+
+If the domain shows your old help center now, follow the steps to [move from another tool](#move-from-another-tool) instead. The CNAME record is the last of them.
 
 Dinghy gets the HTTPS certificate on the first visit. Once the domain is verified, the Dinghy address forwards to it, and search engines see only your domain.
 
-On Cloudflare, set the CNAME record to **DNS only**. A CNAME record cannot sit on a bare domain such as `acme.com`, so use a subdomain.
+A CNAME record cannot sit on a bare domain such as `acme.com`, so use a subdomain.
 
 On your own server, the bundled Caddy gets the certificates. Behind another proxy, see [your own server](#your-own-server).
 
@@ -65,6 +67,7 @@ Use this when the help center must be at an address such as `acme.com/help`. You
 1. In **Settings > Help center > Settings**, find the address of your help center on Dinghy, under **Address of the folder**.
 2. Add a rule to your site that passes `/help/` on to that address. Keep the rest of the path, and send Dinghy's host name, not yours.
 3. Enter `https://acme.com/help` and select **Save**. All links and the sitemap now use it.
+4. If `https://acme.com` is not in **Settings > Install > Allowed sites**, add it. The chat then works on the help center too.
 
 With nginx, for a help center at `https://chat.example.com/help/acme`:
 
@@ -104,41 +107,55 @@ Dinghy imports a help center from Crisp, Intercom and Zendesk: articles, categor
 | Your help center is on | What to do |
 |---|---|
 | Your own domain, such as `help.acme.com` | Import it and compare the pages. Then change 1 DNS record. The addresses stay the same |
+| A folder of your site, such as `acme.com/help` | Import it and compare the pages. Then change [your site's rule for the folder](#if-it-is-in-a-folder-of-your-site). The addresses stay the same |
 | The tool's domain, such as `acme.crisp.help`, `intercom.help/acme` or `acme.zendesk.com/hc` | [Move to your own domain first](#if-the-address-belongs-to-the-tool), while you still use the old tool |
 
 ### Import it
 
-Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited here as they are.
+Open **Settings > Import**, choose the tool and enter its key. **Check** says which help center it found. Keep **Help center** selected and start the import. You can run it again later: Dinghy brings what is new, and leaves the articles that you edited or deleted here as they are.
 
-A public help center on Dinghy is for everyone. If yours asks for a password or an account now, the import says so, and you decide which articles to publish.
+Everyone can read an article that you publish on Dinghy. If your help center asks for a password or an account now, its articles come in as drafts, and you decide which ones to publish. An Intercom article that only some people can read comes in as a draft too.
+
+The import lists what it left out, such as an article over 200,000 characters or with no text.
 
 ### If the domain is yours
 
 Your addresses stay the same. **Move from your old tool** in **Settings > Help center** shows these steps and your progress:
 
 1. **Compare the pages.** Dinghy opens each old page and compares it with the new one: the title, headings, text, images, links and language. Fix what the report lists, then select **Check again**.
-2. **Prove that the domain is yours** with the TXT record. Your old help center stays online.
-3. **Publish your help center.** Look at your articles at the Dinghy address first. Search engines cannot list them there yet.
-4. **Point the domain to Dinghy.** Write down the current DNS record, then replace it with the CNAME record.
+2. **Publish your help center** and look at your articles at the Dinghy address. Readers still see the old help center, and search engines cannot list the new one yet.
+3. **Prove that the domain is yours** with the TXT record. Your old help center stays online. The Dinghy address now forwards to your domain, so finish looking at your articles before this step.
+4. **Point the domain to Dinghy.** Write down the current DNS record, then replace it with the CNAME record. Select **Check record** until Dinghy says that the domain shows this help center.
 
-To go back, restore the old DNS record. Keep the old help center for a few weeks so you can.
+To go back, restore the old DNS record. This works only while the old tool still has your domain in its settings, so leave them as they are and keep the old help center for a few weeks. Zendesk can remove a domain from its settings after the DNS record leaves it. Add the domain there again if you go back.
+
+### If it is in a folder of your site
+
+Your DNS stays as it is. **Move from your old tool** shows these steps:
+
+1. **Compare the pages**, as above.
+2. **Publish your help center** and look at it at the Dinghy address. Search engines cannot list it there yet.
+3. **Save the folder**, such as `https://acme.com/help`, in **Settings > Help center > Settings**.
+4. **Change the rule of your site**, so the folder passes on to Dinghy in place of the old tool. [How to set up a folder](#a-folder-of-your-site) has examples. Keep the old rule to go back.
 
 ### If the address belongs to the tool
 
 **Move to your own domain before you leave.** An address such as `acme.crisp.help` belongs to Crisp. If you cancel first, your old links can stop working and you can lose your Google traffic. While your account is active, the tool can forward each old link to your own domain. Google then moves its results to your domain.
 
 1. Choose a domain of yours, such as `help.acme.com`, and add it in **Settings > Help center > Settings**.
-2. Connect the same domain in your old tool. Here is how in [Crisp](https://help.crisp.chat/en/article/how-to-setup-a-custom-domain-for-the-knowledge-base-1fkjw73/), [Intercom](https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center) and [Zendesk](https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center). Select **Check again** in Dinghy: the report lists each old address that does not forward yet.
+2. Connect the same domain in your old tool. Here is how in [Crisp](https://help.crisp.chat/en/article/how-to-setup-a-custom-domain-for-the-knowledge-base-1fkjw73/), [Intercom](https://www.intercom.com/help/en/articles/1039696-set-up-a-custom-domain-for-your-help-center) and [Zendesk](https://support.zendesk.com/hc/en-us/articles/4408838571930-Host-mapping-Changing-the-URL-of-your-help-center). Select **Check again** in Dinghy: the report says how many old addresses forward, and lists the ones that do not.
 3. Wait until your articles show in Google under the new domain. Search for `site:help.acme.com`. This can take a few weeks.
 4. Follow the steps for [a domain that is yours](#if-the-domain-is-yours).
-5. Keep the old account active for a year if you can. The forwards end when the tool stops them, and [Google asks to keep them for at least a year](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes).
+5. Select **Check again** after the switch, and once more a few days later. A tool can stop its forwards when the domain leaves it. If it does, those old links end, and Google knows your new addresses from step 3.
+6. Keep the old account active for a year if you can. The forwards end when the tool stops them, and [Google asks to keep them for at least a year](https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes).
 
 ### What stays and what changes
 
-- Each page keeps its address, title, description, text and images. Dinghy also brings the redirects you made in Crisp.
+- Each page keeps its address, title, description, text and images. Dinghy also brings the redirects you made in Crisp. It cannot read the ones made in Intercom or Zendesk, so open those yourself after the switch.
+- If the old tool does not give an article's address, the article gets a new one. The report counts these.
 - The design is Dinghy's. Colored text, custom HTML and scripts do not come along.
 - Files that an article links to, such as a PDF, stay at the old tool. The import lists those articles, so you can host the files before you leave.
-- Nobody can promise your exact rankings. Google decides, and a new design can move them a little. Dinghy keeps what it can control: the same addresses and the same content, checked page by page.
+- Nobody can promise your exact rankings. Google decides, and a new design can move them. Dinghy keeps the addresses and the content the same, and its report shows which pages differ.
 
 ## For AI agents and search engines
 
@@ -149,7 +166,7 @@ Every public help center has these, with no setup:
 | `/sitemap.xml` | Every public page with its languages and the date of its last change |
 | `/llms.txt` | A list of the articles for AI agents. Each language has its own, such as `/fr/llms.txt` |
 | An article's address with `.md` in place of the last slash | The article in Markdown |
-| `/mcp` | An MCP server with 2 tools, `search_articles` and `read_article`. It needs no login and reads public articles only |
+| `/mcp` | An MCP server with 3 tools: `search_articles`, `read_article` and `list_articles`. It needs no login and reads public articles only |
 
 Your own agent can also write drafts. Over Dinghy's [team MCP server](mcp.md#mcp), `draft_help_article` saves an article or a translation as a draft. An owner or admin publishes it.
 

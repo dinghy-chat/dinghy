@@ -3016,8 +3016,13 @@
                     "hidden_by_tool",
                     "article_limit",
                     "category_limit",
+                    "too_long",
+                    "empty",
+                    "not_public",
                     "edited_here",
+                    "deleted_here",
                     "address_taken",
+                    "address_unknown",
                     "file_stays"
                   ]
                 }
@@ -29679,9 +29684,13 @@
                     },
                     "isVerified": {
                       "type": "boolean"
+                    },
+                    "isLive": {
+                      "type": "boolean",
+                      "description": "Whether the domain shows this help center over https now"
                     }
                   },
-                  "required": ["cname", "txt", "isVerified"]
+                  "required": ["cname", "txt", "isVerified", "isLive"]
                 }
               }
             }
@@ -30675,6 +30684,14 @@
                     "withProblems": {
                       "type": "number"
                     },
+                    "forwarded": {
+                      "type": "number",
+                      "description": "How many addresses at the old tool's own domain forward to the same page of the team's domain"
+                    },
+                    "withoutAddress": {
+                      "type": "number",
+                      "description": "How many imported and published articles have a new address, because the old one is not known"
+                    },
                     "pages": {
                       "type": "array",
                       "items": {
@@ -30683,7 +30700,14 @@
                       "description": "Up to 500 addresses with a problem"
                     }
                   },
-                  "required": ["total", "checked", "withProblems", "pages"]
+                  "required": [
+                    "total",
+                    "checked",
+                    "withProblems",
+                    "forwarded",
+                    "withoutAddress",
+                    "pages"
+                  ]
                 }
               }
             }

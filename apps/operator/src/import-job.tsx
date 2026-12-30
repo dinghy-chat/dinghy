@@ -56,6 +56,11 @@ const SKIP_TEXT: Record<SkipReason, TextId> = {
   edited_here: "importSkipEditedHere",
   address_taken: "importSkipAddressTaken",
   file_stays: "importSkipFileStays",
+  too_long: "importSkipTooLong",
+  empty: "importSkipEmpty",
+  not_public: "importSkipNotPublic",
+  deleted_here: "importSkipDeletedHere",
+  address_unknown: "importSkipAddressUnknown",
 };
 
 const ERROR_TEXT: Record<string, TextId> = {

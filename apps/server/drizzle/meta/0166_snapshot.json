@@ -1,6 +1,6 @@
 {
-  "id": "f54f783f-32d8-42c2-90de-04f552eb314f",
-  "prevId": "2f0ed71a-de22-461c-bfc8-0444552e797c",
+  "id": "5f2bc90f-f1bc-49b0-860f-e468c5395172",
+  "prevId": "d02d4fa8-c449-4f9d-b6db-e1c2d294e883",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3859,6 +3859,74 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.help_deleted": {
+      "name": "help_deleted",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "help_deleted_path_idx": {
+          "name": "help_deleted_path_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "path",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "help_deleted_workspace_id_workspace_id_fk": {
+          "name": "help_deleted_workspace_id_workspace_id_fk",
+          "tableFrom": "help_deleted",
+          "columnsFrom": ["workspace_id"],
+          "tableTo": "workspace",
+          "columnsTo": ["id"],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "help_deleted_workspace_id_source_id_pk": {
+          "name": "help_deleted_workspace_id_source_id_pk",
+          "columns": ["workspace_id", "source_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.help_image": {
       "name": "help_image",
       "schema": "",
@@ -3918,6 +3986,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3940,6 +4014,22 @@
           "isUnique": false,
           "with": {},
           "method": "btree",
+          "concurrently": false
+        },
+        "help_image_unchecked_idx": {
+          "name": "help_image_unchecked_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"help_image\".\"checked_at\" is null",
           "concurrently": false
         }
       },

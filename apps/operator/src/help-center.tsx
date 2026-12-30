@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ARTICLES_MAX } from "../../../packages/widget/src/shared.ts";
 import type {
   Article,
@@ -47,6 +47,14 @@ function movedIds(ids: string[], id: string, by: -1 | 1): string[] {
   const next = ids.filter((one) => one !== id);
   next.splice(to, 0, id);
   return next;
+}
+
+/** The rows with those in `ids` in that order, in the places that these rows have now. */
+function inOrder<T extends { id: string }>(rows: T[], ids: string[]): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const moved = new Set(ids);
+  const next = [...ids];
+  return rows.map((row) => (moved.has(row.id) ? (byId.get(next.shift() ?? "") ?? row) : row));
 }
 
 type CategoryForm =
@@ -279,6 +287,7 @@ function ArticlesTab({
   locales,
   action,
   onLocale,
+  onOrder,
   onEdit,
   onNew,
   onSettings,
@@ -290,6 +299,7 @@ function ArticlesTab({
   locales: string[];
   action: Action;
   onLocale(locale: string): void;
+  onOrder(kind: "articles" | "categories", ids: string[]): Promise<void>;
   onEdit(id: string): void;
   onNew(categoryId: string): void;
   onSettings(): void;
@@ -305,8 +315,10 @@ function ArticlesTab({
   const categories = byLocale(overview.categories, locale);
   const term = query.trim().toLowerCase();
   const isTop = (one: HelpCategory) => one.parentId === null;
-  const order = (kind: "articles" | "categories", ids: string[]) =>
-    void run(() => api.orderHelp(kind, ids));
+  // The IDs come from the rows as they show, so a move waits for the one before it.
+  const order = (kind: "articles" | "categories", ids: string[]) => {
+    if (!busy) void run(() => onOrder(kind, ids));
+  };
 
   const row = (article: ListedArticle, ids: string[] | null) => (
     <ArticleRow
@@ -587,6 +599,7 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
     articles.reload();
   };
   const action = useAction(reload);
+  const asked = useRef(0);
   if (overview.data === null || articles.data === null) {
     return (
       <Page title={t("pageHelpCenter")}>
@@ -595,17 +608,29 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
     );
   }
   const list = articles.data.articles;
-  const { center, categories, oldPages } = overview.data;
+  const known = overview.data;
+  const { center, categories, oldPages } = known;
   const spoken = new Set([...list, ...categories].map((one) => one.locale));
   const first = center?.defaultLocale ?? DEFAULT_LOCALE;
   const locales = [...spoken].sort(
     (a, b) => Number(b === first) - Number(a === first) || a.localeCompare(b),
   );
   const locale = picked !== null && spoken.has(picked) ? picked : (locales[0] ?? first);
-  const open = (id: string) =>
-    void action.run(async () => setEditing({ kind: "edit", article: await api.article(id) }));
+  const show = (source: ArticleSource | null) => {
+    asked.current += 1;
+    setEditing(source);
+  };
+  /** Opens a saved article. One that loads slowly must not replace what the person opened since. */
+  const open = (id: string, sourceOf: (article: Article) => ArticleSource) =>
+    void action.run(async () => {
+      asked.current += 1;
+      const mine = asked.current;
+      const article = await api.article(id);
+      if (asked.current === mine) setEditing(sourceOf(article));
+    });
+  const edit = (id: string) => open(id, (article) => ({ kind: "edit", article }));
   const write = (title: string, inLocale: string, categoryId: string | null) =>
-    setEditing({ kind: "new", title, locale: inLocale, categoryId });
+    show({ kind: "new", title, locale: inLocale, categoryId });
 
   if (editing !== null) {
     const key =
@@ -619,13 +644,16 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
         key={key}
         api={api}
         source={editing}
-        overview={overview.data}
+        overview={known}
         articles={list}
         locales={locales}
-        onOpen={open}
-        onTranslate={(of: Article, to: string) => setEditing({ kind: "translate", of, locale: to })}
+        opening={action}
+        onOpen={edit}
+        // Loaded again, because a save on the way out may have changed it.
+        onTranslate={(id, to) => open(id, (of) => ({ kind: "translate", of, locale: to }))}
         onDone={() => {
-          setEditing(null);
+          action.setFailure(null);
+          show(null);
           reload();
         }}
       />
@@ -661,13 +689,18 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
       {tab === "articles" && (
         <ArticlesTab
           api={api}
-          overview={overview.data}
+          overview={known}
           articles={list}
           locale={locale}
           locales={locales}
           action={action}
           onLocale={setPicked}
-          onEdit={open}
+          onOrder={async (kind, ids) => {
+            await api.orderHelp(kind, ids);
+            if (kind === "articles") articles.setData({ articles: inOrder(list, ids) });
+            else overview.setData({ ...known, categories: inOrder(categories, ids) });
+          }}
+          onEdit={edit}
           onNew={(categoryId) => write("", locale, categoryId)}
           onSettings={() => setTab("settings")}
         />
@@ -675,10 +708,15 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
       {tab === "settings" && (
         <HelpSettingsTab
           api={api}
-          overview={overview.data}
+          overview={known}
           locales={locales}
-          onSaved={overview.setData}
-          onReload={overview.reload}
+          onSaved={(next) => {
+            overview.setData(next);
+            // Each article's address starts with the help center's.
+            articles.reload();
+          }}
+          onReload={reload}
+          onMove={() => setTab("move")}
         />
       )}
       {tab === "searches" && (
@@ -689,7 +727,7 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
           api={api}
           center={center}
           onSettings={() => setTab("settings")}
-          onReload={overview.reload}
+          onReload={reload}
         />
       )}
     </Page>

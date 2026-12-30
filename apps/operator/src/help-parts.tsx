@@ -1,8 +1,10 @@
 /** @jsxImportSource react */
-import type { HelpCenterSettings } from "./api.ts";
+import { useState } from "react";
+import type { HelpCenterSettings, WorkspaceApi } from "./api.ts";
+import { useAction } from "./load.ts";
 import { languageName } from "./place.ts";
 import { type TextId, t } from "./text.ts";
-import { CopyIcon } from "./ui.tsx";
+import { CopyIcon, ErrorNote } from "./ui.tsx";
 
 /** The languages to choose from, next to the ones the help center has already. */
 const COMMON_LOCALES =
@@ -50,24 +52,30 @@ const TOOL_HOSTS: { host: RegExp; name: TextId; ownDomainHelp: string | null }[]
   },
 ];
 
-/** The tool that an address of a help center belongs to. */
+/** The tool that an address of a help center belongs to, if it is not the team's own. */
 export function toolAt(url: string) {
-  const { host } = new URL(url);
+  const { host, pathname } = new URL(url);
   const tool = TOOL_HOSTS.find((one) => one.host.test(host));
   return {
     host,
+    isToolAddress: tool !== undefined,
+    /** In a folder of the team's own site, such as acme.com/help. */
+    isInFolder: tool === undefined && pathname !== "/",
     name: t(tool?.name ?? "helpOldTool"),
     ownDomainHelp: tool?.ownDomainHelp ?? null,
   };
 }
 
-/** Which of the domain's records the last check found, or null before one. */
-export type FoundRecords = { cname: boolean; txt: boolean } | null;
-
-type DnsRecord = NonNullable<HelpCenterSettings["domain"]>["records"][number];
+type Domain = NonNullable<HelpCenterSettings["domain"]>;
 
 /** A DNS record to add, with its name and value to copy, and whether the last check found it. */
-export function DnsRecordCard({ record, isFound }: { record: DnsRecord; isFound: boolean | null }) {
+function DnsRecordCard({
+  record,
+  isFound,
+}: {
+  record: Domain["records"][number];
+  isFound: boolean | null;
+}) {
   const rows = [
     { name: t("helpDnsName"), value: record.name },
     { name: t("helpDnsValue"), value: record.value },
@@ -94,5 +102,55 @@ export function DnsRecordCard({ record, isFound }: { record: DnsRecord; isFound:
         ))}
       </dl>
     </div>
+  );
+}
+
+/** Looks for the domain's records, and whether the domain shows the help center here. */
+export function useDomainCheck(api: WorkspaceApi, onReload: () => void) {
+  const [found, setFound] = useState<Awaited<ReturnType<WorkspaceApi["checkHelpDomain"]>> | null>(
+    null,
+  );
+  const { busy, failure, run } = useAction(onReload);
+  return {
+    found,
+    busy,
+    failure,
+    check: () => void run(async () => setFound(await api.checkHelpDomain())),
+  };
+}
+
+/**
+ * One of the domain's records, with a check. The TXT record proves the domain and readers notice
+ * nothing. The CNAME record moves them here, so it shows only once the domain is proved.
+ */
+export function DomainRecord({
+  type,
+  domain,
+  status: { found, busy, failure, check },
+}: {
+  type: "TXT" | "CNAME";
+  domain: Domain;
+  status: ReturnType<typeof useDomainCheck>;
+}) {
+  const record = domain.records.find((one) => one.type === type);
+  if (record === undefined) return null;
+  const isFound = found === null ? null : type === "TXT" ? found.txt : found.cname || found.isLive;
+  return (
+    <>
+      <DnsRecordCard record={record} isFound={isFound} />
+      {type === "CNAME" && <p className="hint">{t("helpDnsCloudflare")}</p>}
+      <div className="actions">
+        <button type="button" className="pill small" disabled={busy} onClick={check}>
+          {t(busy ? "helpDnsChecking" : "helpDnsCheck")}
+        </button>
+      </div>
+      {isFound === false && <p className="hint">{t("helpDnsWait")}</p>}
+      {type === "CNAME" && isFound && (
+        <p className="hint" role="status">
+          {t(found?.isLive ? "helpDomainLive" : "helpDomainNotLive", { domain: domain.hostname })}
+        </p>
+      )}
+      <ErrorNote text={failure} />
+    </>
   );
 }

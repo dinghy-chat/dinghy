@@ -1,5 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, notExists, sql } from "drizzle-orm";
 import { ARTICLES_MAX } from "../../../../packages/widget/src/shared.ts";
 import { SESSION } from "../api-security.ts";
 import type { App } from "../app.ts";
@@ -11,6 +12,7 @@ import {
   helpCollection,
   helpMiss,
   helpOldPage,
+  helpRedirect,
   workspace,
 } from "../db/schema.ts";
 import { type Database, lockWrites, type Transaction, withWorkspace } from "../db/tenant.ts";
@@ -27,6 +29,7 @@ import {
   okContent,
   ROLE_WRITE_ERRORS,
 } from "../errors.ts";
+import { createImportHttp, type Transport } from "../imports/http.ts";
 import { boundedText, textWithoutNul } from "../inputs.ts";
 import type { Limits } from "../limits.ts";
 import { type Live, OPERATORS } from "../live.ts";
@@ -48,6 +51,7 @@ import {
   type HelpCenter,
   type HelpDns,
   type HelpHosts,
+  lockHelpCenter,
   newHostnameToken,
   proveDomain,
   readCenter,
@@ -55,8 +59,9 @@ import {
   suggestedSlug,
   txtName,
 } from "./center.ts";
-import { givePaths, imagesOf } from "./content.ts";
+import { givePaths, imagesOf, noteDeleted } from "./content.ts";
 import { checkImage, keepImage } from "./images.ts";
+import { isLiveAt } from "./site.ts";
 
 const PREFIX = `${WORKSPACE_PREFIX}/{workspaceId}/help-center`;
 const NAME_MAX = 100;
@@ -67,6 +72,8 @@ const MISSES_SHOWN = 100;
 /** The old addresses with a problem that one answer holds. */
 const PROBLEMS_SHOWN = 500;
 const CHECKS_PER_MINUTE = 20;
+/** A domain that takes longer to answer is not live yet. The first request also makes its certificate. */
+const LIVE_CHECK_MS = 10_000;
 
 const DnsRecord = z.object({
   type: z.enum(["CNAME", "TXT"]),
@@ -199,7 +206,14 @@ const checkDomainRoute = createRoute({
   responses: {
     200: jsonAnswer(
       "The records",
-      z.object({ cname: z.boolean(), txt: z.boolean(), isVerified: z.boolean() }),
+      z.object({
+        cname: z.boolean(),
+        txt: z.boolean(),
+        isVerified: z.boolean(),
+        isLive: z.boolean().openapi({
+          description: "Whether the domain shows this help center over https now",
+        }),
+      }),
     ),
     ...ROLE_WRITE_ERRORS,
     429: errorAnswer("too_many_requests: over the rate limit. Retry after `retry-after`"),
@@ -365,6 +379,14 @@ const oldPagesRoute = createRoute({
         total: z.number(),
         checked: z.number(),
         withProblems: z.number(),
+        forwarded: z.number().openapi({
+          description:
+            "How many addresses at the old tool's own domain forward to the same page of the team's domain",
+        }),
+        withoutAddress: z.number().openapi({
+          description:
+            "How many imported and published articles have a new address, because the old one is not known",
+        }),
         pages: z.array(OldPage).openapi({
           description: `Up to ${PROBLEMS_SHOWN} addresses with a problem`,
         }),
@@ -419,11 +441,20 @@ function centerView(hosts: HelpHosts, center: HelpCenter) {
   };
 }
 
+/** Has the worker compare every old address again. */
+const checkAgain = (tx: Transaction, workspaceId: string) =>
+  tx
+    .update(helpOldPage)
+    .set({ problems: null, checkedAt: null })
+    .where(and(eq(helpOldPage.workspaceId, workspaceId), isNotNull(helpOldPage.problems)));
+
 export interface HelpRoutesOptions {
   db: Database;
   live: Live;
   hosts: HelpHosts;
   dns: HelpDns;
+  /** Replaces the network in tests. */
+  transport: Transport | undefined;
   limits: Limits;
   uploads: Uploads | undefined;
   urls: ImageUrls;
@@ -432,7 +463,7 @@ export interface HelpRoutesOptions {
 
 /** The operators' side of the public help center. Every member reads it. Owners and admins change it. */
 export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
-  const { db, live, hosts, dns, limits, uploads, urls, rateLimit } = options;
+  const { db, live, hosts, dns, transport, limits, uploads, urls, rateLimit } = options;
 
   // Before the routes, so a member's image is refused before it is read.
   app.use(`${WORKSPACE_PREFIX}/:workspaceId/help-center/*`, async (c, next) => {
@@ -446,7 +477,10 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     workspaceId: string,
     work: (tx: Transaction) => Promise<T>,
   ) => {
-    const outcome = await changeWorkspace(db, live, workspaceId, work);
+    const outcome = await changeWorkspace(db, live, workspaceId, async (tx) => {
+      await lockHelpCenter(tx, workspaceId);
+      return work(tx);
+    });
     // The widget works on the help center's own address, which this can change.
     forgetHelpHosts();
     forgetWidgetWorkspaces();
@@ -540,6 +574,8 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
         .update(helpCenter)
         .set({ ...rest, ...moves, ...folder, updatedAt: sql`now()` })
         .where(eq(helpCenter.workspaceId, id));
+      // What the old addresses forward to is checked again for the new domain.
+      if ("hostname" in moves || "hostname" in folder) await checkAgain(tx, id);
       await givePaths(tx, id);
       return overview(tx, id);
     });
@@ -554,7 +590,13 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     forgetWidgetWorkspaces();
     const center = await withWorkspace(db, id, (tx) => readCenter(tx, id));
     if (center?.hostnameVerifiedAt != null) live.wake(id, OPERATORS);
-    return c.json({ ...records, isVerified: center?.hostnameVerifiedAt != null }, 200);
+    const isVerified = center?.hostnameVerifiedAt != null;
+    const http = createImportHttp({ api: null, transport });
+    const isLive =
+      isVerified && center?.hostname != null
+        ? await Promise.race([isLiveAt(http, center.hostname), delay(LIVE_CHECK_MS, false)])
+        : false;
+    return c.json({ ...records, isVerified, isLive }, 200);
   });
 
   const categoryView = async (tx: Transaction, workspaceId: string, categoryId: string) =>
@@ -564,7 +606,6 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     const id = c.get("memberWorkspaceId");
     const { name, description, locale, parentId, translationOf } = c.req.valid("json");
     const outcome = await write(id, async (tx) => {
-      await lockWrites(tx, "help-categories", id);
       const mine = eq(helpCollection.workspaceId, id);
       const all = await tx.select(categoryColumns).from(helpCollection).where(mine);
       if (all.length >= CATEGORIES_MAX) return CATEGORY_LIMIT;
@@ -624,7 +665,11 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     const { categoryId } = c.req.valid("param");
     const outcome = await write(id, async (tx) => {
       const gone = await tx
-        .select({ id: helpCollection.id })
+        .select({
+          id: helpCollection.id,
+          sourceId: helpCollection.sourceId,
+          path: helpCollection.path,
+        })
         .from(helpCollection)
         .where(
           and(
@@ -634,6 +679,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
         );
       const ids = gone.map((row) => row.id);
       if (!ids.includes(categoryId)) return null;
+      await noteDeleted(tx, id, gone);
       await tx
         .update(article)
         .set({ collectionId: null })
@@ -733,6 +779,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
           total: sql<number>`count(*)::int`,
           checked: sql<number>`count(${helpOldPage.problems})::int`,
           withProblems: sql<number>`(count(*) filter (where ${helpOldPage.problems} <> '{}'))::int`,
+          reached: sql<number>`(count(*) filter (where not ${helpOldPage.problems} && ${sql`'{not_forwarded,unreachable}'`}))::int`,
         })
         .from(helpOldPage)
         .where(mine);
@@ -742,8 +789,34 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
         .where(and(mine, isNotNull(helpOldPage.problems), ne(helpOldPage.problems, sql`'{}'`)))
         .orderBy(asc(helpOldPage.path))
         .limit(PROBLEMS_SHOWN);
+      const withoutAddress = await tx.$count(
+        article,
+        and(
+          eq(article.workspaceId, id),
+          isNotNull(article.sourceId),
+          isNotNull(article.publishedAt),
+          notExists(
+            tx
+              .select({ path: helpOldPage.path })
+              .from(helpOldPage)
+              .where(and(mine, eq(helpOldPage.path, article.path))),
+          ),
+          // One whose old address came with a later import, and forwards here.
+          notExists(
+            tx
+              .select({ path: helpRedirect.path })
+              .from(helpRedirect)
+              .where(and(eq(helpRedirect.workspaceId, id), eq(helpRedirect.target, article.path))),
+          ),
+        ),
+      );
+      const center = await readCenter(tx, id);
+      const { reached = 0, ...sums } = counts ?? { total: 0, checked: 0, withProblems: 0 };
       return {
-        ...(counts ?? { total: 0, checked: 0, withProblems: 0 }),
+        ...sums,
+        // Without a domain to forward to, an address that opens shows only the old help center.
+        forwarded: center?.formerOrigin != null && center.hostname !== null ? reached : 0,
+        withoutAddress,
         pages: rows.map(({ path, title, problems, checkedAt }) => ({
           path,
           title,
@@ -757,12 +830,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
 
   app.openapi(checkOldPagesRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
-    await withWorkspace(db, id, (tx) =>
-      tx
-        .update(helpOldPage)
-        .set({ problems: null, checkedAt: null })
-        .where(and(eq(helpOldPage.workspaceId, id), isNotNull(helpOldPage.problems))),
-    );
+    await withWorkspace(db, id, (tx) => checkAgain(tx, id));
     return c.json({ ok: true as const }, 200);
   });
 }

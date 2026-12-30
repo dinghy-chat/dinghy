@@ -800,6 +800,10 @@ export interface HelpOldPages {
   total: number;
   checked: number;
   withProblems: number;
+  /** How many forward from the old tool's address to the same page of the team's domain. */
+  forwarded: number;
+  /** Published articles with a new address, because the tool did not give the old one. */
+  withoutAddress: number;
   pages: { path: string; title: string; problems: HelpPageProblem[]; checkedAt: string }[];
 }
 
@@ -1565,7 +1569,10 @@ export function workspaceApi(workspaceId: string) {
     helpCenter: () => call<HelpCenterOverview>(help),
     changeHelpCenter: (change: HelpCenterChange) => patch<HelpCenterOverview>(help, change),
     checkHelpDomain: () =>
-      post<{ cname: boolean; txt: boolean; isVerified: boolean }>(`${help}/domain/check`, {}),
+      post<{ cname: boolean; txt: boolean; isVerified: boolean; isLive: boolean }>(
+        `${help}/domain/check`,
+        {},
+      ),
     addHelpCategory: (
       category: Pick<HelpCategory, "name" | "description" | "locale"> & {
         parentId?: string;

@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { helpImage, storageDeletion } from "../db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
 import type { Limits } from "../limits.ts";
 import type { ObjectStore } from "../storage.ts";
 import { processImage, type Refusal } from "../uploads.ts";
+import { lockHelpCenter } from "./center.ts";
 
 const GIF_TYPE = "image/gif";
 const GIF_PIXELS_MAX = 16_000_000;
@@ -72,9 +73,12 @@ export async function keepImage(
   return kept === undefined ? null : { id: kept.id, width: image.width, height: image.height };
 }
 
+/** Until then, an image may belong to an article that someone still writes. */
+const isADayOld = sql`${helpImage.createdAt} < now() - interval '1 day'`;
+
 /**
- * Deletes the images that no article shows. One younger than a day may belong to an article that
- * someone still writes. Call it after a change that took an image out of an article.
+ * Deletes the images that no article shows. Call it after a change that took an image out of an
+ * article.
  */
 export async function dropUnusedImages(tx: Transaction, workspaceId: string): Promise<void> {
   const dropped = await tx
@@ -82,7 +86,7 @@ export async function dropUnusedImages(tx: Transaction, workspaceId: string): Pr
     .where(
       and(
         eq(helpImage.workspaceId, workspaceId),
-        sql`${helpImage.createdAt} < now() - interval '1 day'`,
+        isADayOld,
         sql`not exists (
           select 1 from (
             select distinct (regexp_matches(a.body, 'image:([0-9a-f-]{36})', 'g'))[1] as id
@@ -95,5 +99,27 @@ export async function dropUnusedImages(tx: Transaction, workspaceId: string): Pr
     await tx
       .insert(storageDeletion)
       .values(dropped.map(({ storageKey }) => ({ workspaceId, storageKey })));
+  }
+}
+
+const IMAGES_PER_STEP = 1000;
+
+/**
+ * Looks once at each image after its first day, and deletes the ones that never got into an article:
+ * someone left the editor, or an import stopped.
+ */
+export async function dropAbandonedImages(finder: Database, db: Database): Promise<void> {
+  const due = await finder.execute<{ workspace_id: string }>(
+    sql`select workspace_id from help_images_due(${IMAGES_PER_STEP})`,
+  );
+  for (const { workspace_id: workspaceId } of due.rows) {
+    await withWorkspace(db, workspaceId, async (tx) => {
+      await lockHelpCenter(tx, workspaceId);
+      await dropUnusedImages(tx, workspaceId);
+      await tx
+        .update(helpImage)
+        .set({ checkedAt: sql`now()` })
+        .where(and(eq(helpImage.workspaceId, workspaceId), isNull(helpImage.checkedAt), isADayOld));
+    });
   }
 }

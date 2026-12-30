@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { slugOf } from "../help/addresses.ts";
+import { isToolHost, slugOf } from "../help/addresses.ts";
 import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
 /** Reads a path of the website's API, and checks the shape of its data. */
@@ -13,7 +13,6 @@ type Type = (typeof TYPES)[number];
 const FILES_PER_STEP = 5;
 /** A help center this deep has a folder in itself. */
 const FOLDERS_DEEP_MAX = 6;
-const CRISP_HOST = /(?:^|\.)crisp\.help$/i;
 
 const Identity = z.object({ name: z.string().nullish(), url: z.string() });
 const Count = z.object({ entries: z.number() }).nullish();
@@ -54,6 +53,8 @@ export const HelpAt = z.object({
   trees: z.array(z.string()),
   /** More than one language, so a page may have translations. */
   hasTranslations: z.boolean(),
+  /** Readers need a password or an account, so each article comes in as a draft. */
+  isRestricted: z.boolean(),
   /** The folders of the tree left to list. The first is being listed, and "" is its root. */
   folders: z.array(z.string()),
   listPage: z.number().int().min(1),
@@ -87,8 +88,12 @@ async function allPages<T extends z.ZodType>(read: Read, path: string, schema: T
   return rows;
 }
 
+/** Whether not everyone can read it, which is also what an answer without the setting means here. */
+const isRestrictedBy = (settings: z.infer<typeof Settings> | null) =>
+  settings === null || (settings.access?.restrict_mode ?? "none") !== "none";
+
 const originOf = (url: string) => new URL(url).origin;
-const isCrispAddress = (url: string) => CRISP_HOST.test(new URL(url).hostname);
+const isCrispAddress = (url: string) => isToolHost(new URL(url).hostname);
 /** Not on the plan, not allowed for this token, or never set up. */
 const NO_HELP_CENTER = [402, 403, 404];
 
@@ -104,7 +109,6 @@ export async function checkCrispHelp(read: Read) {
   const settings = await optional(read("/helpdesk/settings", Settings), null, NO_HELP_CENTER);
   // Without the languages, no article can come.
   if (locales === null) return null;
-  const mode = settings?.access?.restrict_mode ?? "none";
   return {
     articles: locales
       .flatMap((one) => TYPES.map((type) => one.statistics?.[type]?.entries ?? 0))
@@ -112,7 +116,7 @@ export async function checkCrispHelp(read: Read) {
     helpCenter: {
       url: originOf(identity.url),
       isToolAddress: isCrispAddress(identity.url),
-      isRestricted: mode !== "none",
+      isRestricted: isRestrictedBy(settings),
     },
   };
 }
@@ -191,14 +195,17 @@ function categoryPath(paths: string[], locale: string, title: string): string | 
   return own.length === 1 ? (own[0] ?? null) : null;
 }
 
-/** The same ID for each translation of a page: the first of all their places in the tree. */
-const groupOf = (locale: string, type: Type, path: string, others: z.infer<typeof Alternates>) =>
-  [
-    [locale, path],
-    ...Object.entries(others).flatMap(([one, at]) => (at === null ? [] : [[one, at]])),
-  ]
-    .map(([one, at]) => `${one}/${type}/${at}`)
-    .sort()[0] ?? "";
+/** A page's translations by their places in the tree. The first of all is the same for each of them. */
+function groupOf(locale: string, type: Type, path: string, others: z.infer<typeof Alternates>) {
+  const own = `${locale}/${type}/${path}`;
+  const translations = Object.entries(others).flatMap(([one, at]) =>
+    at === null || one === locale ? [] : [`${one}/${type}/${at}`],
+  );
+  return {
+    groupSourceId: [own, ...translations].sort()[0] ?? own,
+    translationSourceIds: translations,
+  };
+}
 
 /** The first page: the help center itself, and the trees to read. */
 export async function firstHelpPage(read: Read): Promise<SourcePage> {
@@ -237,6 +244,7 @@ export async function firstHelpPage(read: Read): Promise<SourcePage> {
       url,
       trees,
       hasTranslations: locales.length > 1,
+      isRestricted: isRestrictedBy(settings),
       folders: [""],
       listPage: 1,
       files: [],
@@ -272,16 +280,14 @@ export async function helpPage(read: Read, http: ImportHttp, at: HelpAt): Promis
       // Null when someone deleted it since the list.
       const about = await optional(read(`/helpdesk/tree/metadata/${file}`, Metadata), null, [404]);
       if (about === null) continue;
-      const isPublished = about.state?.published !== false && about.state?.hidden !== true;
+      const isShown = about.state?.published !== false && about.state?.hidden !== true;
       const { content } = await optional(read(`/helpdesk/tree/content/${file}`, Content), {});
-      const page = isPublished
-        ? await optional(read(`/helpdesk/tree/page/${file}`, PageOf), {})
-        : {};
+      const page = isShown ? await optional(read(`/helpdesk/tree/page/${file}`, PageOf), {}) : {};
       const pagePath = pathOf(page.url);
       items.push({
         kind: "helpArticle",
         sourceId: `${tree}/${path}`,
-        groupSourceId: groupOf(locale, type, path, await alternates(path)),
+        ...groupOf(locale, type, path, await alternates(path)),
         locale: locale.toLowerCase(),
         title: about.title ?? "",
         description: about.description ?? "",
@@ -290,7 +296,7 @@ export async function helpPage(read: Read, http: ImportHttp, at: HelpAt): Promis
         position: at.position - at.files.length + index,
         path: pagePath,
         code: codeIn(pagePath) ?? null,
-        isPublished,
+        isPublished: isShown && !at.isRestricted,
         updatedAt: about.updated_at ? new Date(about.updated_at) : null,
       });
     }
@@ -331,7 +337,7 @@ export async function helpPage(read: Read, http: ImportHttp, at: HelpAt): Promis
     items.push({
       kind: "helpCategory",
       sourceId: `${tree}/${path}`,
-      groupSourceId: groupOf(locale, type, path, await alternates(path)),
+      ...groupOf(locale, type, path, await alternates(path)),
       locale: locale.toLowerCase(),
       name,
       description: about?.description ?? "",

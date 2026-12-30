@@ -27,6 +27,7 @@ import { changeRequestBodies, isForKey } from "./draft-changes.ts";
 import { listDrafts } from "./drafts.ts";
 import { failure, NOT_FOUND } from "./errors.ts";
 import { handOff, setTyping } from "./handling.ts";
+import { lockHelpCenter } from "./help/center.ts";
 import { type Inbox, messageView, type ReplyOutcome, refusedReply } from "./inbox.ts";
 import {
   Body,
@@ -577,6 +578,8 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       input: ArticleDraft,
       async run({ articleId, ...given }, { workspaceId }) {
         const saved = await changeWorkspace(db, live, workspaceId, async (tx) => {
+          // A person who publishes the draft right now goes first or waits, so their words stay.
+          await lockHelpCenter(tx, workspaceId);
           if (articleId === undefined) return addArticle(tx, workspaceId, given);
           const known = await readArticle(tx, workspaceId, articleId, false);
           if (known === null) return NOT_FOUND;

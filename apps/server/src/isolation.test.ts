@@ -36,6 +36,7 @@ import {
   event,
   helpCenter,
   helpCollection,
+  helpDeleted,
   helpImage,
   helpMiss,
   helpOldPage,
@@ -723,6 +724,9 @@ async function helpCenterIn(b: NewWorkspace) {
     problems: ["text"],
     checkedAt: new Date(),
   });
+  await owner
+    .insert(helpDeleted)
+    .values({ ...mine, sourceId: `crisp:their:${id}`, path: "/their-help-secret/" });
   const read = async () => ({
     center: await owner.select().from(helpCenter).where(eq(helpCenter.workspaceId, b.id)),
     categories: await owner
@@ -736,6 +740,11 @@ async function helpCenterIn(b: NewWorkspace) {
       .from(helpOldPage)
       .where(eq(helpOldPage.workspaceId, b.id))
       .orderBy(helpOldPage.path),
+    deleted: await owner
+      .select()
+      .from(helpDeleted)
+      .where(eq(helpDeleted.workspaceId, b.id))
+      .orderBy(helpDeleted.sourceId),
   });
   return { id, read };
 }

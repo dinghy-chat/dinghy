@@ -2218,11 +2218,29 @@ export const helpImage = pgTable(
     // Where an import found it, so the next import does not store it again.
     sourceUrl: text("source_url"),
     createdAt: createdAt(),
+    // When the worker looked whether an article shows it, a day after it came.
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
     unique("help_image_source_key").on(table.workspaceId, table.sourceUrl),
     index("help_image_bytes_idx").on(table.workspaceId, table.byteSize),
+    index("help_image_unchecked_idx").on(table.createdAt).where(sql`${table.checkedAt} is null`),
+  ],
+);
+
+/** The imported articles and categories that the team deleted here. The next import leaves them out. */
+export const helpDeleted = pgTable(
+  "help_deleted",
+  {
+    workspaceId: ownedByWorkspace(),
+    sourceId: text("source_id").notNull(),
+    // Its address, because a page can have another ID in the old tool by then.
+    path: text("path"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.sourceId] }),
+    index("help_deleted_path_idx").on(table.workspaceId, table.path),
   ],
 );
 

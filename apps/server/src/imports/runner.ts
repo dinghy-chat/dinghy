@@ -10,6 +10,7 @@ import {
   writable,
 } from "../db/tenant.ts";
 import { allowedFileName, FILE_TYPE } from "../files.ts";
+import { lockHelpCenter } from "../help/center.ts";
 import { checkImage, keepImage } from "../help/images.ts";
 import { decodeEntities } from "../html-entities.ts";
 import type { Limits } from "../limits.ts";
@@ -449,7 +450,9 @@ async function commitPage(
   fileSkips: Skipped[],
 ) {
   const { workspaceId } = job;
+  const isHelp = page.items.some((item) => item.kind.startsWith("help"));
   await withWorkspace(runner.db, workspaceId, async (tx) => {
+    if (isHelp) await lockHelpCenter(tx, workspaceId);
     await tx.execute(sql`select 1 from workspace where id = ${workspaceId} for share`);
     const access = await workspaceAccess(tx, workspaceId);
     const [row] = await tx

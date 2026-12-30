@@ -24,6 +24,8 @@ interface HelpEntry {
   sourceId: string;
   /** The same for each translation. */
   groupSourceId: string;
+  /** The other translations, for a tool whose `groupSourceId` changes when a page gets one more. */
+  translationSourceIds?: string[];
   locale: string;
   description: string;
   position: number;
@@ -138,7 +140,7 @@ export interface Preview {
   helpCenter?: {
     url: string;
     isToolAddress: boolean;
-    /** Readers need a password or an account there. Dinghy shows its help center to anyone. */
+    /** Readers need a password or an account there, so its articles come in as drafts. */
     isRestricted: boolean;
   };
 }

@@ -3,8 +3,8 @@ import { Resolver } from "node:dns/promises";
 import { eq, sql } from "drizzle-orm";
 import { createCache } from "../cache.ts";
 import { helpCenter } from "../db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
-import { RESERVED_SLUGS, Slug, slugOf } from "./addresses.ts";
+import { type Database, lockWrites, type Transaction, withWorkspace } from "../db/tenant.ts";
+import { isToolHost, RESERVED_SLUGS, Slug, slugOf } from "./addresses.ts";
 
 /** The categories and sections of a workspace, in all of its languages. */
 export const CATEGORIES_MAX = 500;
@@ -24,6 +24,14 @@ export async function readCenter(tx: Transaction, workspaceId: string): Promise<
   return row ?? null;
 }
 
+/**
+ * Lets one write at a time change a workspace's articles, categories and help center. A publish and a
+ * switch to public then see each other, so every public article gets an address. Take it before any
+ * other lock, because a write locks the workspace's own row at its end.
+ */
+export const lockHelpCenter = (tx: Transaction, workspaceId: string) =>
+  lockWrites(tx, "help-center", workspaceId);
+
 /** The address each help center has without any setup, with no slash at its end. */
 export const defaultBase = ({ publicUrl, domain }: HelpHosts, slug: string): string =>
   domain === undefined ? `${new URL(publicUrl).origin}/help/${slug}` : `https://${slug}.${domain}`;
@@ -37,10 +45,20 @@ export const baseOf = (hosts: HelpHosts, center: Placed): string =>
     ? `https://${center.hostname}`
     : defaultBase(hosts, center.slug));
 
-/** Search engines stay out while the team's own domain still points at the old help center. */
-export const isSearchable = (
-  center: Pick<HelpCenter, "isIndexed" | "hostname" | "hostnameVerifiedAt">,
-): boolean => center.isIndexed && (center.hostname === null || center.hostnameVerifiedAt !== null);
+/** Search engines stay out while the team's own address still shows the old help center. */
+export function isSearchable(
+  center: Pick<
+    HelpCenter,
+    "isIndexed" | "hostname" | "hostnameVerifiedAt" | "folderUrl" | "formerOrigin"
+  >,
+): boolean {
+  const { hostname, folderUrl, formerOrigin } = center;
+  if (!center.isIndexed) return false;
+  if (hostname !== null) return center.hostnameVerifiedAt !== null;
+  // The old one is in a folder of the team's site, which the team has not moved here yet.
+  const isInOldFolder = formerOrigin !== null && !isToolHost(new URL(formerOrigin).hostname);
+  return folderUrl !== null || !isInOldFolder;
+}
 
 /**
  * Where the team's CNAME record points. On a help domain it holds the workspace's token, so a record
@@ -52,25 +70,32 @@ export const cnameTarget = ({ publicUrl, domain }: HelpHosts, token: string): st
 export const newHostnameToken = () => `dinghy-${randomBytes(16).toString("hex")}`;
 export const txtName = (hostname: string) => `_dinghy.${hostname}`;
 
+interface FoundCenter {
+  workspaceId: string;
+  /** The folder of the team's site that shows it, if one does. */
+  folderUrl: string | null;
+}
+
 /** How long a process keeps which help center a host has. A change here forgets it at once. */
 const HOST_CACHE_MS = 10_000;
 /** An unknown host is kept too, so a flood of them only evicts. */
 const HOST_CACHE_MAX = 10_000;
-const hosts = createCache<string | null>(HOST_CACHE_MS, HOST_CACHE_MAX);
+const hosts = createCache<FoundCenter | null>(HOST_CACHE_MS, HOST_CACHE_MAX);
 export const forgetHelpHosts = () => hosts.clear();
 
-/** The workspace whose help center has this name in the default address, or proved this domain. */
+/** The help center that has this name in the default address, or proved this domain. */
 export function helpCenterAt(
   db: Database,
   at: { slug: string } | { hostname: string },
-): Promise<string | null> {
+): Promise<FoundCenter | null> {
   const slug = "slug" in at ? at.slug : null;
   const hostname = "hostname" in at ? at.hostname : null;
   return hosts(`${slug ?? ""}/${hostname ?? ""}`, async () => {
-    const found = await db.execute<{ workspace_id: string }>(
-      sql`select workspace_id from help_center_at(${slug}, ${hostname})`,
+    const found = await db.execute<{ workspace_id: string; folder_url: string | null }>(
+      sql`select workspace_id, folder_url from help_center_at(${slug}, ${hostname})`,
     );
-    return found.rows[0]?.workspace_id ?? null;
+    const [row] = found.rows;
+    return row === undefined ? null : { workspaceId: row.workspace_id, folderUrl: row.folder_url };
   });
 }
 
@@ -181,7 +206,7 @@ export function suggestedSlug(name: string): string {
   return Slug.safeParse(slug).success && !RESERVED_SLUGS.has(slug) ? slug : FALLBACK_SLUG;
 }
 
-/** The workspace's row, made with a free name in the address when it has none. Hold no other lock. */
+/** The workspace's row, made with a free name in the address when it has none. */
 export async function ensureCenter(
   tx: Transaction,
   workspaceId: string,

@@ -108,9 +108,11 @@ A picture sent in a chat has up to 2 objects in the store: the full one under it
 
 Every request with a host that is not the server's own can be for a help center. `help_center_at()` finds the workspace by the domain it proved or by the name in the default address, and a process keeps the answer for 10 seconds. The pages are plain HTML from the server with 1 small script, and they work without JavaScript. A page can be cached for a minute.
 
-An article gets its path when it first becomes public, and the path never changes after that. An imported article keeps the path it had. The path ends with a code, so an old title still finds the article and forwards to its path. `help_redirect` holds the old tool's own redirects.
+An article gets its path when it first becomes public, and the path never changes after that. An imported article keeps the path it had. The path ends with a code, so an old title still finds the article and forwards to its path. `help_redirect` holds the old tool's own redirects. `help_deleted` holds the imported articles and categories that the team deleted here, so the next import leaves them out.
 
-A domain needs a proof before it shows anything: a TXT record with the workspace's token, or a CNAME to the server. Until then the default address keeps the pages out of search engines, because the old help center may still show the same articles. Caddy asks `/v1/help/tls-check` before it gets a certificate.
+Every write to the articles, the categories and the settings of a help center first takes `lockHelpCenter`, 1 lock for each workspace, before any other lock. A publish then never misses its path when the help center goes public at the same moment.
+
+A domain needs a proof before it shows anything: a TXT record with the workspace's token, or a CNAME to the server. Until then the default address keeps the pages out of search engines, because the old help center may still show the same articles. It does the same while an imported help center waits for its folder. Caddy asks `/v1/help/tls-check` before it gets a certificate.
 
 After an import, the worker opens every address of the old help center, 10 per workspace at a time, and compares it with the page here. `help_old_page` holds the result.
 

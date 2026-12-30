@@ -29,8 +29,13 @@ export const SKIP_REASONS = [
   "hidden_by_tool",
   "article_limit",
   "category_limit",
+  "too_long",
+  "empty",
+  "not_public",
   "edited_here",
+  "deleted_here",
   "address_taken",
+  "address_unknown",
   "file_stays",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];

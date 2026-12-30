@@ -7,7 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Added
 
 - **A public help center.** Turn it on in **Settings > Help center**, which replaces **Help articles**. Published articles get a website with search, categories, sections, languages and images, on your own domain or in a folder of your site. It is on every plan and on self-hosted servers. It stays off until you turn it on. See [Help center](docs/help-center.md).
-- **Move a help center from Crisp, Intercom or Zendesk.** An import brings the articles, categories, languages, images and the address of each page. Dinghy then opens every old address, compares it with the new page and lists what differs. **Move from your old tool** shows the steps for your own domain, and warns you when the address belongs to the old tool.
+- **Move a help center from Crisp, Intercom or Zendesk.** An import brings the articles, categories, languages, images and the address of each page. Dinghy then opens every old address, compares it with the new page and lists what differs. **Move from your old tool** shows the steps for your own domain, and warns you when the address belongs to the old tool. A help center that needs a password comes in as drafts.
 - The help center has a sitemap, `llms.txt`, a Markdown copy of each article and a public MCP server that needs no login. The MCP tool `draft_help_article` saves a draft for a person to publish.
 - **Failed searches** lists what readers searched for and did not find. Readers can say whether an article helped.
 - **Save as help article** in the menu of a reply starts a draft. The saved replies button in the message box also finds published articles and inserts a link.

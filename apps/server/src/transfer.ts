@@ -58,6 +58,7 @@ import {
   HELP_PAGE_PROBLEMS,
   helpCenter,
   helpCollection,
+  helpDeleted,
   helpImage,
   helpMiss,
   helpOldPage,
@@ -439,6 +440,9 @@ const ExportFile = z.strictObject({
       }),
     )
     .default([]),
+  helpDeleted: z
+    .array(z.strictObject({ sourceId: z.string().max(1000), path: helpPath.nullable() }))
+    .default([]),
   // Null in a file from before them, and for a workspace that never set any.
   automations: AutomationsSchema.nullable().default(null),
   // A file from before labels has neither.
@@ -651,6 +655,7 @@ type ExportData = z.infer<typeof ExportFile>;
  * the file's order, so each table comes after the ones it names.
  */
 const LargeTables = ExportFile.pick({
+  articles: true,
   visitors: true,
   conversations: true,
   messages: true,
@@ -903,7 +908,6 @@ async function writeWorkspace(
         .select()
         .from(savedReply)
         .where(eq(savedReply.workspaceId, workspaceId));
-      const articles = await tx.select().from(article).where(eq(article.workspaceId, workspaceId));
       const center = await readCenter(tx, workspaceId);
       const categories = await tx
         .select()
@@ -931,6 +935,10 @@ async function writeWorkspace(
         .select()
         .from(helpOldPage)
         .where(eq(helpOldPage.workspaceId, workspaceId));
+      const deleted = await tx
+        .select({ sourceId: helpDeleted.sourceId, path: helpDeleted.path })
+        .from(helpDeleted)
+        .where(eq(helpDeleted.workspaceId, workspaceId));
       const automations = await readAutomations(tx, workspaceId);
       const labels = await tx.select().from(label).where(eq(label.workspaceId, workspaceId));
       const campaigns = await tx
@@ -1039,7 +1047,7 @@ async function writeWorkspace(
           body: row.body,
           updatedAt: iso(row.updatedAt),
         })),
-        articles: articles.map((row) => ({
+        articles: pages(tx, workspaceId, article, (row) => ({
           id: row.id,
           ...helpEntryJson(row),
           collectionId: row.collectionId,
@@ -1091,6 +1099,7 @@ async function writeWorkspace(
           ...row,
           checkedAt: isoOrNull(row.checkedAt),
         })),
+        helpDeleted: deleted,
         automations,
         labels: labels.map((row) => ({
           id: row.id,
@@ -1676,19 +1685,6 @@ async function insertWorkspace(
       .values(rows.map((row) => ({ workspaceId, ...row, updatedAt: new Date(row.updatedAt) })));
   }
   await importHelpCenter(tx, workspaceId, data);
-  for (const rows of batches(data.articles)) {
-    await tx.insert(article).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        publishedAt: dateOrNull(row.publishedAt),
-        updatedAt: new Date(row.updatedAt),
-      })),
-    );
-  }
-  for (const rows of batches(data.articleVotes)) {
-    await tx.insert(articleVote).values(rows.map((row) => ({ workspaceId, ...row })));
-  }
   for (const rows of batches(data.labels)) {
     await tx
       .insert(label)
@@ -1714,6 +1710,15 @@ async function insertWorkspace(
     ),
   );
   const counts = await insertLargeTables(entries, {
+    articles: (rows) =>
+      tx.insert(article).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          publishedAt: dateOrNull(row.publishedAt),
+          updatedAt: new Date(row.updatedAt),
+        })),
+      ),
     visitors: (rows) =>
       tx.insert(visitor).values(
         rows.map((row) => ({
@@ -1838,6 +1843,9 @@ async function insertWorkspace(
         })),
       ),
   });
+  for (const rows of batches(data.articleVotes)) {
+    await tx.insert(articleVote).values(rows.map((row) => ({ workspaceId, ...row })));
+  }
   for (const rows of batches(uploads.attachments)) await tx.insert(attachment).values(rows);
   for (const rows of batches(uploads.importedFiles)) {
     await tx.insert(importedFile).values(rows);
@@ -1886,6 +1894,9 @@ async function importHelpCenter(tx: Transaction, workspaceId: string, data: Smal
     await tx
       .insert(helpOldPage)
       .values(rows.map((row) => ({ workspaceId, ...row, checkedAt: dateOrNull(row.checkedAt) })));
+  }
+  for (const rows of batches(data.helpDeleted)) {
+    await tx.insert(helpDeleted).values(rows.map((row) => ({ workspaceId, ...row })));
   }
 }
 

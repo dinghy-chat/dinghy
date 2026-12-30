@@ -43,6 +43,13 @@ CREATE TABLE "help_collection" (
 	CONSTRAINT "help_collection_source_key" UNIQUE("workspace_id","source_id")
 );
 --> statement-breakpoint
+CREATE TABLE "help_deleted" (
+	"workspace_id" uuid NOT NULL,
+	"source_id" text NOT NULL,
+	"path" text,
+	CONSTRAINT "help_deleted_workspace_id_source_id_pk" PRIMARY KEY("workspace_id","source_id")
+);
+--> statement-breakpoint
 CREATE TABLE "help_image" (
 	"workspace_id" uuid NOT NULL,
 	"id" uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -53,6 +60,7 @@ CREATE TABLE "help_image" (
 	"height" integer NOT NULL,
 	"source_url" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"checked_at" timestamp with time zone,
 	CONSTRAINT "help_image_workspace_id_id_pk" PRIMARY KEY("workspace_id","id"),
 	CONSTRAINT "help_image_source_key" UNIQUE("workspace_id","source_url")
 );
@@ -99,6 +107,7 @@ ALTER TABLE "article_vote" ADD CONSTRAINT "article_vote_article_fk" FOREIGN KEY 
 ALTER TABLE "help_center" ADD CONSTRAINT "help_center_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "help_collection" ADD CONSTRAINT "help_collection_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "help_collection" ADD CONSTRAINT "help_collection_parent_fk" FOREIGN KEY ("workspace_id","parent_id") REFERENCES "public"."help_collection"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "help_deleted" ADD CONSTRAINT "help_deleted_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "help_image" ADD CONSTRAINT "help_image_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "help_miss" ADD CONSTRAINT "help_miss_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "help_old_page" ADD CONSTRAINT "help_old_page_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -108,7 +117,9 @@ CREATE UNIQUE INDEX "help_center_hostname_key" ON "help_center" USING btree ("ho
 CREATE INDEX "help_center_claim_idx" ON "help_center" USING btree ("hostname");--> statement-breakpoint
 CREATE INDEX "help_collection_code_idx" ON "help_collection" USING btree ("workspace_id","code");--> statement-breakpoint
 CREATE INDEX "help_collection_parent_idx" ON "help_collection" USING btree ("workspace_id","parent_id");--> statement-breakpoint
+CREATE INDEX "help_deleted_path_idx" ON "help_deleted" USING btree ("workspace_id","path");--> statement-breakpoint
 CREATE INDEX "help_image_bytes_idx" ON "help_image" USING btree ("workspace_id","byte_size");--> statement-breakpoint
+CREATE INDEX "help_image_unchecked_idx" ON "help_image" USING btree ("created_at") WHERE "help_image"."checked_at" is null;--> statement-breakpoint
 CREATE INDEX "help_miss_last_idx" ON "help_miss" USING btree ("workspace_id","last_at");--> statement-breakpoint
 CREATE INDEX "help_old_page_due_idx" ON "help_old_page" USING btree ("workspace_id") WHERE "help_old_page"."problems" is null;--> statement-breakpoint
 ALTER TABLE "article" ADD CONSTRAINT "article_collection_fk" FOREIGN KEY ("workspace_id","collection_id") REFERENCES "public"."help_collection"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

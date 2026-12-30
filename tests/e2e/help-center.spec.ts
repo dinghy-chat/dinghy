@@ -87,7 +87,14 @@ test("a team sees how to move from its old tool with no lost link", async ({ bro
   await owner.getByRole("textbox", { name: "Domain", exact: true }).fill("help.acme.test");
   await owner.getByRole("button", { name: "Add domain" }).click();
   await expect(owner.getByText("_dinghy.help.acme.test")).toBeVisible();
+  // The record that moves readers waits for the one that proves the domain.
+  await expect(owner.getByText("CNAME record")).toHaveCount(0);
   await picture(owner, "help-domain", true);
+  await server.owner.update(helpCenter).set({ hostnameVerifiedAt: new Date() });
+  await owner.reload();
+  await tab(owner, "Settings").click();
+  await expect(owner.getByText("CNAME record")).toBeVisible();
+  await expect(owner.getByText("On Cloudflare, set this record to DNS only.")).toBeVisible();
 
   const workspaceId = server.workspace.id;
   await server.owner.update(helpCenter).set({ formerOrigin: "https://acme.crisp.help" });
@@ -105,10 +112,25 @@ test("a team sees how to move from its old tool with no lost link", async ({ bro
   await tab(owner, "Move from your old tool").click();
   await expect(owner.getByText("Move to your own domain before you leave Crisp")).toBeVisible();
   await expect(owner.getByText("1 of 2 addresses need a look.")).toBeVisible();
+  await expect(
+    owner.getByText("1 of 2 old addresses forward to the same page on help.acme.test."),
+  ).toBeVisible();
   await expect(owner.getByText("An image is missing or still on the old tool.")).toBeVisible();
   await picture(owner, "help-move", true);
 
+  const point = owner.getByRole("listitem").filter({ hasText: "Point help.acme.test to Dinghy" });
+  await expect(point.getByText("CNAME record")).toBeVisible();
+  // With no address that forwards, the switch would end every old link.
+  await server.owner
+    .update(helpOldPage)
+    .set({ problems: ["not_forwarded"], checkedAt: new Date() });
+  await owner.reload();
+  await tab(owner, "Move from your old tool").click();
+  await expect(point.getByText("Finish the steps above first.")).toBeVisible();
+  await expect(point.getByText("CNAME record")).toHaveCount(0);
+
   await tab(owner, "Settings").click();
+  await expect(owner.getByText("CNAME record")).toHaveCount(0);
   await owner.getByRole("button", { name: "Remove domain" }).click();
   await owner.getByRole("alertdialog").getByRole("button", { name: "Remove domain" }).click();
   await expect(owner.getByRole("button", { name: "Add domain" })).toBeVisible();
@@ -121,6 +143,98 @@ test("a team sees how to move from its old tool with no lost link", async ({ bro
   ).toBeVisible();
   await owner.getByRole("button", { name: "Publish anyway" }).click();
   await expect(owner.getByRole("checkbox", { name: "Public help center" })).toBeChecked();
+});
+
+test("a team whose help center is in a folder of its site switches without DNS", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, OWNER);
+  await server.owner
+    .update(helpCenter)
+    .set({ formerOrigin: "https://www.acme.test/help", hostname: null, isPublic: true });
+  await openSettings(owner, "Help center");
+  await tab(owner, "Move from your old tool").click();
+  const folder = owner.getByRole("listitem").filter({ hasText: "Save the folder in Dinghy" });
+  await expect(folder).toHaveAttribute("data-complete", "false");
+  await picture(owner, "help-move-folder", true);
+  await folder.getByRole("button", { name: "Open settings" }).click();
+  await owner
+    .getByRole("textbox", { name: "Address of the folder" })
+    .fill("https://www.acme.test/help");
+  await owner.getByRole("button", { name: "Save" }).last().click();
+  await expect(owner.getByText("Saved.")).toBeVisible();
+  // Each article's link is the new one at once.
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Edit How to get a refund" }).click();
+  await expect(
+    owner.getByRole("link", { name: /^https:\/\/www\.acme\.test\/help\/en/ }),
+  ).toBeVisible();
+  await owner.getByRole("button", { name: "Cancel" }).click();
+  await tab(owner, "Move from your old tool").click();
+  await expect(folder).toHaveAttribute("data-complete", "true");
+  await server.owner.update(helpCenter).set({ formerOrigin: null, folderUrl: null });
+});
+
+test("several images go in side by side, and Save waits for them", async ({ browser }) => {
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  await owner.getByRole("button", { name: "New article" }).click();
+  await owner.getByRole("textbox", { name: "Title", exact: true }).fill("Two pictures");
+  const text = owner.getByRole("textbox", { name: "Text", exact: true });
+  await text.fill("Look:\n\n");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await owner.route("**/help-center/images", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await owner
+    .locator("input[type=file]")
+    .setInputFiles([pngFile("First.png"), pngFile("Second.png")]);
+  await expect(text).toHaveValue(/!\[Uploading First\].*\n\n!\[Uploading Second\]/);
+  await expect(owner.getByRole("button", { name: "Save" })).toBeDisabled();
+  await text.press("End");
+  await text.pressSequentially(" And more.");
+  release();
+  await expect(text).toHaveValue(
+    /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[Second\]\(image:[0-9a-f-]+\) And more\.$/,
+  );
+  await owner.getByRole("button", { name: "Save" }).click();
+  await expect(owner.getByRole("button", { name: "Edit Two pictures" })).toBeVisible();
+});
+
+test("a translation starts from the text as saved on the way out", async ({ browser }) => {
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  await owner.getByRole("button", { name: "Edit Two pictures" }).click();
+  const title = owner.getByRole("textbox", { name: "Title", exact: true });
+  await title.fill("Three pictures");
+  await owner.getByRole("button", { name: "Add a language" }).click();
+  await owner.getByRole("option", { name: "French" }).click();
+  await owner.getByRole("alertdialog").getByRole("button", { name: "Save" }).click();
+  await expect(owner.getByRole("heading", { name: "Translate to French" })).toBeVisible();
+  await expect(title).toHaveValue("Three pictures");
+  await owner.getByRole("button", { name: "Cancel" }).click();
+
+  // An article that opens slowly does not replace the one the person started since.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await owner.route(/\/articles\/[0-9a-f-]+$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await owner.getByRole("button", { name: "Edit Three pictures" }).click();
+  const late = owner.waitForResponse(/\/articles\/[0-9a-f-]+$/);
+  await owner.getByRole("button", { name: "New article" }).click();
+  release();
+  await late;
+  await title.fill("Started since");
+  await expect(owner.getByRole("heading", { name: "New article" })).toBeVisible();
+  await expect(title).toHaveValue("Started since");
 });
 
 test("a good reply becomes a draft, and a reply links to an article", async ({ browser }) => {

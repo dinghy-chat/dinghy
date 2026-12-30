@@ -72,6 +72,26 @@ export const homePath = (locale: string) => `/${locale}/`;
 export const homeNamedBy = (path: string): string | null =>
   /^(?:\/hc)?\/([a-z0-9-]+)\/?$/i.exec(path)?.[1]?.toLowerCase() ?? null;
 
+/** What can follow a language in an address of this help center or an old one. */
+const AFTER_LANGUAGE = /^\/(?:$|(?:articles?|category|collections)\/|search\/?$|llms\.txt$)/;
+
+/**
+ * A request's path inside the help center. A site that shows it in a folder may pass the folder's
+ * name on, or drop it, so `/help/en/` and `/en/` are the same page. When the folder's name is also a
+ * language, as in https://acme.com/en, a path that already makes sense stays as it is.
+ */
+export function pathInside(
+  folderUrl: string | null,
+  path: string,
+  isLanguage: (name: string) => boolean,
+): string {
+  if (folderUrl === null) return path;
+  const folder = new URL(folderUrl).pathname;
+  if (path !== folder && !path.startsWith(`${folder}/`)) return path;
+  const rest = path.slice(folder.length) || "/";
+  return isLanguage(folder.slice(1)) && AFTER_LANGUAGE.test(rest) ? path : rest;
+}
+
 interface NamedPage {
   kind: PageKind;
   /** Null when the address names no language. */
@@ -164,3 +184,7 @@ export function languageTag(locale: string): string {
 const RIGHT_TO_LEFT = new Set(["ar", "he", "fa", "ur", "ps", "yi", "dv", "ckb"]);
 export const directionOf = (locale: string) =>
   RIGHT_TO_LEFT.has(locale.split("-")[0] ?? "") ? "rtl" : "ltr";
+
+/** A host that belongs to a help desk tool, and not to the team. */
+export const isToolHost = (hostname: string): boolean =>
+  /(?:^|\.)(?:crisp\.help|intercom\.help|zendesk\.com)$/i.test(hostname);

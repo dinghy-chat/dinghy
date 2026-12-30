@@ -637,6 +637,7 @@ export function createApp({
     const helpHosts = { publicUrl: publicUrl ?? baseUrl, domain: helpDomain };
     registerArticleRoutes(app, db, live, helpHosts);
     registerHelpRoutes(app, {
+      transport: importTransport,
       db,
       live,
       hosts: helpHosts,

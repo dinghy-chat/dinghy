@@ -4,6 +4,7 @@ import {
   article,
   articleVote,
   helpCollection,
+  helpDeleted,
   helpImage,
   helpMiss,
   helpRedirect,
@@ -318,7 +319,8 @@ export async function imagesOf(
 
 /**
  * Gives each published article, and each category that holds one, its address, once the help center
- * is public. An address never changes after that. Call it at the end of every write that can publish.
+ * is public. An address never changes after that. Call it at the end of every write that can publish,
+ * which holds `lockHelpCenter`.
  */
 export async function givePaths(tx: Transaction, workspaceId: string): Promise<void> {
   const center = await readCenter(tx, workspaceId);
@@ -373,6 +375,18 @@ export async function givePaths(tx: Transaction, workspaceId: string): Promise<v
       from (values ${sql.join(given, sql`, `)}) as g (id, code, path)
       where c.workspace_id = ${workspaceId} and c.id = g.id`);
   }
+}
+
+/** Remembers the imported ones of these that the team deleted, so the next import leaves them out. */
+export async function noteDeleted(
+  tx: Transaction,
+  workspaceId: string,
+  rows: { sourceId: string | null; path: string | null }[],
+): Promise<void> {
+  const imported = rows.flatMap(({ sourceId, path }) =>
+    sourceId === null ? [] : [{ workspaceId, sourceId, path }],
+  );
+  if (imported.length > 0) await tx.insert(helpDeleted).values(imported).onConflictDoNothing();
 }
 
 export async function addVote(

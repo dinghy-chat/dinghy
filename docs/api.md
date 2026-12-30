@@ -263,12 +263,12 @@ These routes are under `/v1/operator/workspaces/{workspaceId}/help-center` and n
 |---|---|
 | `GET /` | The settings, the categories, and how many addresses of an old help center it holds. `center` is null before the first save |
 | `PATCH /` | Changes `name`, `slug`, `isPublic`, `isIndexed`, `defaultLocale`, `hostname` or `folderUrl`. A domain removes the folder, and a folder removes the domain. A `slug` in use answers 409 `help_name_taken` |
-| `POST /domain/check` | Looks for the domain's DNS records now, and connects the domain when one is there |
+| `POST /domain/check` | Looks for the domain's DNS records now, and connects the domain when one is there. `isLive` says whether the domain opens this help center over HTTPS |
 | `POST /categories`, `PATCH /categories/{categoryId}`, `DELETE /categories/{categoryId}` | Adds, renames or deletes a category or a section. The 501st answers 409 `category_limit` |
 | `PUT /order` | Sets the order of a list of categories or articles |
-| `POST /images` | Stores an image of up to 5 MB, and returns the `id` that a body shows with `![words](image:<id>)` |
+| `POST /images` | Stores an image of up to 5 MB, and returns `markdown`, `url`, `width` and `height`. A body shows it as `![words](<markdown>)`, such as `![Button](image:<id>)` |
 | `GET /searches` | The searches of the last 90 days that found no article, the most frequent first |
-| `GET /old-pages`, `POST /old-pages/check` | How the addresses of the old help center compare with the pages here, and a new comparison |
+| `GET /old-pages`, `POST /old-pages/check` | How the addresses of the old help center compare with the pages here, how many forward from the old tool's domain, and a new comparison |
 
 The public pages, `/sitemap.xml`, `/llms.txt` and the readers' MCP server are described in [Help center](help-center.md#for-ai-agents-and-search-engines).
 

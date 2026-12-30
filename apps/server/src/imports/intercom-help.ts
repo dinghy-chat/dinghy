@@ -1,7 +1,8 @@
 import { z } from "@hono/zod-openapi";
+import { isToolHost } from "../help/addresses.ts";
 import { markdownOf } from "../help/html.ts";
 import { fromSeconds } from "./read.ts";
-import { type Imported, SourceError, type SourcePage } from "./source.ts";
+import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
 /** Articles of one step. Each has all its languages and may bring images. */
 const ARTICLES_PER_STEP = 10;
@@ -69,25 +70,47 @@ export const HelpAt = z.object({
 });
 type HelpAt = z.infer<typeof HelpAt>;
 
-const INTERCOM_HOST = /(?:^|\.)intercom\.help$/i;
-
-/** The address with no slash at its end. On Intercom's own host it holds the team's name. */
-function baseOf(url: string) {
+/**
+ * The address with no language and no slash at its end. On Intercom's own host it holds the team's
+ * name, and on the team's it can hold a folder, such as https://acme.com/help.
+ */
+function baseOf(url: string, locales: string[]) {
   const { origin, hostname, pathname } = new URL(url);
-  const isToolAddress = INTERCOM_HOST.test(hostname);
-  const name = pathname.split("/")[1];
-  return { url: isToolAddress && name ? `${origin}/${name}` : origin, isToolAddress };
+  const names = pathname.split("/").filter((name) => name !== "");
+  const last = names.at(-1)?.toLowerCase();
+  if (locales.some((locale) => locale.toLowerCase() === last)) names.pop();
+  return {
+    url: [origin, ...names].join("/"),
+    isToolAddress: isToolHost(hostname),
+  };
+}
+
+/**
+ * Whether someone with no account can open a page. Intercom's API does not say who may read an
+ * article, and one for some people only must not become public here. `part` is what the page's
+ * address holds in every language.
+ */
+async function isOpenToAll(http: ImportHttp, url: string, part: string): Promise<boolean> {
+  try {
+    // A sign-in page answers at another address.
+    return (await http.page(url)).url.includes(part);
+  } catch (error) {
+    if (error instanceof SourceError) return false;
+    throw error;
+  }
 }
 
 async function helpCenterOf(read: Read) {
   const { data } = await read("/help_center/help_centers", HelpCenters);
   const own =
     data.find((one) => one.default) ?? data.find((one) => one.website_turned_on) ?? data[0];
-  return own?.url && URL.canParse(own.url) ? { ...own, ...baseOf(own.url) } : null;
+  return own?.url && URL.canParse(own.url)
+    ? { ...own, ...baseOf(own.url, own.locales ?? ["en"]) }
+    : null;
 }
 
 /** The workspace's help center for Check, or null when it has none that the token can read. */
-export async function checkIntercomHelp(read: Read) {
+export async function checkIntercomHelp(read: Read, http: ImportHttp) {
   try {
     const own = await helpCenterOf(read);
     if (own === null) return null;
@@ -96,7 +119,8 @@ export async function checkIntercomHelp(read: Read) {
       z.object({ total_count: z.number().nullish() }),
     );
     const { url, isToolAddress } = own;
-    return { articles: count ?? null, helpCenter: { url, isToolAddress, isRestricted: false } };
+    const isRestricted = !(await isOpenToAll(http, url, url));
+    return { articles: count ?? null, helpCenter: { url, isToolAddress, isRestricted } };
   } catch (error) {
     if (error instanceof SourceError && [401, 403, 404].includes(error.status ?? 0)) return null;
     throw error;
@@ -116,7 +140,11 @@ function languagesOf(entry: z.infer<typeof Entry>, defaultLocale: string) {
 }
 
 /** One step through the help center: itself, its collections, then its articles. */
-export async function intercomHelpPage(read: Read, at: HelpAt | null): Promise<SourcePage> {
+export async function intercomHelpPage(
+  read: Read,
+  http: ImportHttp,
+  at: HelpAt | null,
+): Promise<SourcePage> {
   if (at === null) {
     const own = await helpCenterOf(read);
     if (own === null) return { items: [], next: null };
@@ -193,7 +221,20 @@ export async function intercomHelpPage(read: Read, at: HelpAt | null): Promise<S
       if (one.url && !isHere(one.url)) continue;
       // The last parent is the deepest one.
       const parent = one.parent_id ?? one.parent_ids?.at(-1) ?? null;
-      for (const [locale, words] of languagesOf(one, at.defaultLocale)) {
+      const texts = languagesOf(one, at.defaultLocale).map(([locale, words]) => ({
+        locale,
+        words,
+        url: words.url ?? (locale === own ? one.url : null),
+        isPublished: (words.state ?? one.state) === "published",
+      }));
+      const shown = texts.filter((text) => text.isPublished);
+      // Who may read it is the same in every language.
+      const page = shown.find((text) => text.url)?.url;
+      const isForAll = page ? await isOpenToAll(http, page, `/articles/${one.id}`) : false;
+      if (shown.length > 0 && !isForAll) {
+        items.push({ kind: "skipped", name: one.title ?? one.id, reason: "not_public" });
+      }
+      for (const { locale, words, url, isPublished } of texts) {
         const changed = words.updated_at ?? one.updated_at;
         items.push({
           kind: "helpArticle",
@@ -205,9 +246,9 @@ export async function intercomHelpPage(read: Read, at: HelpAt | null): Promise<S
           body: markdownOf(words.body ?? ""),
           categorySourceId: parent === null ? null : `${locale}/collection/${parent}`,
           position: 0,
-          path: pathOf(words.url ?? (locale === own ? one.url : null)),
+          path: pathOf(url),
           code: one.id,
-          isPublished: (words.state ?? one.state) === "published",
+          isPublished: isPublished && isForAll,
           updatedAt: changed == null ? null : fromSeconds(changed),
         });
       }

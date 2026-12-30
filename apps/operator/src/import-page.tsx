@@ -342,7 +342,7 @@ function HelpCenterNote({
 }: {
   helpCenter: NonNullable<ImportPreview["helpCenter"]>;
 }) {
-  const { host, name: tool } = toolAt(url);
+  const { host, name: tool, isInFolder } = toolAt(url);
   return (
     <div className={isToolAddress ? "import-help warn" : "import-help"}>
       <h4>
@@ -350,7 +350,9 @@ function HelpCenterNote({
         {isToolAddress ? t("importHelpToolTitle", { tool }) : t("importHelpOwnTitle")}
       </h4>
       <p>
-        {isToolAddress ? t("importHelpToolText", { host, tool }) : t("importHelpOwnText", { host })}
+        {isToolAddress
+          ? t("importHelpToolText", { host, tool })
+          : t(isInFolder ? "importHelpFolderText" : "importHelpOwnText", { host })}
       </p>
       {isRestricted && <p>{t("importHelpRestricted")}</p>}
     </div>
