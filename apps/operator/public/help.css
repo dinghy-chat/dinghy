@@ -11,10 +11,13 @@
   border-top: 0;
 }
 .page-body > .choices.tabs + .hint {
-  margin-top: 18px;
+  margin-block: 18px 12px;
+}
+.help-status + .saved-reply-tools > :last-child {
+  margin-left: auto;
 }
 .help-category,
-.help-group + .help-group {
+:is(.help-category, .help-group) + .help-group {
   margin-top: 26px;
 }
 .help-section {
@@ -256,6 +259,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
   color: var(--navy);
   font: 650 15px / 1.4 var(--body);
 }

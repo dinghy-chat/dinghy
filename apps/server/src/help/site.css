@@ -139,6 +139,7 @@ header {
   background: #fff;
   color: #0b2239;
   font: inherit;
+  text-overflow: ellipsis;
 }
 html[dir="rtl"] .search input {
   border-radius: 0 10px 10px 0;
@@ -520,6 +521,12 @@ footer .wrap {
   gap: 6px 22px;
   padding-top: 20px;
   padding-bottom: 26px;
+}
+/* The chat button covers the last 80px of a phone's screen. */
+@media (max-width: 720px) {
+  footer .wrap {
+    padding-bottom: 92px;
+  }
 }
 @media print {
   header .search,
