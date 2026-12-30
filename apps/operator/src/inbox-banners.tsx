@@ -102,7 +102,7 @@ function PlanBanner({
   return (
     <>
       <BillingBanner api={api} workspaceId={workspaceId} readOnly={readOnly} billing={billing} />
-      {waitUntil !== null && new Date(waitUntil).getTime() > Date.now() && (
+      {!readOnly && waitUntil !== null && new Date(waitUntil).getTime() > Date.now() && (
         <div className="banner billing-banner" role="status">
           {t("trialEmailsWait", { date: dayTime(waitUntil) })}
         </div>

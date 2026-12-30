@@ -7,7 +7,7 @@ import { Icon } from "../../apps/operator/src/icons.tsx";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { AppLink, Avatar, Choices } from "../../apps/operator/src/ui.tsx";
 import { SOURCE_NAMES } from "../discovery.ts";
-import { PLANS } from "../plans.ts";
+import { PLANS, TRIAL_STORAGE_GB } from "../plans.ts";
 import { type Customer, usd, words } from "./cloud-parts.tsx";
 
 const ISSUES: Record<Customer["issues"][number], { label: TextId; tone: "bad" | "warn" }> = {
@@ -78,7 +78,10 @@ const limitsOf = (team: Customer) => PLANS[team.plan ?? "cloud"];
 const seatsText = (team: Customer) =>
   t("cloudSeats", { count: team.members + team.invites, limit: limitsOf(team).operators });
 const storageText = (team: Customer) =>
-  t("cloudStorage", { used: team.storage.toFixed(1), limit: limitsOf(team).storageGB });
+  t("cloudStorage", {
+    used: team.storage.toFixed(1),
+    limit: team.trialing ? TRIAL_STORAGE_GB : limitsOf(team).storageGB,
+  });
 
 /** The fact that says what to do about the team's first problem, or how its widget is. */
 function hint(team: Customer): string | null {
@@ -145,7 +148,8 @@ function CustomerRow({ team, me }: { team: Customer; me: Me }) {
           <strong>{team.name}</strong>
           <small>
             {!team.paying || team.plan === null
-              ? t("cloudJoined", { day: shortDate(team.created) })
+              ? ((team.billing.state === "trial" ? billingText(team) : null) ??
+                t("cloudJoined", { day: shortDate(team.created) }))
               : team.price === null
                 ? words(team.plan)
                 : t("cloudPlan", { plan: words(team.plan), price: usd(team.price) })}
