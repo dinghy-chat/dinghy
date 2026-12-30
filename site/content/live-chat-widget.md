@@ -107,4 +107,4 @@ A coding agent like Claude Code can also add the tag for you and check that it l
 
 ## What it costs
 
-Free if you [run it on your own server](/open-source-live-chat). Or we run it for you on Dinghy Cloud, $9 a month for up to 5 people. [See how that compares](/compare/) with Intercom, Crisp, Tidio and others.
+Free if you [run it on your own server](/open-source-live-chat). Or we run it for you on Dinghy Cloud, free for 14 days and then $9 a month for up to 5 people. [See how that compares](/compare/) with Intercom, Crisp, Tidio and others.

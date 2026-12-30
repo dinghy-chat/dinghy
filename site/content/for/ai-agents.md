@@ -88,4 +88,4 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Claude Code guide](/guides/claude-code) or [Use Dinghy with AI agents](/docs/agents). I wrote about that choice in [Bring your own AI agent](/blog/bring-your-own-ai-agent).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud), free for 14 days and then $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Claude Code guide](/guides/claude-code) or [Use Dinghy with AI agents](/docs/agents). I wrote about that choice in [Bring your own AI agent](/blog/bring-your-own-ai-agent).
