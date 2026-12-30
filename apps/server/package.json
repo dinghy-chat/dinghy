@@ -1,6 +1,6 @@
 {
   "name": "@dinghy/server",
-  "version": "0.107.0",
+  "version": "0.108.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
