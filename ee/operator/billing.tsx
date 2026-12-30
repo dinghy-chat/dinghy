@@ -19,7 +19,7 @@ import {
   Page,
   PageRow,
 } from "../../apps/operator/src/ui.tsx";
-import { TRIAL_DAYS, TRIAL_STORAGE_GB } from "../plans.ts";
+import { PLANS, TRIAL_DAYS, TRIAL_STORAGE_GB } from "../plans.ts";
 import { formatMoney } from "./money.ts";
 import { ComparePlans, type Plan, PlanChoice, planName } from "./plans.tsx";
 
@@ -38,6 +38,10 @@ const STATE_TEXT: Record<BillingState["state"], TextId> = {
 
 const day = (date: string) =>
   new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** A day a few weeks away at most, so without its year. */
+const shortDay = (date: string) =>
+  new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 const withDate = (id: TextId, date: string | null) =>
   t(id, { date: date === null ? "" : day(date) });
@@ -210,10 +214,13 @@ function TrialEndBanner({
   billing: BillingState;
 }) {
   const details = useLoad(() => api.billingDetails(), [api]);
-  if (details.data?.hasPaymentMethod !== false) return null;
+  if (details.data?.hasPaymentMethod !== false || billing.date === null) return null;
+  const date = shortDay(billing.date);
   return (
     <div className="banner billing-banner" role="status">
-      <span>{withDate("trialEndsSoon", billing.date)}</span>
+      {/* A phone shows the short line, so the banner stays one line tall. */}
+      <span className="long-text">{t("trialEndsSoon", { date })}</span>
+      <span className="short-text">{t("trialEndsSoonShort", { date })}</span>
       <PayButton
         api={api}
         workspaceId={workspaceId}
@@ -326,6 +333,52 @@ function planAction(
   return billing.state === "active" || billing.state === "ending" ? "billingManage" : "updateCard";
 }
 
+/** The days left of a trial, as words and as one mark for each day. */
+function TrialDays({ left, endsOn }: { left: number; endsOn: string }) {
+  return (
+    <div className="trial-days">
+      <strong>
+        {left === 1 ? t("billingTrialDay") : t("billingTrialDays", { count: String(left) })}
+      </strong>
+      <span>{t("billingTrialEnds", { date: shortDay(endsOn) })}</span>
+      {/* The words above say the same, for screen readers too. */}
+      <div className="trial-marks" aria-hidden="true">
+        {Array.from({ length: TRIAL_DAYS }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the marks never move.
+          <i key={index} className={index < left ? "left" : undefined} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What an unpaid trial limits, and what the first payment changes. */
+function TrialLimits({ plan }: { plan: Plan }) {
+  const limits = [
+    [
+      t("billingLimitFiles"),
+      t("billingLimitFilesNow", { storageGB: TRIAL_STORAGE_GB }),
+      t("billingLimitFilesThen", { storageGB: PLANS[plan].storageGB }),
+    ],
+    [t("billingLimitEmails"), t("billingLimitEmailsNow"), t("billingLimitEmailsThen")],
+    [t("billingLimitCampaigns"), t("billingLimitCampaignsNow"), t("billingLimitCampaignsThen")],
+  ];
+  return (
+    <section className="trial-limits" aria-labelledby="trial-limits">
+      <h4 id="trial-limits">{t("billingLimitsTitle")}</h4>
+      <dl>
+        {limits.map(([name, now, then]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{now}</dd>
+            <dd>{then}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 /** The plan at the top of the page: its price, its state and what to do about it. */
 function PlanCard({
   api,
@@ -341,82 +394,75 @@ function PlanCard({
   /** Had a free trial and no payment yet. */
   isTrial: boolean;
   price: BillingDetails["price"];
-  /** Null until Stripe answers. */
+  /** Null when Stripe did not answer. */
   hasPaymentMethod: boolean | null;
 }) {
   const chip = STATE_CHIP[billing.state];
+  const plan = billing.plan ?? "cloud";
   const action = planAction(billing, hasPaymentMethod, isTrial);
-  const inTrial = billing.state === "trial";
-  const left = inTrial ? daysLeft(billing.date) : 0;
+  const trialEndsOn = billing.state === "trial" ? billing.date : null;
   // The main button is then the one that keeps the chat on after the trial.
   const needsMethod = action === "billingAddMethod";
-  const changeablePlan = billing.state === "active" || inTrial ? billing.plan : null;
-  const state = hasEnded(billing)
-    ? isTrial
-      ? "trialEnded"
-      : "billingEnded"
-    : billing.state === "read_only" && isTrial
-      ? "trialEndedExport"
-      : STATE_TEXT[billing.state];
-  const change = changeablePlan && (
-    <PayButton
-      key="change"
-      api={api}
-      workspaceId={workspaceId}
-      billing={billing}
-      changePlan
-      label="changePlan"
-      className={needsMethod ? "pill" : "pill dark"}
-    />
-  );
-  const pay = action !== null && (
-    <PayButton
-      key="pay"
-      api={api}
-      workspaceId={workspaceId}
-      billing={billing}
-      label={action}
-      className={changeablePlan && !needsMethod ? "pill" : "pill dark"}
-    />
-  );
+  const changeablePlan =
+    billing.state === "active" || billing.state === "trial" ? billing.plan : null;
+  let state: TextId = STATE_TEXT[billing.state];
+  if (hasEnded(billing)) state = isTrial ? "trialEnded" : "billingEnded";
+  else if (billing.state === "read_only" && isTrial) state = "trialEndedExport";
+  else if (trialEndsOn !== null && hasPaymentMethod !== null) {
+    state = hasPaymentMethod ? "billingTrialPays" : "billingTrialAddMethod";
+  }
   return (
     <section className="plan-card" aria-labelledby="plan-name">
       <div className="plan-top">
         <div>
-          <p className="plan-eyebrow">{t("billingPlanLabel")}</p>
-          <h3 id="plan-name">{planName(billing.plan ?? "cloud")}</h3>
+          <h3 id="plan-name">{planName(plan)}</h3>
+          <span className={`chip ${chip.tone}`}>{t(chip.text)}</span>
+          <p>{t("planCapacity", PLANS[plan])}</p>
         </div>
-        <span className={`chip ${chip.tone}`}>
-          {left === 1
-            ? t("billingChipTrialDay")
-            : left > 1
-              ? t("billingChipTrialDays", { count: String(left) })
-              : t(chip.text)}
-        </span>
+        {billing.state !== "free" && price !== null && (
+          <p className="plan-price">
+            <strong className="plan-amount">{formatMoney(price)}</strong>
+            <span>
+              {trialEndsOn === null
+                ? perPeriod(price)
+                : t("billingAfterTrial", { period: perPeriod(price), date: shortDay(trialEndsOn) })}
+            </span>
+          </p>
+        )}
       </div>
-      {billing.state !== "free" && price !== null && (
-        <p className="plan-price">
-          <strong className="plan-amount">{formatMoney(price)}</strong>
-          <span>
-            {inTrial ? t("billingAfterTrial", { period: perPeriod(price) }) : perPeriod(price)}
-          </span>
-        </p>
+      {trialEndsOn !== null && !hasEnded(billing) && (
+        <TrialDays left={daysLeft(trialEndsOn)} endsOn={trialEndsOn} />
       )}
-      {changeablePlan && <ComparePlans current={changeablePlan} />}
       <div className="plan-event">
         <p className="plan-state">
-          {withDate(state, billing.date)}
-          {inTrial &&
-            hasPaymentMethod !== null &&
-            ` ${t(hasPaymentMethod ? "billingTrialPays" : "billingTrialAddMethod")}`}
+          {trialEndsOn === null
+            ? withDate(state, billing.date)
+            : t(state, { date: shortDay(trialEndsOn) })}
         </p>
-        {inTrial && (
-          <p className="hint">{t("billingTrialLimits", { storageGB: TRIAL_STORAGE_GB })}</p>
-        )}
         {action !== null && (
-          <div className="actions">{needsMethod ? [pay, change] : [change, pay]}</div>
+          <div className="actions">
+            {changeablePlan && (
+              <PayButton
+                api={api}
+                workspaceId={workspaceId}
+                billing={billing}
+                changePlan
+                label="changePlan"
+                className={needsMethod ? "pill" : "pill dark"}
+              />
+            )}
+            <PayButton
+              api={api}
+              workspaceId={workspaceId}
+              billing={billing}
+              label={action}
+              className={changeablePlan && !needsMethod ? "pill" : "pill dark"}
+            />
+          </div>
         )}
       </div>
+      {trialEndsOn !== null && !hasEnded(billing) && <TrialLimits plan={plan} />}
+      {changeablePlan && <ComparePlans current={changeablePlan} />}
     </section>
   );
 }
@@ -548,6 +594,9 @@ export function BillingPage({
     >
       {latest === null ? (
         <Loading failure={loaded.failure} />
+      ) : latest.state === "trial" && details.data === null && details.failure === null ? (
+        // Whether a payment method is missing decides the card's text and its main button.
+        <Loading />
       ) : (
         <PlanCard
           api={api}

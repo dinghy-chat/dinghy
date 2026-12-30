@@ -103,8 +103,9 @@ test.describe("with billing on", () => {
 
     await openSettings(page, "Billing");
     const plan = page.getByRole("region", { name: "Cloud", exact: true });
-    await expect(plan).toContainText("Your free trial ends on");
-    await expect(plan).toContainText("Add a payment method before then");
+    await expect(plan).toContainText("14 days left");
+    await expect(plan).toContainText("Add a payment method to keep the chat on your site");
+    await expect(plan).toContainText("Then 5 GB");
     await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
     await plan.getByRole("button", { name: "Add a payment method" }).click();
     await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
