@@ -272,7 +272,9 @@ async function draw(share: Share, logo: Uint8Array | null): Promise<Buffer> {
     width: TITLE_WIDTH,
     height: height - EDGE * 2 - LOGO_PX - TITLE_GAP,
   });
-  layers.push({ input: title.input, left: EDGE, top: height - EDGE - title.height });
+  // As far from the logo as from the lower edge.
+  const top = Math.round((EDGE + LOGO_PX + height - title.height) / 2);
+  layers.push({ input: title.input, left: EDGE, top });
   const base = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="${colors.dark}"/>${shapes(share.id, colors)}</svg>`;
   return sharp(Buffer.from(base))
     .composite(layers)

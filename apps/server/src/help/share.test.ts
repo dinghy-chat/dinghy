@@ -49,6 +49,21 @@ describe("the picture of a page's link", () => {
     }
   });
 
+  test("the title is as far from the logo as from the lower edge", async () => {
+    const LOGO_END = 168;
+    for (const title of ["Refunds", "Add your mailbox to Apple Mail on your iPhone"]) {
+      const { data, info } = await sharp(await drawn(title))
+        .extract({ left: 0, top: LOGO_END, width: 700, height: SHARE_SIZE.height - LOGO_END })
+        .greyscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const rowOf = (at: number) => Math.floor(at / info.width);
+      const above = rowOf(data.findIndex((one) => one > 240));
+      const below = info.height - 1 - rowOf(data.findLastIndex((one) => one > 240));
+      expect(Math.abs(above - below), title).toBeLessThanOrEqual(3);
+    }
+  });
+
   test("a title with letters that its fonts lack has none, and an emoji is left out", () => {
     const of = (title: string) => shareOf(frame, DEFAULT_HELP_DESIGN, { id: "en", title });
     expect(of("返金について")).toBeNull();
