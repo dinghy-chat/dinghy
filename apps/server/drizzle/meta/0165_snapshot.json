@@ -5499,8 +5499,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "trial_started_at": {
-          "name": "trial_started_at",
+        "trial_closed_at": {
+          "name": "trial_closed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

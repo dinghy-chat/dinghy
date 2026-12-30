@@ -1,10 +1,16 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 
 import { z } from "@hono/zod-openapi";
-import { and, eq, isNull, or, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql, TransactionRollbackError } from "drizzle-orm";
 import type { Logger } from "pino";
 import type { Config } from "../../apps/server/src/config.ts";
-import { operator, stripeEvent, subscription, workspace } from "../../apps/server/src/db/schema.ts";
+import {
+  operator,
+  stripeEvent,
+  subscription,
+  workspace,
+  workspaceMember,
+} from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { noLive, OPERATORS, type Signals } from "../../apps/server/src/live.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
@@ -374,9 +380,31 @@ export function createBilling(
           // The account used its trial, even if it deletes this workspace.
           await tx
             .update(operator)
-            .set({ trialStartedAt: at })
+            .set({ trialClosedAt: at })
+            .where(and(eq(operator.trialWorkspaceId, workspaceId), isNull(operator.trialClosedAt)));
+        }
+        if (paysFirst) {
+          // The trial is for new accounts, so an owner who pays gets none for a next workspace.
+          await tx
+            .update(operator)
+            .set({ trialClosedAt: at })
             .where(
-              and(eq(operator.trialWorkspaceId, workspaceId), isNull(operator.trialStartedAt)),
+              and(
+                isNull(operator.trialClosedAt),
+                inArray(
+                  operator.id,
+                  tx
+                    .select({ id: workspaceMember.operatorId })
+                    .from(workspaceMember)
+                    .where(
+                      and(
+                        eq(workspaceMember.workspaceId, workspaceId),
+                        eq(workspaceMember.role, "owner"),
+                        isNull(workspaceMember.removedAt),
+                      ),
+                    ),
+                ),
+              ),
             );
         }
         if (PAID.has(current.status)) {
@@ -449,7 +477,7 @@ export function createBilling(
         .where(
           and(
             eq(operator.id, operatorId),
-            isNull(operator.trialStartedAt),
+            isNull(operator.trialClosedAt),
             from === null
               ? or(isNull(operator.trialWorkspaceId), eq(operator.trialWorkspaceId, workspaceId))
               : eq(operator.trialWorkspaceId, from),
@@ -460,7 +488,7 @@ export function createBilling(
     };
     if (await claim(null)) return true;
     const [account] = await db
-      .select({ holder: operator.trialWorkspaceId, startedAt: operator.trialStartedAt })
+      .select({ holder: operator.trialWorkspaceId, startedAt: operator.trialClosedAt })
       .from(operator)
       .where(eq(operator.id, operatorId));
     if (!account?.holder || account.startedAt !== null) return false;

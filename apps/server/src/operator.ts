@@ -477,7 +477,7 @@ export function registerOperatorRoutes(
         removalCompletesAt: twoFactorRemoval.completesAt,
         asksTwoFactorAgain: operator.asksTwoFactorAgain,
         hasCreatedWorkspace: operator.hasCreatedWorkspace,
-        trialStartedAt: operator.trialStartedAt,
+        trialClosedAt: operator.trialClosedAt,
       })
       .from(operator)
       .leftJoin(twoFactorRemoval, waitingRemoval(id))
@@ -529,7 +529,7 @@ export function registerOperatorRoutes(
           account?.hasCreatedWorkspace && { hasCreatedWorkspace: true as const }),
         ...(billing &&
           hasPassedCheck &&
-          account?.trialStartedAt === null && { canTry: true as const }),
+          account?.trialClosedAt === null && { canTry: true as const }),
         ...(id === cloudAdminId && c.get("twoFactor") === "on" && { cloudAdmin: true as const }),
         deleteConfirmation:
           mailer !== undefined && c.get("operatorEmail").toLowerCase() !== appReview?.email

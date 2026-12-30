@@ -254,8 +254,9 @@ export const operator = pgTable("operator", {
   // Cloud only. The workspace whose Checkout may start this account's one free trial. No foreign
   // key: the claim moves to another workspace, and it outlives the first.
   trialWorkspaceId: uuid("trial_workspace_id"),
-  // Cloud only. When that trial started. The account gets no other after this.
-  trialStartedAt: timestamp("trial_started_at", { withTimezone: true }),
+  // Cloud only. When that trial started, or when a workspace this account owns first paid. The
+  // account can start no trial after this.
+  trialClosedAt: timestamp("trial_closed_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

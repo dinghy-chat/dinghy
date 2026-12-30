@@ -365,7 +365,7 @@ test("an account gets 1 trial, whichever workspace it starts in", async () => {
 test("deleting the trial's workspace gives no second trial", async () => {
   const trial = await trialWorkspace();
   const [row] = await owner
-    .select({ startedAt: operator.trialStartedAt })
+    .select({ startedAt: operator.trialClosedAt })
     .from(operator)
     .where(eq(operator.email, trial.email));
   expect(row?.startedAt).toEqual(clock);
@@ -374,18 +374,21 @@ test("deleting the trial's workspace gives no second trial", async () => {
   expect((await checkout(next.id, trial)).isTrial).toBe(false);
 });
 
-test("a payment without a trial is a first payment at once", async () => {
+test("a payment without a trial is a first payment at once, and closes the trial", async () => {
   const account = await newAccount();
-  await owner
-    .update(operator)
-    .set({ trialStartedAt: new Date(0) })
-    .where(eq(operator.email, account.email));
   const { id, name } = await newWorkspace(account);
+  const closed = (trialClosedAt: Date | null) =>
+    owner.update(operator).set({ trialClosedAt }).where(eq(operator.email, account.email));
+  await closed(new Date(0));
   const session = await checkout(id, account);
+  // Only the payment closes it from here.
+  await closed(null);
   expect(session.isTrial).toBe(false);
   expect(session.params?.has("payment_method_collection")).toBe(false);
   expect((await deliver(app, stripe.completed(id, stripe.pay(session.id).id))).status).toBe(200);
   expect(await rowOf(id)).toMatchObject({ firstPaidAt: clock, trialEndsAt: null });
+  expect((await meOf(account)).canTry).toBeUndefined();
+  expect((await checkout((await newWorkspace(account)).id, account)).isTrial).toBe(false);
   await work();
   expect(mailsTo(account.email).map((mail) => mail.subject)).toEqual([`${name} is ready`]);
   expect(mails[0]?.text).toContain("Thanks for subscribing.");

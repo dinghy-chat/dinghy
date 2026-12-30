@@ -32,13 +32,13 @@ All plans include every feature and unlimited conversations.
 <details id="how-does-cloud-billing-work">
 <summary>How does Cloud billing work?</summary>
 
-The workspace owner chooses a plan at signup. The first 14 days are free, with no card. After that, the owner pays through Stripe. Each workspace has a flat monthly price, plus VAT or sales tax where applicable. To change plans, the owner opens **Billing** and selects a new plan in Stripe. When you upgrade, Stripe charges the difference for the rest of the billing period. A smaller plan starts at the next renewal. Cancel anytime.
+The workspace owner chooses a plan at signup. For a new account, the first 14 days are free, with no card. After that, the owner pays through Stripe. Each workspace has a flat monthly price, plus VAT or sales tax where applicable. To change plans, the owner opens **Billing** and selects a new plan in Stripe. When you upgrade, Stripe charges the difference for the rest of the billing period. A smaller plan starts at the next renewal. Cancel anytime.
 
 </details>
 <details id="how-does-the-free-trial-work">
 <summary>How does the free trial work?</summary>
 
-You get any Cloud plan free for 14 days, once per account. You don’t enter a card to start. To keep the chat after that, add a payment method in **Settings > Billing** before the trial ends. Your first payment is then on the day it ends. If you add none, we charge nothing. The workspace becomes read-only, and you have 90 days to subscribe or export your data.
+A new account gets any Cloud plan free for 14 days, once. If you already pay for a workspace, a new one starts with a payment. You don’t enter a card to start. To keep the chat after that, add a payment method in **Settings > Billing** before the trial ends. Your first payment is then on the day it ends. If you add none, we charge nothing. The workspace becomes read-only, and you have 90 days to subscribe or export your data.
 
 Until your first payment, a workspace has 1 GB for files, 100 emails to visitors a day and 10 invite emails a day. Campaigns and messages you write first show on your site, and don’t go out by email.
 

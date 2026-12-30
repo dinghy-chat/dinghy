@@ -497,7 +497,7 @@ This applies to Dinghy Cloud only. A self-hosted server has no billing.
 
 ### Free trial
 
-Your account gets one free trial of 14 days, on any plan and with no card. It starts when you select **Start free trial** and finish the Stripe page. **Settings > Billing** shows the day it ends.
+A new account gets one free trial of 14 days, on any plan and with no card. If you already pay for a workspace, a new one starts with a payment. It starts when you select **Start free trial** and finish the Stripe page. **Settings > Billing** shows the day it ends.
 
 To keep the chat after the trial, select **Add a payment method** in **Billing** before that day. Your first payment is then on the day the trial ends. If you add none, the subscription ends, Stripe charges nothing, and the workspace becomes read-only, as below.
 

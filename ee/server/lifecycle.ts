@@ -675,7 +675,7 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
       operatorId: operator.id,
       email: operator.email,
       name: operator.name,
-      trialStartedAt: operator.trialStartedAt,
+      trialClosedAt: operator.trialClosedAt,
       onboardingStoppedAt: workspaceMember.onboardingStoppedAt,
       tipTopics: workspaceMember.tipTopics,
       productUpdates: workspaceMember.productUpdates,
@@ -786,7 +786,7 @@ async function sendLifecycleEmails({
           if (!choice) return drop(email);
           target = email.targetId;
           const owner = found.owners.find((one) => one.operatorId === target);
-          const canTry = owner !== undefined && owner.trialStartedAt === null;
+          const canTry = owner !== undefined && owner.trialClosedAt === null;
           message = draft({ topic: "checkout", plan: choice, canTry });
           break;
         }

@@ -36,7 +36,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-30",
     kind: "feature",
     title: "Try Dinghy Cloud free for 14 days",
-    text: "Each Dinghy Cloud account gets one free trial, on any plan and with no card. If you already pay for a workspace, you can use the trial for your next one. Create a workspace and select Start free trial. The workspaces you pay for stay as they are.",
+    text: "A new Dinghy Cloud account gets one free trial, on any plan and with no card. Create a workspace and select Start free trial. If you already pay for a workspace, nothing changes.",
     docs: "operator-guide#free-trial",
   },
   {
