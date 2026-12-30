@@ -73,3 +73,11 @@ export async function openInbox(
   await openLink(page, await server.signInLink(email));
   await expect(page.getByRole("heading", { name: "E2E", exact: true })).toBeVisible();
 }
+
+/** Opens the "…" beside the operator app's bubble that holds this text, and picks an item. */
+export async function messageAction(page: Page, text: string, item: string, row = ".bubble-row") {
+  const bubble = page.locator(row, { hasText: text });
+  await bubble.hover();
+  await bubble.getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}

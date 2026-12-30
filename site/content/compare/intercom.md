@@ -3,7 +3,7 @@ title: Intercom alternative for small teams: Dinghy vs Intercom | Dinghy
 nav: Dinghy vs Intercom
 description: Intercom charges per seat and per AI outcome. Dinghy Cloud is $9 a month flat for up to 5 people, and Dinghy is free on your own server.
 date: 2026-11-08
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 2
 card: Per seat plus AI outcomes, or flat monthly plans
@@ -50,6 +50,7 @@ Monthly totals before add-ons. The annual range runs from the limited [new-custo
 | Feature | Dinghy Cloud | Intercom Essential |
 |---|---|---|
 | AI answers | No AI fee. Your own agent connects and drafts replies | $0.99 per Fin outcome, if you turn it on |
+| Public help center | Included, on your own domain | Included |
 | Targeted messages | Campaigns included | Posts, Series and product tours need Proactive Support Plus, $99 a month more |
 | Self-hosting | Free, open source | Not possible |
 | Free trial | None | 14 days |
@@ -59,7 +60,7 @@ See [Intercom’s annual rates](https://www.intercom.com/pricing), [monthly rate
 ## What Intercom does that Dinghy doesn't
 
 - Fin, a hosted AI agent that learns from your help center and answers customers by itself.
-- A public help center, product tours, banners and tooltips. Dinghy's help articles show in the chat only.
+- Product tours, banners and tooltips.
 - Phone, SMS, WhatsApp and other channels in the same inbox. In Dinghy, you can forward your support email to the inbox and answer it beside your chats.
 - Workflows, routing rules, advanced reporting and a big app marketplace. Dinghy has [campaigns](/blog/proactive-live-chat), analytics, an API, webhooks and an MCP server, but no marketplace.
 

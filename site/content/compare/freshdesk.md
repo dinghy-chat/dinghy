@@ -3,7 +3,7 @@ title: Freshdesk alternative for website chat: Dinghy vs Freshdesk
 nav: Dinghy vs Freshdesk
 description: Freshdesk is an email help desk. Its chat sits in Freshdesk Omni or Freshchat, priced per agent. Dinghy is website chat at $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 12
 card: A per-agent help desk, or flat pricing for website chat
@@ -53,7 +53,7 @@ Freshdesk Omni prices are from [Freshdesk Omni's pricing page](https://www.fresh
 
 ## What Freshdesk does that Dinghy doesn't
 
-- Email ticketing, a customer portal and a knowledge base.
+- Email ticketing and a customer portal.
 - Freddy AI Agent, a hosted bot that answers by itself. Freddy AI Copilot for agents costs $29 an agent a month billed annually, on Pro and Enterprise.
 - Phone, through a voice add-on on Omni.
 - More channels in one inbox on Omni.

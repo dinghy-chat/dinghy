@@ -3,6 +3,7 @@ import { htmlText } from "../inbound-email.ts";
 import { basicAuth, nextStage, readAs, roster, shortcutOf, subdomainOf } from "./read.ts";
 import type { Imported, ImportHttp, ImportSource, SourcePage } from "./source.ts";
 import type { SourceCursor } from "./types.ts";
+import { checkZendeskHelp, HelpAt, zendeskHelpPage } from "./zendesk-help.ts";
 
 const PAGE_SIZE = 100;
 const SAMPLE_IDS = 3;
@@ -99,7 +100,7 @@ const read = <T extends z.ZodType>(http: ImportHttp, url: string, schema: T) =>
 const after = (cursor: string | null) =>
   cursor === null ? "" : `&page[after]=${encodeURIComponent(cursor)}`;
 
-const STAGES = ["contacts", "labels", "savedReplies", "conversations"] as const;
+const STAGES = ["helpCenter", "contacts", "labels", "savedReplies", "conversations"] as const;
 type Stage = (typeof STAGES)[number];
 const StageOf = z.enum(STAGES);
 
@@ -319,7 +320,7 @@ const firstOf = (stage: Stage | null): SourceCursor | null =>
 async function stagePage(
   http: ImportHttp,
   base: string,
-  stage: Exclude<Stage, "conversations">,
+  stage: Exclude<Stage, "conversations" | "helpCenter">,
   cursor: string | null,
 ): Promise<{ items: Imported[]; after: string | null }> {
   if (stage === "contacts") {
@@ -342,8 +343,8 @@ async function stagePage(
 /**
  * Zendesk Support's API, with an admin's API token: end users, every ticket from the incremental
  * export with its Conversation Log (comments, notes, files and Messaging transcripts), tags as
- * labels and macros as saved replies. Messaging chats that never became a ticket, and Classic Chat,
- * are not reachable with a Support token.
+ * labels, macros as saved replies, and the help center. Messaging chats that never became a ticket,
+ * and Classic Chat, are not reachable with a Support token.
  */
 export const zendeskSource: ImportSource<ZendeskCredential> = {
   credential: ZendeskCredential,
@@ -370,8 +371,14 @@ export const zendeskSource: ImportSource<ZendeskCredential> = {
     );
     const people = await read(http, `${base}/api/v2/users/count?role=end-user`, Count);
     const tickets = await read(http, `${base}/api/v2/tickets/count`, Count);
+    const help = await checkZendeskHelp(http, base, credential.subdomain);
     return {
-      counts: { contacts: people.count.value, conversations: tickets.count.value },
+      counts: {
+        contacts: people.count.value,
+        conversations: tickets.count.value,
+        ...(help !== null && { helpCenter: help.articles }),
+      },
+      ...(help !== null && { helpCenter: help.helpCenter }),
       sampleAppUserIds: endUsers.users
         .flatMap((user) => user.external_id ?? [])
         .slice(0, SAMPLE_IDS),
@@ -387,6 +394,11 @@ export const zendeskSource: ImportSource<ZendeskCredential> = {
     const wants = (stage: Stage) => bring.has(stage);
     const stage = cursor === null ? nextStage(STAGES, null, wants) : StageOf.parse(cursor.stage);
     if (stage === null) return { items: [], next: null };
+    if (stage === "helpCenter") {
+      const at = cursor === null ? null : HelpAt.parse(cursor);
+      const page = await zendeskHelpPage(http, base, credential.subdomain, at);
+      return { ...page, next: page.next ?? firstOf(nextStage(STAGES, stage, wants)) };
+    }
     if (stage === "conversations") {
       return ticketsPage(http, base, TicketsAt.parse(cursor ?? firstOf(stage)));
     }

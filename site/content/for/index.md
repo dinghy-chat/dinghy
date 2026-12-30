@@ -3,7 +3,7 @@ title: Who Dinghy is for: live chat use cases | Dinghy
 nav: All use cases
 description: What do you need to do when a visitor asks for help? Pick a task to see a sample conversation, the setup and where Dinghy falls short.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-30
 order: 0
 ---
 
@@ -19,7 +19,7 @@ order: 0
 - [Offer help on a page](/blog/proactive-live-chat) or [connect your own agent](/for/ai-agents) to draft replies.
 - [Count visits and chats without cookies](/blog/live-chat-analytics-without-cookies) in the embedded widget.
 
-If you also need a help center or other support channels, [compare the alternatives](/compare/).
+If you also need other support channels, [compare the alternatives](/compare/).
 
 ## Get started
 

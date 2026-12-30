@@ -3,7 +3,7 @@ title: Live chat for SaaS products | Dinghy
 nav: SaaS products
 description: Live chat for a SaaS app. See which signed-in user is asking, open it from your own Help menu, and pay $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-30
 order: 1
 card: Answer a plan question with the signed-in customer’s details in view.
 ---
@@ -69,7 +69,7 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 ## When Dinghy isn't the right fit
 
-- You want a product tour builder, a standalone email marketing tool or a public help center. Intercom has a wider set of tools. See [Dinghy vs Intercom](/compare/intercom), and [Intercom pricing](/compare/intercom-pricing) for what the seats and Fin cost.
+- You want a product tour builder or a standalone email marketing tool. Intercom has a wider set of tools. See [Dinghy vs Intercom](/compare/intercom), and [Intercom pricing](/compare/intercom-pricing) for what the seats and Fin cost.
 - You want a hosted AI agent that answers first with no setup, trained on your help center. Dinghy has no AI of its own. Your own agent can answer through MCP or the API, and by default a person approves its drafts. See [Live chat for AI agents](/for/ai-agents) and [why we work this way](/blog/bring-your-own-ai-agent).
 - You need a native mobile SDK. There isn't one. The widget is for websites and web apps.
 

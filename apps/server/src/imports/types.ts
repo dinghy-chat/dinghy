@@ -5,6 +5,7 @@ export const IMPORT_KINDS = [
   "savedReplies",
   "labels",
   "businessHours",
+  "helpCenter",
 ] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
@@ -26,6 +27,17 @@ export const SKIP_REASONS = [
   "storage_full",
   "too_many_files",
   "hidden_by_tool",
+  "article_limit",
+  "category_limit",
+  "too_long",
+  "empty",
+  "not_public",
+  "edited_here",
+  "deleted_here",
+  "stays_public",
+  "address_taken",
+  "address_unknown",
+  "file_stays",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 

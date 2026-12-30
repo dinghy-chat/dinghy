@@ -10,8 +10,8 @@ import {
 } from "./inbox-address.ts";
 import { useInboxData } from "./inbox-data.ts";
 import { NEEDS_REPLY } from "./inbox-filters.tsx";
-import { leave, NAVIGATE_EVENT, pushAddress, replaceAddress } from "./nav.ts";
-import { type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
+import { leave, NAVIGATE_EVENT, pushAddress, replaceAddress, settingsAddress } from "./nav.ts";
+import { type SettingsPage, settingsInAddress } from "./settings.tsx";
 import { NAV, NEXT_ROW_KEY, useShortcuts } from "./shortcuts.tsx";
 import type { View } from "./sidebar.tsx";
 import { toast } from "./toast.tsx";

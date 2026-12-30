@@ -27,6 +27,7 @@ interface LineActions {
   reply(): void;
   copyText(): void;
   saveReply(): void;
+  saveArticle(): void;
   edit(): void;
   info(): void;
   copyLink(): void;
@@ -36,7 +37,7 @@ interface LineActions {
 /** Who looks at the thread, and what they may do to its messages. */
 export interface Rights {
   meId: string;
-  mayDeleteAnyone: boolean;
+  isAdmin: boolean;
   canWrite: boolean;
   canReply: boolean;
 }
@@ -67,13 +68,16 @@ export function lineMenu(
   if (isText) items.push(item("messageCopyText", "copy", act.copyText));
   if (isMine && isText && who.canWrite) {
     if (line.kind === "text") items.push(item("messageSaveReply", "reply", act.saveReply));
+    if (line.kind === "text" && who.isAdmin) {
+      items.push(item("articleFromMessage", "book", act.saveArticle));
+    }
     items.push({
       ...item("messageEdit", "pencil", act.edit),
       ...(seen !== null && { unavailable: t(seen) }),
     });
   }
   items.push(info, item("messageCopyLink", "link", act.copyLink));
-  if ((isMine || who.mayDeleteAnyone) && who.canWrite) {
+  if ((isMine || who.isAdmin) && who.canWrite) {
     items.push({ ...item("messageDelete", "trash", act.remove), danger: true, divider: true });
   }
   return items;
@@ -121,6 +125,7 @@ export function useMessageActions({
   const [editing, setEditing] = useState<Editing | null>(null);
   const [info, setInfo] = useState<Line | null>(null);
   const [replyDraft, setReplyDraft] = useState<string | null>(null);
+  const [articleDraft, setArticleDraft] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Line | null>(null);
 
   /**
@@ -151,6 +156,7 @@ export function useMessageActions({
       setQuoting(line);
     },
     saveReply: () => setReplyDraft(line.body),
+    saveArticle: () => setArticleDraft(line.body),
     copyText: () => void copy(line.body, "copied"),
     edit: () => {
       setQuoting(null);
@@ -170,6 +176,8 @@ export function useMessageActions({
   return {
     replyDraft,
     setReplyDraft,
+    articleDraft,
+    setArticleDraft,
     quoting,
     setQuoting,
     editing,

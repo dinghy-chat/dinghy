@@ -43,12 +43,13 @@ const mine = (kind: "text" | "note"): Line => ({
   sender: null,
   button: null,
 });
-const who = { meId: "me", mayDeleteAnyone: false, canWrite: true, canReply: true };
+const who = { meId: "me", isAdmin: false, canWrite: true, canReply: true };
 // The visitor read past the line.
 const readPast = { readSeq: "9", emails: [], notEmailed: [] };
 const noop = () => {};
 const act = {
   saveReply: noop,
+  saveArticle: noop,
   reply: noop,
   copyText: noop,
   edit: noop,
@@ -105,4 +106,12 @@ test("a file's quote shows its name", () => {
   expect(quoteOf(file, "Me").text).toBe("invoice.pdf");
   const removed: Line = { ...file, attachment: { type: "file", removed: true } };
   expect(quoteOf(removed, "Me").text).toBe("");
+});
+
+test("an admin can start a help article from their own reply, and a member cannot", () => {
+  const labels = (isAdmin: boolean, line: Line) =>
+    lineMenu(line, { ...who, isAdmin }, null, act).map((item) => item.label);
+  expect(labels(true, mine("text"))).toContain("Save as help article");
+  expect(labels(false, mine("text"))).not.toContain("Save as help article");
+  expect(labels(true, mine("note"))).not.toContain("Save as help article");
 });

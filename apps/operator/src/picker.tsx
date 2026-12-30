@@ -3,7 +3,7 @@ import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { markdownHtml, plainText } from "../../../packages/widget/src/markdown.ts";
 import { savedReplyText } from "../../../packages/widget/src/template.ts";
-import type { Member, SavedReply, Visitor } from "./api.ts";
+import type { ListedArticle, Member, SavedReply, Visitor } from "./api.ts";
 import { useFadeOut } from "./motion.ts";
 import { type TextId, t } from "./text.ts";
 
@@ -177,8 +177,8 @@ export function usePicker(editor: Editor, sources: PickerSources) {
           aria-controls={listId}
           aria-expanded="true"
           aria-activedescendant={activeId}
-          aria-label={t("savedReplySearch")}
-          placeholder={t("savedReplySearch")}
+          aria-label={t("pickerSearch")}
+          placeholder={t("pickerSearch")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onBlur={() => setQuery(null)}
@@ -268,6 +268,39 @@ const savedReplyItems =
       });
   };
 
+/** The words of a link's text, with the marks of Markdown as they are. */
+const linkText = (text: string) => text.replace(/[\\[\]*_`]/g, "\\$&");
+
+/**
+ * The public articles whose title has the words, those in the visitor's language first. A pick
+ * writes a link to the article.
+ */
+const articleItems =
+  (articles: ListedArticle[], visitor: Visitor) =>
+  (typed: string): PickerItem[] => {
+    const words = typed.toLowerCase().split(/\s+/);
+    const isTheirs = (one: ListedArticle) => one.locale.split("-")[0] === visitor.locale;
+    return articles
+      .filter(({ title }) => words.every((word) => title.toLowerCase().includes(word)))
+      .sort((a, b) => Number(isTheirs(b)) - Number(isTheirs(a)))
+      .flatMap(({ id, title, url }) =>
+        url === null
+          ? []
+          : [
+              {
+                id,
+                label: title,
+                detail: t("pickerArticle"),
+                insert: (editor: Editor, place: { from: number; to: number }) => {
+                  editor.chain().focus().setTextSelection(place).run();
+                  editor.view.pasteHTML(markdownHtml(`[${linkText(title)}](${url})`));
+                },
+              },
+            ],
+      )
+      .slice(0, SHOWN_MAX);
+  };
+
 /** The teammates whose name holds the typed word. A pick writes `@Name`, which names the mention. */
 const memberItems =
   (members: Member[]) =>
@@ -289,15 +322,20 @@ const memberItems =
 
 /**
  * What `/` and `@` offer in a composer: the saved replies, filled for the visitor, and in a note
- * the other teammates.
+ * the other teammates. The search that the button opens also finds help articles. A typed `/` does
+ * not, so Enter after ordinary text such as `/billing` sends it.
  */
 export const composerPicks = (
   savedReplies: SavedReply[],
+  articles: ListedArticle[],
   visitor: Visitor,
   members: Member[],
   meId: string,
   isNote: boolean,
 ): PickerSources => ({
-  "/": savedReplyItems(savedReplies, visitor),
+  "/": (typed, searchBody) => [
+    ...savedReplyItems(savedReplies, visitor)(typed, searchBody),
+    ...(searchBody ? articleItems(articles, visitor)(typed) : []),
+  ],
   ...(isNote && { "@": memberItems(members.filter((member) => member.id !== meId)) }),
 });

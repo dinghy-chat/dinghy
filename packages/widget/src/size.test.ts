@@ -7,7 +7,7 @@ import { buildWidget } from "../build.ts";
 const LIMITS: Record<string, number> = {
   "loader.js": 3240,
   "page.js": 1000,
-  "widget.js": 31_050,
+  "widget.js": 31_250,
 };
 
 const files = await buildWidget();

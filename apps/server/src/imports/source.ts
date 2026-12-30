@@ -19,6 +19,22 @@ export interface ImportedFileRef {
   url: string;
 }
 
+/** What a help article and a category share. */
+interface HelpEntry {
+  sourceId: string;
+  /** The same for each translation. */
+  groupSourceId: string;
+  /** The other translations, for a tool whose `groupSourceId` changes when a page gets one more. */
+  translationSourceIds?: string[];
+  locale: string;
+  description: string;
+  position: number;
+  /** The page's address in the old help center, with no domain, or null when it had none. */
+  path: string | null;
+  /** The ID in that address, so an address with other words around it still finds the page. */
+  code: string | null;
+}
+
 /**
  * One thing an adapter read, in a shape that knows no tool. The writer turns each into archive rows
  * or settings. A message's conversation, and a conversation's contact, come in the same page or an
@@ -78,6 +94,34 @@ export type Imported =
       timeZone: string;
       week: Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", [string, string][]>;
     }
+  /** The help center itself. It comes before its categories and articles. */
+  | {
+      kind: "helpCenter";
+      name: string;
+      defaultLocale: string;
+      /** Where readers find it, with no slash at its end, such as https://help.acme.com. */
+      url: string;
+      /** The address is the tool's, such as acme.crisp.help, and not the team's own domain. */
+      isToolAddress: boolean;
+      isIndexed: boolean;
+    }
+  /** A category, or a section of one. It comes before its articles and its sections. */
+  | (HelpEntry & { kind: "helpCategory"; name: string; parentSourceId: string | null })
+  | (HelpEntry & {
+      kind: "helpArticle";
+      title: string;
+      /** Markdown, as article-markdown.ts reads it, with images at their old addresses. */
+      body: string;
+      categorySourceId: string | null;
+      isPublished: boolean;
+      /** Not everyone can read it there, or the tool does not say, so it must not go public here. */
+      isRestricted: boolean;
+      updatedAt: Date | null;
+    })
+  /** An old address, and the path or the page of another site that it forwards to. */
+  | { kind: "helpRedirect"; path: string; target: string }
+  /** A page of the old help center that is no article, such as its home page. */
+  | { kind: "helpPage"; path: string; title: string }
   /** Something the adapter read but cannot bring, which the summary lists. */
   | { kind: "skipped"; name: string; reason: SkipReason };
 
@@ -94,6 +138,13 @@ export interface Preview {
   /** Up to 3 user IDs from the tool, for the team to say whether they are its app's. */
   sampleAppUserIds: string[];
   teammates: Teammate[];
+  /** The tool's public help center, when it has one that the key can read. */
+  helpCenter?: {
+    url: string;
+    isToolAddress: boolean;
+    /** Readers need a password or an account there, so its articles come in as drafts. */
+    isRestricted: boolean;
+  };
 }
 
 export interface SourcePage {
@@ -106,6 +157,8 @@ export interface SourcePage {
 export interface ImportHttp {
   /** A GET to the tool's API, or a POST of `body` as JSON, with the credential, as parsed JSON. */
   json(url: string, body?: unknown): Promise<unknown>;
+  /** A GET of a public page, with no credential, and the address it ended at. */
+  page(url: string): Promise<{ url: string; text: string }>;
 }
 
 /** A POST of a form, for a tool whose key must first be traded for a token. */

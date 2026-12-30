@@ -176,6 +176,7 @@ if (role === "web" || role === "all") {
     widgetDirectory: config.WIDGET_DIR,
     operatorDirectory: config.OPERATOR_DIR,
     publicUrl: config.PUBLIC_URL,
+    helpDomain: config.HELP_DOMAIN,
     checks: {
       postgres: () => withTimeout(pool.query("select 1")),
       valkey: () => withTimeout(valkey.ping()),

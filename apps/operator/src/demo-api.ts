@@ -995,6 +995,13 @@ const ROUTES: Route[] = [
   ],
   ["GET", at("/articles"), (): Answer<"articles"> => ({ articles: settings.articles })],
   ["GET", at("/articles/:id"), ({ id }): Answer<"article"> => one(settings.articles, id)],
+  ["GET", at("/help-center"), (): Answer<"helpCenter"> => settings.helpCenter],
+  ["GET", at("/help-center/articles/:id/images"), (): Answer<"articleImages"> => ({ images: [] })],
+  [
+    "GET",
+    at("/help-center/searches"),
+    (): Answer<"helpSearches"> => ({ searches: settings.helpSearches }),
+  ],
   ["GET", at("/automations"), (): Answer<"automations"> => settings.automations],
   [
     "GET",

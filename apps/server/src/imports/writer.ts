@@ -17,6 +17,7 @@ import { htmlText } from "../inbound-email.ts";
 import { addLabel } from "../labels.ts";
 import type { Limits } from "../limits.ts";
 import { addSavedReply } from "../saved-replies.ts";
+import { writeHelpCenter } from "./help-writer.ts";
 import { type Imported, type ImportedFileRef, UNKNOWN } from "./source.ts";
 import type { ImportCounts, ImportOptions, Skipped } from "./types.ts";
 
@@ -444,7 +445,8 @@ async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[]
 }
 
 /**
- * Writes one page in the caller's transaction. It writes no conversation, message, visitor or event
+ * Writes one page in the caller's transaction. `images` are the help articles' stored images, by the
+ * address each came from. It writes no conversation, message, visitor or event
  * row, so nothing live sees the import. A rerun updates known rows and counts only new ones.
  */
 export async function writePage(
@@ -453,6 +455,7 @@ export async function writePage(
   items: Imported[],
   staged: StagedFile[],
   limits: Limits,
+  images = new Map<string, string>(),
 ): Promise<Written> {
   const out: Written = { counts: {}, skipped: [], unused: [] };
   const valid = withValidIds(items);
@@ -479,6 +482,7 @@ export async function writePage(
     out.unused.push(...files.map((file) => file.storageKey));
   }
   await writeSettings(tx, scope, valid, out);
+  await writeHelpCenter(tx, scope, valid, images, out);
   for (const { name, reason } of ofKind(valid, "skipped"))
     out.skipped.push(skippedEntry(name, reason));
   return out;

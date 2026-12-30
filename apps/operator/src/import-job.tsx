@@ -13,8 +13,9 @@ import { FailureNote } from "./import-fields.tsx";
 import { type ImportTool, importTool } from "./import-tools.ts";
 import { toolInSentence } from "./imported.tsx";
 import { useLoad, usePolling } from "./load.ts";
+import { settingsAddress } from "./nav.ts";
 import { oneOrMany, type TextId, t } from "./text.ts";
-import { failureText, Loading } from "./ui.tsx";
+import { AppLink, failureText, Loading } from "./ui.tsx";
 
 const POLL_MS = 2000;
 
@@ -24,6 +25,7 @@ export const KIND_TEXT: Record<ImportKind, TextId> = {
   savedReplies: "importKindSavedReplies",
   labels: "importKindLabels",
   businessHours: "importKindBusinessHours",
+  helpCenter: "importKindHelpCenter",
 };
 
 const COUNT_TEXT: Record<CountKind, [TextId, TextId]> = {
@@ -32,6 +34,7 @@ const COUNT_TEXT: Record<CountKind, [TextId, TextId]> = {
   savedReplies: ["importSavedRepliesOne", "importSavedRepliesMany"],
   labels: ["importLabelsOne", "importLabelsMany"],
   businessHours: ["importBusinessHoursOne", "importBusinessHoursMany"],
+  helpCenter: ["importHelpArticlesOne", "importHelpArticlesMany"],
   messages: ["importMessagesOne", "importMessagesMany"],
   files: ["importFilesOne", "importFilesMany"],
 };
@@ -48,6 +51,17 @@ const SKIP_TEXT: Record<SkipReason, TextId> = {
   storage_full: "importSkipStorageFull",
   too_many_files: "importSkipTooManyFiles",
   hidden_by_tool: "importSkipHiddenByTool",
+  article_limit: "importSkipArticleLimit",
+  category_limit: "importSkipCategoryLimit",
+  edited_here: "importSkipEditedHere",
+  address_taken: "importSkipAddressTaken",
+  file_stays: "importSkipFileStays",
+  too_long: "importSkipTooLong",
+  empty: "importSkipEmpty",
+  not_public: "importSkipNotPublic",
+  deleted_here: "importSkipDeletedHere",
+  stays_public: "importSkipStaysPublic",
+  address_unknown: "importSkipAddressUnknown",
 };
 
 const ERROR_TEXT: Record<string, TextId> = {
@@ -111,10 +125,12 @@ function Progress({ job, onCancel }: { job: ImportJob; onCancel(): void }) {
 }
 
 function Summary({
+  workspaceId,
   job,
   onAgain,
   onDone,
 }: {
+  workspaceId: string;
   job: ImportJob;
   onAgain(tool: ImportTool): void;
   onDone(): void;
@@ -128,6 +144,14 @@ function Summary({
       <p>
         {lines.length === 0 ? t("importNothingCame") : t("importCame", { list: lines.join(", ") })}
       </p>
+      {job.counts.helpCenter !== undefined && (
+        <div className="import-help">
+          <p>{t("importHelpNext")}</p>
+          <AppLink className="pill small" href={settingsAddress("articles", workspaceId)}>
+            {t("importHelpOpen")}
+          </AppLink>
+        </div>
+      )}
       {job.skipped.length > 0 && (
         <>
           <p>{t("importSkipped")}</p>
@@ -203,7 +227,7 @@ export function ImportJobView({
       {isRunning ? (
         <Progress job={job} onCancel={() => void cancel()} />
       ) : (
-        <Summary job={job} onAgain={onAgain} onDone={onDone} />
+        <Summary workspaceId={api.workspaceId} job={job} onAgain={onAgain} onDone={onDone} />
       )}
       <FailureNote text={failure} />
     </>

@@ -3,7 +3,7 @@ title: Freshdesk pricing in 2026: every plan and what 5 agents pay
 nav: Freshdesk pricing
 description: Freshdesk costs $19 to $89 per agent a month, and Freshdesk Omni $29 to $119. Every plan, Freddy AI charges, and what 1, 3 and 5 agents pay.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 42
 card: Freshdesk and Freshdesk Omni plans, Freddy AI and day passes
@@ -74,7 +74,7 @@ Freshdesk is worth it when email tickets are your main channel and you want SLAs
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It has no tickets, SLAs, public knowledge base, phone or built-in bot. If your support is mostly email, keep a help desk. You can connect your own AI agent, and its replies start as drafts for a person to check. See [Dinghy vs Freshdesk](/compare/freshdesk).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It has a public help center, and no tickets, SLAs, phone or built-in bot. If your support is mostly email, keep a help desk. You can connect your own AI agent, and its replies start as drafts for a person to check. See [Dinghy vs Freshdesk](/compare/freshdesk).
 
 ## FAQ
 

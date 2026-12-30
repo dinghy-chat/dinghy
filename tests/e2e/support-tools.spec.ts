@@ -27,11 +27,13 @@ test("an owner writes a help article, and a visitor reads it once it is publishe
   browser,
 }) => {
   const owner = await signedIn(browser, server, "owner@example.com");
-  await openSettings(owner, "Help articles");
+  await openSettings(owner, "Help center");
   await expect(owner.getByText("No articles yet.")).toBeVisible();
   await owner.getByRole("button", { name: "New article" }).click();
   await owner.getByRole("textbox", { name: "Title" }).fill("How to get a refund");
-  await owner.getByRole("textbox", { name: "Text" }).fill("Open Billing within 30 days.");
+  await owner
+    .getByRole("textbox", { name: "Text", exact: true })
+    .fill("Open Billing within 30 days.");
   await owner.getByRole("checkbox", { name: "Published" }).uncheck();
   await picture(owner, "article-editor");
   await owner.getByRole("button", { name: "Save" }).click();
@@ -39,7 +41,7 @@ test("an owner writes a help article, and a visitor reads it once it is publishe
   await expect(row).toContainText("Draft");
 
   await row.getByRole("button", { name: "Edit How to get a refund" }).click();
-  await expect(owner.getByRole("textbox", { name: "Text" })).toHaveText(
+  await expect(owner.getByRole("textbox", { name: "Text", exact: true })).toHaveValue(
     "Open Billing within 30 days.",
   );
   await owner.getByRole("textbox", { name: "Title" }).fill("Get a refund");
@@ -58,7 +60,8 @@ test("an owner writes a help article, and a visitor reads it once it is publishe
   await reader.getByRole("button", { name: "Get a refund" }).click();
   await expect(reader.getByText("Open Billing within 30 days.")).toBeVisible();
 
-  await owner.getByRole("button", { name: "Delete Get a refund" }).click();
+  await owner.getByRole("button", { name: "Actions for Get a refund" }).click();
+  await owner.getByRole("menuitem", { name: "Delete" }).click();
   await owner.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(owner.getByText("No articles yet.")).toBeVisible();
 });
@@ -156,7 +159,7 @@ test("an owner gets a support email address, checks for updates and reads the hi
 
   const member = await signedIn(browser, server, "member@example.com");
   await openSettings(member, "Team");
-  for (const name of ["History", "Automations", "Help articles", "Workspace"]) {
+  for (const name of ["History", "Automations", "Help center", "Workspace"]) {
     await expect(member.getByRole("link", { name, exact: true })).toHaveCount(0);
   }
 });

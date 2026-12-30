@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Member, SavedReply, Visitor } from "./api.ts";
+import type { ListedArticle, Member, SavedReply, Visitor } from "./api.ts";
 import { mentionsIn } from "./mentions.ts";
 import { chosenIndex, composerPicks, matchesReply } from "./picker.tsx";
 
@@ -105,7 +105,7 @@ test("the picker builds at most 8 saved replies, those that start with the word 
     body: "**Hello**",
     updatedAt: "2026-11-13T10:00:00.000Z",
   }));
-  const items = composerPicks(replies, VISITOR, [], "me", false)["/"]?.("refund") ?? [];
+  const items = composerPicks(replies, [], VISITOR, [], "me", false)["/"]?.("refund") ?? [];
   expect(items).toHaveLength(8);
   expect(items[0]).toMatchObject({ label: "/refund", detail: "Hello" });
 });
@@ -118,7 +118,7 @@ test("the picker shows a saved reply filled in for the visitor", () => {
     updatedAt: "2026-11-13T10:00:00.000Z",
   };
   const shown = (visitor: Visitor) =>
-    composerPicks([reply], visitor, [], "me", false)["/"]?.("hello")[0]?.detail;
+    composerPicks([reply], [], visitor, [], "me", false)["/"]?.("hello")[0]?.detail;
   expect(shown({ ...VISITOR, name: "Ada Lovelace", attributes: { plan: "Pro" } })).toBe(
     "Hi Ada, you are on Pro.",
   );
@@ -131,4 +131,28 @@ test("search saved replies by shortcut with or without a slash, or by text", () 
   expect(matchesReply(reply, "ipp")).toBe(true);
   expect(matchesReply(reply, "BUSINESS DAYS")).toBe(true);
   expect(matchesReply(reply, "refund")).toBe(false);
+});
+
+test("the button's search finds public articles, and a typed slash does not", () => {
+  const article = (id: string, locale: string, url: string | null): ListedArticle => ({
+    id,
+    locale,
+    groupId: id,
+    categoryId: null,
+    title: "Get a refund",
+    description: "",
+    url,
+    helped: 0,
+    notHelped: 0,
+    publishedAt: null,
+    updatedAt: "2026-12-29T10:00:00.000Z",
+  });
+  const articles = [
+    article("en", "en", "https://help.acme.com/en/article/get-a-refund-1fkjw73/"),
+    article("fr", "fr", "https://help.acme.com/fr/article/get-a-refund-1fkjw74/"),
+    article("draft", "en", null),
+  ];
+  const find = composerPicks([], articles, { ...VISITOR, locale: "fr" }, [], "me", false)["/"];
+  expect(find?.("refund", true).map((one) => one.id)).toEqual(["fr", "en"]);
+  expect(find?.("refund")).toEqual([]);
 });

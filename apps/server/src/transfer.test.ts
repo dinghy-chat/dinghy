@@ -24,6 +24,7 @@ import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
   article,
+  articleVote,
   attachment,
   automation,
   businessHours,
@@ -33,6 +34,12 @@ import {
   conversationRead,
   emailStop,
   event,
+  helpCenter,
+  helpCollection,
+  helpDeleted,
+  helpMiss,
+  helpOldPage,
+  helpRedirect,
   importedContact,
   importedConversation,
   importedFile,
@@ -101,6 +108,7 @@ async function freshInstall(): Promise<Install> {
     db,
     uploads: createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL }),
     logger,
+    publicUrl: PUBLIC_URL,
   });
   const install = { database, db, owner, directory, store, app, auth };
   installs.push(install);
@@ -1652,4 +1660,117 @@ describe("history imported from another tool", () => {
     expect((await importArchive(target.db, target.store, () => once(old))).conversations).toBe(1);
     expect(await target.owner.select().from(importedContact)).toEqual([]);
   }, 30_000);
+});
+
+test("the help center comes with its addresses and images, and proves its domain again", async () => {
+  const install = await freshInstall();
+  const { app, owner } = install;
+  const space = await createWorkspace(install.db, "Acme", [SITE]);
+  const cookie = await signIn(install, (await addPerson(install, space.id, "owner")).email);
+  const inSpace = `/v1/operator/workspaces/${space.id}`;
+  const write = (method: string, path: string, body: unknown) =>
+    asOperator(app, cookie, method, `${inSpace}${path}`, body);
+  await write("PATCH", "/help-center", {
+    name: "Acme Help",
+    slug: "acme",
+    isPublic: true,
+    hostname: "help.acme.test",
+  });
+  await owner
+    .update(helpCenter)
+    .set({ hostnameVerifiedAt: new Date() })
+    .where(eq(helpCenter.workspaceId, space.id));
+  const image = (await (
+    await app.request(`${inSpace}/help-center/images`, {
+      method: "POST",
+      headers: { cookie, origin: ORIGIN, "content-type": "image/png" },
+      body: await png(4, 3),
+    })
+  ).json()) as { markdown: string };
+  const money = (await (
+    await write("POST", "/help-center/categories", { name: "Money", locale: "en" })
+  ).json()) as { id: string };
+  const refunds = (await (
+    await write("POST", "/articles", {
+      title: "Refunds",
+      description: "How to get one",
+      body: `Open Billing.\n\n![The button](${image.markdown})`,
+      isPublished: true,
+      categoryId: money.id,
+    })
+  ).json()) as { id: string };
+  await write("POST", "/articles", {
+    title: "Remboursements",
+    body: "Ouvrez Facturation.",
+    isPublished: true,
+    locale: "fr",
+    translationOf: refunds.id,
+  });
+  await owner
+    .insert(articleVote)
+    .values({ workspaceId: space.id, articleId: refunds.id, helped: 3, notHelped: 1 });
+  await owner
+    .insert(helpRedirect)
+    .values({ workspaceId: space.id, path: "/en/old/", target: "/en/" });
+  await owner.insert(helpMiss).values({ workspaceId: space.id, locale: "en", query: "invoice" });
+  await owner.insert(helpOldPage).values({
+    workspaceId: space.id,
+    path: "/en/old/",
+    title: "Old",
+    problems: ["text"],
+    checkedAt: new Date(),
+  });
+  await owner.insert(helpDeleted).values({
+    workspaceId: space.id,
+    sourceId: "crisp:acme:en/articles/gone.md",
+    path: "/en/gone/",
+  });
+  const archived = await collect(exportArchive(install.db, install.store, space.id));
+  const target = await freshInstall();
+  await importArchive(target.db, target.store, () => once(archived));
+  const read = async ({ owner }: Install) => {
+    const at = <Table extends typeof article | typeof helpCollection>(table: Table) =>
+      eq(table.workspaceId, space.id);
+    return {
+      articles: await owner
+        .select({
+          id: article.id,
+          title: article.title,
+          description: article.description,
+          body: article.body,
+          locale: article.locale,
+          groupId: article.groupId,
+          path: article.path,
+          code: article.code,
+          collectionId: article.collectionId,
+          publishedAt: article.publishedAt,
+        })
+        .from(article)
+        .where(at(article))
+        .orderBy(article.title),
+      categories: await owner.select().from(helpCollection).where(at(helpCollection)),
+      votes: await owner.select().from(articleVote),
+      redirects: await owner.select().from(helpRedirect),
+      searches: await owner.select().from(helpMiss),
+      oldPages: await owner.select().from(helpOldPage),
+      deleted: await owner.select().from(helpDeleted),
+    };
+  };
+  const kept = await read(target);
+  expect(kept).toEqual(await read(install));
+  expect(kept.articles.map((row) => row.locale)).toEqual(["en", "fr"]);
+  const [before] = await install.owner.select().from(helpCenter);
+  const [center] = await target.owner.select().from(helpCenter);
+  expect(center).toMatchObject({
+    slug: "acme",
+    name: "Acme Help",
+    isPublic: true,
+    hostname: "help.acme.test",
+    hostnameVerifiedAt: null,
+  });
+  expect(center?.hostnameToken).not.toBe(before?.hostnameToken);
+  const page = await target.app.request(`/help/acme${kept.articles[0]?.path}`);
+  const src = /<img[^>]* src="([^"]+)"/.exec(await page.text())?.[1] ?? "";
+  expect(src).toContain("/article-images/");
+  expect((await target.app.request(new URL(src).pathname)).status).toBe(200);
 });

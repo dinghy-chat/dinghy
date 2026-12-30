@@ -360,7 +360,7 @@ export function Inbox({
                   labels={labels}
                   onLabelAdded={data.reloadLabels}
                   replying={data.replying(selected)}
-                  mayDeleteAnyone={role !== "member" && isWritable}
+                  isAdmin={role !== "member" && isWritable}
                   emailAvailable={emailAvailable}
                   readOnly={readOnly}
                   suspended={suspended}
@@ -372,6 +372,7 @@ export function Inbox({
                   version={data.threadVersion(selected)}
                   receiptsVersion={data.receiptsVersion}
                   savedReplies={data.savedReplies}
+                  articles={data.articles}
                   onOpenContact={openContact}
                   onOpenConversation={openConversation}
                   typingDraft={data.typing[selected] ?? null}

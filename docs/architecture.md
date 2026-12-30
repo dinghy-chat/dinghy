@@ -104,6 +104,20 @@ A logo and an operator's picture are small WebP files in Postgres, in `workspace
 
 A picture sent in a chat has up to 2 objects in the store: the full one under its key, at most 2560 pixels on its longest side, and a WebP at most 900 pixels wide under `<key>-small`. The chats draw the small one, through the same signed link with `size=small`, and the viewer opens the full one. Only a picture whose copy is at most half its size gets one, and `hasSmall` in the message says so. The server writes the copy first and the full picture second, and a store's `delete(key)` removes both, so no other code has to know about the copy. When the copy cannot be read, the link serves the full picture. Exports leave the copies out, and an import makes new ones. The storage limit counts the full picture only. Pictures from another chat tool's history, and those from before 0.93, have no copy.
 
+## The help center
+
+Every request with a host that is not the server's own can be for a help center. `help_center_at()` finds the workspace by the domain it proved or by the name in the default address, and a process keeps the answer for 10 seconds. The pages are plain HTML from the server with 1 small script, and they work without JavaScript. A page can be cached for a minute.
+
+An article gets its path when it first becomes public, and the path never changes after that. An imported article keeps the path it had. The path ends with a code, so an old title still finds the article and forwards to its path. `help_redirect` holds the old tool's own redirects. `help_deleted` holds the imported articles and categories that the team deleted here, so the next import leaves them out.
+
+Every write to the articles, the categories and the settings of a help center first takes `lockHelpCenter`, 1 lock for each workspace, before any other lock. A publish then never misses its path when the help center goes public at the same moment.
+
+An image goes 7 days after it came or left its last article, so one in an editor that stays open for days is safe.
+
+A domain needs a proof before it shows anything: a TXT record with the workspace's token, or a CNAME to the server. Until then the default address keeps the pages out of search engines, because the old help center may still show the same articles. It does the same while an imported help center waits for its folder. Caddy asks `/v1/help/tls-check` before it gets a certificate.
+
+After an import, the worker opens every address of the old help center, 10 per workspace at a time, and compares it with the page here. `help_old_page` holds the result.
+
 ## Live signals
 
 Valkey carries only signals: "workspace W has new events". An instance that holds a stream for W reads the new events from Postgres and sends them. Losing a signal never loses data: the next signal, a reconnect or the stream's end makes the client catch up from its cursor. Presence (which operators are online) and rate-limit counts live only in Valkey, and losing them loses nothing that matters.

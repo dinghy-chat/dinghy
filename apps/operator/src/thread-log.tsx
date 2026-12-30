@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Conversation, Member, ReplyReceipts, SavedReply } from "./api.ts";
+import type { Conversation, ListedArticle, Member, ReplyReceipts, SavedReply } from "./api.ts";
 import { EditComposer } from "./composer.tsx";
 import { HandoffNote } from "./handoff-note.tsx";
 import { Icon } from "./icons.tsx";
@@ -340,6 +340,7 @@ export function ThreadLog({
   conversation,
   members,
   savedReplies,
+  articles,
   lines,
   receipts,
   who,
@@ -363,6 +364,7 @@ export function ThreadLog({
   members: Member[];
   /** What `/` inserts in an edit. */
   savedReplies: SavedReply[];
+  articles: ListedArticle[];
   lines: Line[];
   receipts: ReplyReceipts | null;
   who: Rights;
@@ -478,6 +480,7 @@ export function ThreadLog({
         onFiles={undefined}
         picks={composerPicks(
           savedReplies,
+          articles,
           conversation.visitor,
           members,
           who.meId,
