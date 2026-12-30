@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.109.0] - 2026-12-30
+
 ### Upgrading
 
 - If you set `SMTP_URL` on your own server, check `MAIL_FROM`. It must be an address, such as `hello@example.com`, or a name and an address, such as `Acme <hello@example.com>`. Put quotes around a name that holds an `@`. With anything else, such as `hello@example.com Acme`, the app now refuses to start and says why, because no email could be sent.
@@ -1711,7 +1713,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.109.0...HEAD
+[0.109.0]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...v0.106.0
