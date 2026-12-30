@@ -675,3 +675,29 @@ test("a close opens the next row after a long press there, on a touch screen", a
   await expect(current(alice)).toContainText(next);
   for (const page of [...visitors, alice]) await page.context().close();
 });
+
+test("the favicon follows the workspace switcher when only another workspace needs a reply", async ({
+  browser,
+}) => {
+  const email = "multi@example.com";
+  await server.createOperator(email);
+  const harbor = await server.createSecondWorkspace("Harbor", email);
+  const operator = await signedIn(browser, server, email);
+  await operator.goto(`${server.apiOrigin}/?workspace=${harbor.id}`);
+  const switcher = operator.getByRole("button", { name: /^Workspace: Harbor/ });
+  await expect(switcher).toBeVisible();
+  await expect(favicon(operator)).toHaveAttribute("href", "/assets/icon.svg");
+
+  // Hiding and showing the tab refreshes the counts without waiting a minute.
+  await server.seedConversations(1, "Elsewhere");
+  await setVisibility(operator, "hidden");
+  await expect(switcher.locator(".ws-dot")).toBeAttached();
+  await expect(favicon(operator)).toHaveAttribute("href", /^data:image\/png/);
+  await expect(operator).toHaveTitle("Inbox · Harbor · Dinghy");
+
+  await server.closeConversations();
+  await setVisibility(operator, "visible");
+  await expect(switcher.locator(".ws-dot")).toHaveCount(0);
+  await expect(favicon(operator)).toHaveAttribute("href", "/assets/icon.svg");
+  await operator.context().close();
+});
