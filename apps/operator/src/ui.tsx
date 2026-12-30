@@ -48,6 +48,7 @@ const BY_CODE: Record<string, TextId> = {
   two_factor_unreadable: "twoFactorUnreadable",
   article_limit: "articleLimit",
   category_limit: "categoryLimit",
+  language_limit: "helpLanguageLimit",
   translation_exists: "translationExists",
   wrong_language: "wrongLanguage",
   help_name_taken: "helpNameTaken",
@@ -221,6 +222,8 @@ export interface UploadText {
   remove: TextId;
   preview: TextId;
   tooLarge: TextId;
+  /** The formats and the size it takes, where they differ from a logo's. */
+  rule?: TextId;
 }
 
 /**
@@ -315,7 +318,7 @@ export function ImageUpload({
           <button type="button" className="pill small" disabled={busy} onClick={pick}>
             {t(url === null ? text.upload : text.replace)}
           </button>
-          <small className="image-rule">{t("imageRule")}</small>
+          <small className="image-rule">{t(text.rule ?? "imageRule")}</small>
         </div>
       </div>
       <ErrorNote text={error} />

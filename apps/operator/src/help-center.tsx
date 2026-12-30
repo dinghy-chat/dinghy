@@ -9,12 +9,14 @@ import type {
   WorkspaceApi,
 } from "./api.ts";
 import { timeOrDate } from "./format.ts";
+import { HelpDesignTab } from "./help-design.tsx";
 import { ArticleEditor, type ArticleSource } from "./help-editor.tsx";
 import { MoveTab } from "./help-move.tsx";
-import { DEFAULT_LOCALE, localeChoices, localeLabel } from "./help-parts.tsx";
+import { localeChoices, localeLabel } from "./help-parts.tsx";
 import { HelpSettingsTab } from "./help-settings.tsx";
 import { Icon } from "./icons.tsx";
 import { type Action, useAction, useLoad } from "./load.ts";
+import { leave } from "./nav.ts";
 import { Confirm, Menu, type MenuItem, Select } from "./popup.tsx";
 import { oneOrMany, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -34,7 +36,7 @@ const CATEGORY_DESCRIPTION_MAX = 500;
 /** A category's articles that show before Show all. */
 const SHOWN_FIRST = 30;
 
-type Tab = "articles" | "settings" | "searches" | "move";
+type Tab = "articles" | "design" | "settings" | "searches" | "move";
 
 const byLocale = <T extends { locale: string }>(rows: T[], locale: string) =>
   rows.filter((one) => one.locale === locale);
@@ -615,7 +617,7 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
   const known = overview.data;
   const { center, categories, oldPages } = known;
   const spoken = new Set([...list, ...categories].map((one) => one.locale));
-  const first = center?.defaultLocale ?? DEFAULT_LOCALE;
+  const first = center?.defaultLocale ?? known.suggested.defaultLocale;
   const locales = [...spoken].sort(
     (a, b) => Number(b === first) - Number(a === first) || a.localeCompare(b),
   );
@@ -665,6 +667,7 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
   }
   const tabs: Option<Tab>[] = [
     { value: "articles", label: "helpTabArticles" },
+    { value: "design", label: "helpTabDesign" },
     { value: "settings", label: "helpTabSettings" },
     { value: "searches", label: "helpTabSearches" },
     // Only a help center from another tool has old addresses.
@@ -676,7 +679,11 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
       context={t("helpContext")}
       actions={
         list.length < ARTICLES_MAX ? (
-          <button type="button" className="pill dark" onClick={() => write("", locale, null)}>
+          <button
+            type="button"
+            className="pill dark"
+            onClick={() => leave(() => write("", locale, null))}
+          >
             <Icon name="plusBold" size={14} />
             {t("articleNew")}
           </button>
@@ -688,7 +695,8 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
         variant="tabs"
         value={tab}
         options={tabs}
-        onChange={setTab}
+        // The design may have changes that nobody saved.
+        onChange={(next) => leave(() => setTab(next))}
       />
       {tab === "articles" && (
         <ArticlesTab
@@ -707,6 +715,15 @@ export function HelpCenterPage({ api }: { api: WorkspaceApi }) {
           onEdit={edit}
           onNew={(categoryId) => write("", locale, categoryId)}
           onSettings={() => setTab("settings")}
+        />
+      )}
+      {tab === "design" && (
+        <HelpDesignTab
+          api={api}
+          overview={known}
+          articles={list}
+          locales={locales}
+          onSaved={overview.setData}
         />
       )}
       {tab === "settings" && (

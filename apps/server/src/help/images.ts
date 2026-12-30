@@ -80,7 +80,7 @@ export async function keepImage(
 const isOld = sql`${helpImage.createdAt} < now() - interval '7 days'`;
 
 /**
- * Counts images as new from now. Call it for the ones that a change took out of an article, because
+ * Counts images as new from now. Call it for the ones that a change took out of a page, because
  * someone may still write a translation that shows them. The worker deletes them later.
  */
 export async function renewImages(
@@ -95,7 +95,7 @@ export async function renewImages(
     .where(and(eq(helpImage.workspaceId, workspaceId), inArray(helpImage.id, ids)));
 }
 
-/** Deletes the old images that no article shows. */
+/** Deletes the old images that no article shows, and that are not the photo of the design. */
 async function dropUnusedImages(tx: Transaction, workspaceId: string): Promise<void> {
   const dropped = await tx
     .delete(helpImage)
@@ -108,6 +108,9 @@ async function dropUnusedImages(tx: Transaction, workspaceId: string): Promise<v
             select distinct (regexp_matches(a.body, 'image:([0-9a-f-]{36})', 'g'))[1] as id
             from article as a where a.workspace_id = ${workspaceId}
           ) as shown where shown.id = ${helpImage.id}::text)`,
+        sql`not exists (
+          select 1 from help_center as c
+          where c.workspace_id = ${workspaceId} and c.design->>'headerImageId' = ${helpImage.id}::text)`,
       ),
     )
     .returning({ storageKey: helpImage.storageKey });

@@ -1,13 +1,7 @@
 /** @jsxImportSource react */
 import { useState } from "react";
 import type { HelpCenterOverview, HelpCenterSettings, WorkspaceApi } from "./api.ts";
-import {
-  DEFAULT_LOCALE,
-  DomainRecord,
-  localeChoices,
-  toolAt,
-  useDomainCheck,
-} from "./help-parts.tsx";
+import { DomainRecord, localeChoices, toolAt, useDomainCheck } from "./help-parts.tsx";
 import { useAction } from "./load.ts";
 import { Confirm, Select } from "./popup.tsx";
 import { t } from "./text.ts";
@@ -266,7 +260,7 @@ export function HelpSettingsTab({
   const former = center?.formerOrigin == null ? null : toolAt(center.formerOrigin);
   const losesLinks =
     former?.isToolAddress === true && center?.domain == null && center?.folderUrl == null;
-  const defaultLocale = center?.defaultLocale ?? locales[0] ?? DEFAULT_LOCALE;
+  const defaultLocale = center?.defaultLocale ?? suggested.defaultLocale;
   return (
     <>
       <ErrorNote text={failure} />

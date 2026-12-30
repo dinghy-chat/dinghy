@@ -23,6 +23,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { HelpDesign } from "../../../../packages/widget/src/help-design.ts";
 import {
   ARTICLE_BODY_MAX,
   ARTICLE_TITLE_MAX,
@@ -2086,6 +2087,8 @@ export const helpCenter = pgTable(
     folderUrl: text("folder_url"),
     // The old tool's own address for this help center, such as https://acme.crisp.help.
     formerOrigin: text("former_origin"),
+    // How the pages look, where the team changed it. `readDesign` adds the rest.
+    design: jsonb("design").$type<Partial<HelpDesign>>().notNull().default({}),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -32,6 +32,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "help-center-templates",
+    date: "2026-12-30",
+    kind: "feature",
+    title: "Choose a template for your help center",
+    text: "Open the new Design tab in Settings > Help center. Pick 1 of 3 templates, then set your color, header photo, font, category icons and links. The preview shows your own pages, and readers see the design once you save.",
+    docs: "help-center#design",
+    opens: { settings: "articles" },
+  },
+  {
     id: "move-your-help-center",
     date: "2026-12-30",
     kind: "feature",

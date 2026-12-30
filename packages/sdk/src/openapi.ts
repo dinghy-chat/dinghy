@@ -8070,6 +8070,7 @@ export interface components {
           | "email_unavailable"
           | "forbidden"
           | "help_name_taken"
+          | "language_limit"
           | "human_handling"
           | "import_running"
           | "grant_limit"
@@ -10066,7 +10067,108 @@ export interface components {
       folderUrl: string | null;
       /** @description The old tool's own address for this help center */
       formerOrigin: string | null;
+      design: components["schemas"]["HelpDesign"];
+      /** @description The address of the photo that `design.headerImageId` names */
+      headerImageUrl: string | null;
     } | null;
+    HelpDesign: {
+      /** @enum {string} */
+      template: "spotlight" | "guide" | "cover";
+      /** @description Null takes the widget's main color */
+      color: string | null;
+      /** @enum {string} */
+      theme: "light" | "dark" | "auto";
+      /** @enum {string} */
+      header: "color" | "plain" | "image";
+      /** Format: uuid */
+      headerImageId: string | null;
+      /** @enum {string} */
+      font: "system" | "sans" | "serif" | "rounded";
+      /** @enum {string} */
+      corners: "square" | "soft" | "round";
+      /** @description The icon of each category, by its `groupId` */
+      icons: {
+        [key: string]:
+          | "rocket-launch"
+          | "lightbulb"
+          | "book-open"
+          | "question"
+          | "chat-circle"
+          | "envelope"
+          | "phone"
+          | "users"
+          | "user-circle"
+          | "lock"
+          | "shield-check"
+          | "key"
+          | "gear"
+          | "wrench"
+          | "plug"
+          | "code"
+          | "puzzle-piece"
+          | "truck"
+          | "package"
+          | "storefront"
+          | "shopping-cart"
+          | "credit-card"
+          | "receipt"
+          | "wallet"
+          | "tag"
+          | "gift"
+          | "arrows-clockwise"
+          | "calendar"
+          | "clock"
+          | "bell"
+          | "chart-bar"
+          | "globe"
+          | "map-pin"
+          | "house"
+          | "briefcase"
+          | "graduation-cap"
+          | "desktop"
+          | "device-mobile"
+          | "cloud"
+          | "database"
+          | "image"
+          | "video-camera"
+          | "star"
+          | "heart"
+          | "flag"
+          | "leaf"
+          | "coffee"
+          | "fork-knife"
+          | "paw-print"
+          | "stethoscope"
+          | "airplane"
+          | "car"
+          | "t-shirt"
+          | "game-controller";
+      };
+      /** @description The popular articles in order, by their `groupId` */
+      popular: string[];
+      /** @description The team's own words, by language */
+      texts: {
+        [key: string]: {
+          headline: string;
+          suggestions: string[];
+          headerLinks: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          }[];
+          button: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          } | null;
+          footerLinks: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          }[];
+        };
+      };
+    };
     HelpCategory: {
       id: string;
       locale: string;

@@ -304,3 +304,202 @@ test("a good reply becomes a draft, and a reply links to an article", async ({ b
     /\/en\/article\/how-to-get-a-refund-/,
   );
 });
+
+test("an owner designs the help center beside its real pages, then publishes the design", async ({
+  browser,
+}) => {
+  await server.owner.update(helpCenter).set({ hostname: null, formerOrigin: null, isPublic: true });
+  await server.owner.delete(helpOldPage);
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+  await tab(owner, "Design").click();
+  const preview = owner.frameLocator("iframe[data-shown='true']");
+  await expect(preview.getByRole("heading", { name: "How can we help?" })).toBeAttached();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+
+  await owner.getByRole("radio", { name: "Guide" }).check();
+  await expect(preview.locator("html.guide")).toBeAttached();
+  await owner.getByRole("textbox", { name: "Headline" }).fill("Ask us anything");
+  await owner.getByRole("button", { name: "Add button" }).click();
+  await owner.getByRole("textbox", { name: "Header button: text 1" }).fill("My account");
+  const link = owner.getByRole("textbox", { name: "Header button: address 1" });
+  await link.fill("acme.test/account");
+  await link.blur();
+  await expect(link).toHaveValue("https://acme.test/account");
+  await owner.getByRole("button", { name: "Icon for Billing" }).click();
+  await owner.getByRole("button", { name: "credit card" }).click();
+  await owner.getByRole("button", { name: "Add article" }).click();
+  await owner.getByRole("textbox", { name: "Search articles by title" }).fill("refund");
+  await owner.getByRole("button", { name: "How to get a refund", exact: true }).click();
+  await expect(preview.getByText("Ask us anything")).toBeAttached();
+  await expect(preview.getByText("My account").first()).toBeAttached();
+  await picture(owner, "help-design", true);
+
+  // Nobody else sees it before the save, and a move to another tab asks first.
+  const reader = await (await browser.newContext()).newPage();
+  await reader.goto(address);
+  await expect(reader.getByRole("heading", { name: "How can we help?" })).toBeVisible();
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Stay" }).click();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await reader.reload();
+  await expect(reader.getByRole("heading", { name: "Ask us anything" })).toBeVisible();
+  await expect(reader.getByRole("link", { name: "My account" })).toHaveAttribute(
+    "href",
+    "https://acme.test/account",
+  );
+  const [saved] = await server.owner.select({ design: helpCenter.design }).from(helpCenter);
+  expect(saved?.design).toMatchObject({ template: "guide", popular: [expect.any(String)] });
+
+  // The preview scrolls, and keeps its place when the design changes.
+  await owner.getByRole("radio", { name: "Phone" }).check();
+  const frame = owner.locator("iframe[data-shown='true']");
+  await expect(frame).toBeVisible();
+  await owner.setViewportSize({ width: 1280, height: 600 });
+  await frame.hover();
+  await owner.mouse.wheel(0, 120);
+  const place = () =>
+    frame.evaluate((element: HTMLIFrameElement) => element.contentWindow?.scrollY ?? 0);
+  await expect.poll(place).toBeGreaterThan(0);
+  const before = await place();
+  await owner.getByRole("radio", { name: "Dark" }).check();
+  await expect(preview.locator("body")).toHaveCSS("color", "rgb(233, 239, 237)");
+  expect(await place()).toBe(before);
+
+  // A save before the preview caught up still shows in it.
+  await owner.getByRole("button", { name: "Discard" }).click();
+  await expect(preview.locator("body")).not.toHaveCSS("color", "rgb(233, 239, 237)");
+  await owner.evaluate(() => {
+    const labels = [...document.querySelectorAll<HTMLElement>(".widget-form label")];
+    labels.find((one) => one.textContent === "Dark")?.click();
+    // Once the form shows the change, and before the preview asks for it.
+    setTimeout(() => document.querySelector<HTMLElement>(".widget-save .dark")?.click(), 50);
+  });
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await expect(preview.locator("body")).toHaveCSS("color", "rgb(233, 239, 237)");
+
+  // A preview that cannot load says why, as in the public demo.
+  await owner.route("**/help-center/preview?*", (route) =>
+    route.fulfill({ status: 403, json: { error: { code: "off_in_demo" } } }),
+  );
+  await owner.getByRole("radio", { name: "Article", exact: true }).check();
+  await expect(owner.getByText("This is turned off in the demo.")).toBeVisible();
+});
+
+/** How light the lightest dot of a picture is, from 0 to 1, as WCAG counts it. */
+const lightest = (page: Page, png: Buffer) =>
+  page.evaluate(
+    async (bytes) => {
+      const picture = await createImageBitmap(new Blob([Uint8Array.from(bytes)]));
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const context = canvas.getContext("2d");
+      context?.drawImage(picture, 0, 0);
+      const dots = context?.getImageData(0, 0, picture.width, picture.height).data ?? [];
+      const part = (at: number) => {
+        const share = (dots[at] ?? 0) / 255;
+        return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+      };
+      let most = 0;
+      for (let at = 0; at < dots.length; at += 4) {
+        most = Math.max(most, 0.2126 * part(at) + 0.7152 * part(at + 1) + 0.0722 * part(at + 2));
+      }
+      return most;
+    },
+    [...png],
+  );
+
+test("a photo that arrives late keeps the edits, and white text reads on a white one", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, OWNER);
+  const reader = await (await browser.newContext()).newPage();
+  const white = { name: "white.png", mimeType: "image/png", buffer: await reader.screenshot() };
+  await openSettings(owner, "Help center");
+  await tab(owner, "Design").click();
+  const save = owner.getByRole("button", { name: "Save", exact: true });
+  const unsaved = owner.getByText("Unsaved changes");
+  await owner.getByRole("radio", { name: "Cover" }).check();
+  await save.click();
+  await expect(unsaved).toHaveCount(0);
+
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await owner.route("**/help-center/images", async (route) => {
+    await arrived;
+    await route.continue();
+  });
+  await owner.locator(".widget-form input[type=file]").setInputFiles(white);
+  await expect(save).toBeDisabled();
+  // The upload alone, with no other change, holds whoever leaves.
+  await expect(unsaved).toHaveCount(0);
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Stay" }).click();
+  // No second photo can start and then lose to the first.
+  const replace = owner.locator(".widget-form input[type=file]");
+  await owner.getByRole("radio", { name: "Plain" }).check();
+  await expect(replace).toBeDisabled();
+  await owner.getByRole("radio", { name: "Photo" }).check();
+  await expect(replace).toBeDisabled();
+  const long = "How can we help you with your order, your parcel or your account today, or with";
+  const headline = owner.getByRole("textbox", { name: "Headline" });
+  await headline.fill(long);
+  await owner.getByRole("button", { name: "Add search" }).click();
+  await owner.getByRole("textbox", { name: "Search 1" }).fill("Where is my parcel right now?");
+  arrive();
+  await expect(save).toBeEnabled();
+  await expect(headline).toHaveValue(long);
+  await save.click();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await tab(owner, "Settings").click();
+  const isPublic = owner.getByRole("checkbox", { name: "Public help center" });
+  if (!(await isPublic.isChecked())) await isPublic.click();
+  await expect(isPublic).toBeChecked();
+  await tab(owner, "Articles").click();
+  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+
+  const tester = await (await browser.newContext()).newPage();
+  for (const width of [390, 700, 1280]) {
+    await reader.setViewportSize({ width, height: 800 });
+    await reader.goto(address);
+    await expect(reader.locator(".photo")).toHaveJSProperty("complete", true);
+    // What is behind the text, without the text.
+    await reader.evaluate(() => {
+      const style = new CSSStyleSheet();
+      style.replaceSync(".hero * { color: transparent !important }");
+      document.adoptedStyleSheets = [style];
+    });
+    for (const text of [".hero h1", ".suggestions a"]) {
+      const behind = await reader.locator(text).first().screenshot();
+      const contrast = 1.05 / ((await lightest(tester, behind)) + 0.05);
+      expect(contrast, `${text} at ${width}px`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+test("a language whose last words go leaves the form, which writes in the main one", async ({
+  browser,
+}) => {
+  const words = { headline: "Ciao", suggestions: [], headerLinks: [], button: null };
+  await server.owner
+    .update(helpCenter)
+    .set({ design: { texts: { it: { ...words, footerLinks: [] } } } });
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  await tab(owner, "Design").click();
+  await owner.getByRole("button", { name: /^Language/ }).click();
+  await owner.getByRole("option", { name: "Italian" }).click();
+  const headline = owner.getByRole("textbox", { name: "Headline" });
+  await expect(headline).toHaveValue("Ciao");
+  const save = owner.getByRole("button", { name: "Save", exact: true });
+  for (const text of ["", "Hello"]) {
+    await headline.fill(text);
+    await save.click();
+    await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  }
+  const [saved] = await server.owner.select({ design: helpCenter.design }).from(helpCenter);
+  expect(saved?.design.texts).toEqual({ en: expect.objectContaining({ headline: "Hello" }) });
+});

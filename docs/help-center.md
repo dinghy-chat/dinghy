@@ -17,7 +17,28 @@ You need to be an owner or admin.
 
 Until step 4, people read published articles in the chat only. A public help center has no password: everyone with the address can read it. To keep it out of Google while you work on it, turn off **Show in search engines**.
 
-The site uses your workspace's logo and the main color of your widget. If the chat is on, readers can open it from any page.
+If the chat is on, readers can open it from any page.
+
+### Design
+
+The **Design** tab changes how the public pages look. The preview beside the form shows your own pages with each change, on a computer and on a phone. Readers see nothing until you select **Save**.
+
+Start with a template. You can switch at any time, and your articles and addresses stay the same.
+
+- **Spotlight** has a large search over one card for each category.
+- **Guide** keeps your categories beside every page, as documentation does. It fits a help center with many articles.
+- **Cover** puts a photo behind the search. Your popular articles show below it, each with its first image.
+
+Then change what you want:
+
+- **Main color.** It starts as the main color of your chat. Dinghy makes a color lighter or darker where text would be hard to read on it.
+- **Theme.** Light, dark, or **Auto**, which follows each reader's device.
+- **Header.** Your color, a plain one, or a photo of up to 5 MB. Guide has no photo.
+- **Font** and **Corners.** The fonts come from your Dinghy server, so no reader's browser asks another company for them. Letters that a font does not have, such as Arabic or Japanese ones, use the font of the reader's device.
+- **Text and links.** The headline, up to 4 searches to try (not in Guide), 5 header links, 1 header button and 8 footer links. Each language can have its own. A language without links shows those of your main language.
+- **Category icons** (not in Cover) and up to 6 **Popular articles** on the home page.
+
+The logo is your workspace's, from **Settings > Workspace**. The pages take no CSS or scripts of your own.
 
 ### Categories
 
@@ -155,7 +176,7 @@ Your DNS stays as it is. **Move from your old tool** shows these steps:
 
 - Each page keeps its address, title, description, text and images. Dinghy also brings the redirects you made in Crisp. It cannot read the ones made in Intercom or Zendesk, so open those yourself after the switch.
 - If the old tool does not give an article's address, the article gets a new one. The report counts these.
-- The design is Dinghy's. Colored text, custom HTML and scripts do not come along.
+- The design does not come along. Choose a [template](#design) and your colors in Dinghy. Colored text, custom HTML and scripts stay behind too.
 - Files that an article links to, such as a PDF, stay at the old tool. The import lists those articles, so you can host the files before you leave.
 - Nobody can promise your exact rankings. Google decides, and a new design can move them. Dinghy keeps each address that the old tool gives and copies the text and images. Its report shows which pages differ.
 

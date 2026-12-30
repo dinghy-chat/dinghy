@@ -205,7 +205,7 @@ export function SettingsSave({
   );
 }
 
-function FormSection({
+export function FormSection({
   title,
   help,
   children,
@@ -226,7 +226,7 @@ function FormSection({
 }
 
 /** A color picker and its hex code in one box. Null keeps the widget's own color. */
-function ColorField({
+export function ColorField({
   label,
   describedBy,
   value,

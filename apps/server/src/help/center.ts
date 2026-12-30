@@ -206,6 +206,25 @@ export function suggestedSlug(name: string): string {
   return Slug.safeParse(slug).success && !RESERVED_SLUGS.has(slug) ? slug : FALLBACK_SLUG;
 }
 
+/** The help center of a workspace that never saved one, as the preview of its design shows it. */
+export const newCenter = (
+  workspaceId: string,
+  fresh: Pick<HelpCenter, "slug" | "name" | "defaultLocale">,
+): HelpCenter => ({
+  workspaceId,
+  ...fresh,
+  isPublic: false,
+  isIndexed: true,
+  hostname: null,
+  hostnameToken: null,
+  hostnameVerifiedAt: null,
+  folderUrl: null,
+  formerOrigin: null,
+  design: {},
+  createdAt: new Date(),
+  updatedAt: new Date(),
+});
+
 /** The workspace's row, made with a free name in the address when it has none. */
 export async function ensureCenter(
   tx: Transaction,

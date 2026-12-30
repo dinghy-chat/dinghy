@@ -101,6 +101,7 @@
                   "email_unavailable",
                   "forbidden",
                   "help_name_taken",
+                  "language_limit",
                   "human_handling",
                   "import_running",
                   "grant_limit",
@@ -5462,6 +5463,13 @@
           "formerOrigin": {
             "type": ["string", "null"],
             "description": "The old tool's own address for this help center"
+          },
+          "design": {
+            "$ref": "#/components/schemas/HelpDesign"
+          },
+          "headerImageUrl": {
+            "type": ["string", "null"],
+            "description": "The address of the photo that `design.headerImageId` names"
           }
         },
         "required": [
@@ -5474,9 +5482,213 @@
           "defaultUrl",
           "domain",
           "folderUrl",
-          "formerOrigin"
+          "formerOrigin",
+          "design",
+          "headerImageUrl"
         ],
         "description": "Null before the first save"
+      },
+      "HelpDesign": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "enum": ["spotlight", "guide", "cover"]
+          },
+          "color": {
+            "type": ["string", "null"],
+            "pattern": "^#[0-9a-f]{6}$",
+            "description": "Null takes the widget's main color"
+          },
+          "theme": {
+            "type": "string",
+            "enum": ["light", "dark", "auto"]
+          },
+          "header": {
+            "type": "string",
+            "enum": ["color", "plain", "image"]
+          },
+          "headerImageId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "font": {
+            "type": "string",
+            "enum": ["system", "sans", "serif", "rounded"]
+          },
+          "corners": {
+            "type": "string",
+            "enum": ["square", "soft", "round"]
+          },
+          "icons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "rocket-launch",
+                "lightbulb",
+                "book-open",
+                "question",
+                "chat-circle",
+                "envelope",
+                "phone",
+                "users",
+                "user-circle",
+                "lock",
+                "shield-check",
+                "key",
+                "gear",
+                "wrench",
+                "plug",
+                "code",
+                "puzzle-piece",
+                "truck",
+                "package",
+                "storefront",
+                "shopping-cart",
+                "credit-card",
+                "receipt",
+                "wallet",
+                "tag",
+                "gift",
+                "arrows-clockwise",
+                "calendar",
+                "clock",
+                "bell",
+                "chart-bar",
+                "globe",
+                "map-pin",
+                "house",
+                "briefcase",
+                "graduation-cap",
+                "desktop",
+                "device-mobile",
+                "cloud",
+                "database",
+                "image",
+                "video-camera",
+                "star",
+                "heart",
+                "flag",
+                "leaf",
+                "coffee",
+                "fork-knife",
+                "paw-print",
+                "stethoscope",
+                "airplane",
+                "car",
+                "t-shirt",
+                "game-controller"
+              ]
+            },
+            "description": "The icon of each category, by its `groupId`"
+          },
+          "popular": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 6,
+            "description": "The popular articles in order, by their `groupId`"
+          },
+          "texts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "headline": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[^\\0]*$"
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "maxItems": 4
+                },
+                "headerLinks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\0]*$"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "uri"
+                      }
+                    },
+                    "required": ["label", "url"]
+                  },
+                  "maxItems": 5
+                },
+                "button": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[^\\0]*$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["label", "url"]
+                },
+                "footerLinks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\0]*$"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "uri"
+                      }
+                    },
+                    "required": ["label", "url"]
+                  },
+                  "maxItems": 8
+                }
+              },
+              "required": ["headline", "suggestions", "headerLinks", "button", "footerLinks"]
+            },
+            "description": "The team's own words, by language"
+          }
+        },
+        "required": [
+          "template",
+          "color",
+          "theme",
+          "header",
+          "headerImageId",
+          "font",
+          "corners",
+          "icons",
+          "popular",
+          "texts"
+        ]
       },
       "HelpCategory": {
         "type": "object",
@@ -29399,9 +29611,13 @@
                         },
                         "url": {
                           "type": "string"
+                        },
+                        "defaultLocale": {
+                          "type": "string"
                         }
                       },
-                      "required": ["slug", "name", "url"]
+                      "required": ["slug", "name", "url", "defaultLocale"],
+                      "description": "What the first save gives it, unless the save has its own"
                     },
                     "categories": {
                       "type": "array",
@@ -29515,6 +29731,203 @@
                   "folderUrl": {
                     "type": ["string", "null"],
                     "description": "A folder of the team's own site, such as https://acme.com/help. It removes the domain"
+                  },
+                  "design": {
+                    "type": "object",
+                    "properties": {
+                      "template": {
+                        "type": "string",
+                        "enum": ["spotlight", "guide", "cover"]
+                      },
+                      "color": {
+                        "type": ["string", "null"],
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "description": "Null takes the widget's main color"
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "auto"]
+                      },
+                      "header": {
+                        "type": "string",
+                        "enum": ["color", "plain", "image"]
+                      },
+                      "headerImageId": {
+                        "type": ["string", "null"],
+                        "format": "uuid"
+                      },
+                      "font": {
+                        "type": "string",
+                        "enum": ["system", "sans", "serif", "rounded"]
+                      },
+                      "corners": {
+                        "type": "string",
+                        "enum": ["square", "soft", "round"]
+                      },
+                      "icons": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "rocket-launch",
+                            "lightbulb",
+                            "book-open",
+                            "question",
+                            "chat-circle",
+                            "envelope",
+                            "phone",
+                            "users",
+                            "user-circle",
+                            "lock",
+                            "shield-check",
+                            "key",
+                            "gear",
+                            "wrench",
+                            "plug",
+                            "code",
+                            "puzzle-piece",
+                            "truck",
+                            "package",
+                            "storefront",
+                            "shopping-cart",
+                            "credit-card",
+                            "receipt",
+                            "wallet",
+                            "tag",
+                            "gift",
+                            "arrows-clockwise",
+                            "calendar",
+                            "clock",
+                            "bell",
+                            "chart-bar",
+                            "globe",
+                            "map-pin",
+                            "house",
+                            "briefcase",
+                            "graduation-cap",
+                            "desktop",
+                            "device-mobile",
+                            "cloud",
+                            "database",
+                            "image",
+                            "video-camera",
+                            "star",
+                            "heart",
+                            "flag",
+                            "leaf",
+                            "coffee",
+                            "fork-knife",
+                            "paw-print",
+                            "stethoscope",
+                            "airplane",
+                            "car",
+                            "t-shirt",
+                            "game-controller"
+                          ]
+                        },
+                        "description": "The icon of each category, by its `groupId`"
+                      },
+                      "popular": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "maxItems": 6,
+                        "description": "The popular articles in order, by their `groupId`"
+                      },
+                      "texts": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "headline": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[^\\0]*$"
+                            },
+                            "suggestions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40,
+                                "pattern": "^[^\\0]*$"
+                              },
+                              "maxItems": 4
+                            },
+                            "headerLinks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[^\\0]*$"
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "format": "uri"
+                                  }
+                                },
+                                "required": ["label", "url"]
+                              },
+                              "maxItems": 5
+                            },
+                            "button": {
+                              "type": ["object", "null"],
+                              "properties": {
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40,
+                                  "pattern": "^[^\\0]*$"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "maxLength": 300,
+                                  "format": "uri"
+                                }
+                              },
+                              "required": ["label", "url"]
+                            },
+                            "footerLinks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[^\\0]*$"
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "format": "uri"
+                                  }
+                                },
+                                "required": ["label", "url"]
+                              },
+                              "maxItems": 8
+                            }
+                          },
+                          "required": [
+                            "headline",
+                            "suggestions",
+                            "headerLinks",
+                            "button",
+                            "footerLinks"
+                          ]
+                        },
+                        "description": "The team's own words, by language"
+                      }
+                    },
+                    "description": "The parts of the design to change"
                   }
                 }
               }
@@ -29543,9 +29956,13 @@
                         },
                         "url": {
                           "type": "string"
+                        },
+                        "defaultLocale": {
+                          "type": "string"
                         }
                       },
-                      "required": ["slug", "name", "url"]
+                      "required": ["slug", "name", "url", "defaultLocale"],
+                      "description": "What the first save gives it, unless the save has its own"
                     },
                     "categories": {
                       "type": "array",
@@ -29614,7 +30031,7 @@
             }
           },
           "409": {
-            "description": "help_name_taken: another help center has this address",
+            "description": "help_name_taken: another help center has this address. language_limit: the design has words in 60 languages",
             "content": {
               "application/json": {
                 "schema": {
@@ -29648,6 +30065,112 @@
           }
         },
         "operationId": "patchWorkspaceHelpCenter"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/preview": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a page of the help center with a design that nobody saved yet, for the app to show",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["home", "article"],
+              "default": "home"
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+              "description": "A language, such as `en` or `pt-br`"
+            },
+            "required": false,
+            "description": "A language, such as `en` or `pt-br`",
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 12000,
+              "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url"
+            },
+            "required": false,
+            "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url",
+            "name": "design",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page. It runs no script, and its links do nothing",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenterPreview"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/help-center/domain/check": {

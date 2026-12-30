@@ -98,6 +98,7 @@ import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
 import { FolderUrl, Hostname, Locale, PATH_MAX, Slug } from "./help/addresses.ts";
 import { ensureCenter, newHostnameToken, readCenter } from "./help/center.ts";
+import { changedDesign, DesignChange, readDesign } from "./help/design.ts";
 import { checkImage } from "./help/images.ts";
 import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
@@ -379,6 +380,8 @@ const ExportFile = z.strictObject({
         .url({ protocol: /^https$/ })
         .max(500)
         .nullable(),
+      // A file from before the templates has none.
+      design: DesignChange.default({}),
       createdAt: date,
     })
     .nullable()
@@ -1070,6 +1073,7 @@ async function writeWorkspace(
                 hostname: center.hostname,
                 folderUrl: center.folderUrl,
                 formerOrigin: center.formerOrigin,
+                design: center.design,
                 createdAt: iso(center.createdAt),
               },
         helpCategories: categories.map((row) => ({
@@ -1857,12 +1861,13 @@ async function insertWorkspace(
 /** The public help center and its categories, which the articles name. */
 async function importHelpCenter(tx: Transaction, workspaceId: string, data: SmallData) {
   if (data.helpCenter !== null) {
-    const { slug, name, defaultLocale, hostname, createdAt, ...rest } = data.helpCenter;
+    const { slug, name, defaultLocale, hostname, design, createdAt, ...rest } = data.helpCenter;
     await ensureCenter(tx, workspaceId, { slug, name, defaultLocale });
     await tx
       .update(helpCenter)
       .set({
         ...rest,
+        design: changedDesign(readDesign({}), design),
         hostname,
         // A token of its own, because the old one is in a public DNS record that anyone can read.
         hostnameToken: hostname === null ? null : newHostnameToken(),

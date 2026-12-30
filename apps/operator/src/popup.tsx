@@ -745,9 +745,12 @@ export function Popover({
   buttonClass,
   buttonContent,
   shortcut,
+  side = "end",
 }: {
   /** The button's accessible name. */
   label: string;
+  /** The edge of the button that the card lines up with. */
+  side?: Side;
   /** Without a visible heading, the card takes the button's name. */
   title?: string;
   children: ReactNode | ((finish: () => void) => ReactNode);
@@ -777,7 +780,7 @@ export function Popover({
   }, [open]);
   const close = useCallback(() => setOpen(false), []);
   useOutsidePress(open, wrap, close);
-  useFloating(open, button, card, "end", close);
+  useFloating(open, button, card, side, close);
 
   return (
     <div className="popup-wrap" ref={wrap}>
