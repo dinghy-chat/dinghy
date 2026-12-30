@@ -1,10 +1,11 @@
 /** @jsxImportSource react */
 import { useState } from "react";
 import type { HelpCenterSettings, WorkspaceApi } from "./api.ts";
+import { Icon } from "./icons.tsx";
 import { useAction } from "./load.ts";
 import { languageName } from "./place.ts";
 import { type TextId, t } from "./text.ts";
-import { CopyIcon, ErrorNote } from "./ui.tsx";
+import { CopyButton, CopyIcon, ErrorNote } from "./ui.tsx";
 
 /** The languages to choose from, next to the ones the help center has already. */
 const COMMON_LOCALES =
@@ -27,6 +28,22 @@ export const localeChoices = (inUse: string[], except: string[] = []) =>
     .filter((locale) => !except.includes(locale))
     .map((locale) => ({ value: locale, label: localeLabel(locale) }))
     .sort((a, b) => a.label.localeCompare(b.label));
+
+/** Where readers find a public help center, to open or to share. */
+export function HelpAddress({ url }: { url: string }) {
+  return (
+    <div className="help-address">
+      <p>
+        <small className="hint">{t("helpIsPublic")}</small>
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          {url}
+          <Icon name="arrowUpRight" size={16} />
+        </a>
+      </p>
+      <CopyButton value={url} label={t("helpCopyAddress")} />
+    </div>
+  );
+}
 
 /** The tools whose help centers can live on an address of the tool's own. */
 const TOOL_HOSTS: { host: RegExp; name: TextId; ownDomainHelp: string | null }[] = [

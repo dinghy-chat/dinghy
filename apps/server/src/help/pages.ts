@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { z } from "@hono/zod-openapi";
+import { and, eq } from "drizzle-orm";
 import { contentHash } from "../../../../packages/widget/content-hash.ts";
 import {
   type ArticleNode,
@@ -9,6 +11,7 @@ import {
   VIDEO_ORIGINS,
 } from "../../../../packages/widget/src/article-markdown.ts";
 import type { HelpDesign } from "../../../../packages/widget/src/help-design.ts";
+import { article, helpCollection } from "../db/schema.ts";
 import type { Transaction } from "../db/tenant.ts";
 import type { ImageUrls } from "../public-images.ts";
 import { homePath } from "./addresses.ts";
@@ -21,6 +24,7 @@ import {
   imagesOf,
   looseArticles,
   popularArticles,
+  readArticlePage,
   type ShownArticle,
   type ShownCollection,
   shownCollections,
@@ -28,7 +32,7 @@ import {
 } from "./content.ts";
 import { FONTS } from "./design.ts";
 import { articleOptions } from "./markdown.ts";
-import type { Crumb, Shell, Side, Site } from "./page-html.ts";
+import { type Crumb, headlineOf, type Shell, type Side, type Site } from "./page-html.ts";
 import { articleMain, collectionMain, homeMain, missingMain } from "./page-main.ts";
 import { siteText } from "./text.ts";
 
@@ -40,6 +44,8 @@ const MORE_MAX = 5;
 const FIRST_ARTICLES = 3;
 /** What search engines show of a description. */
 const DESCRIPTION_MAX = 155;
+/** What is on a page, as its description. */
+const listed = (names: string[]) => names.join(", ").slice(0, DESCRIPTION_MAX);
 
 const pageFile = (path: string, type: string) => {
   const contents = readFileSync(new URL(path, import.meta.url));
@@ -172,7 +178,8 @@ export async function articleShell(
     title: page.title,
     description: page.description || articleExcerpt(nodes, DESCRIPTION_MAX),
     path: page.path,
-    type: "article",
+    share: { id: page.id, title: page.title },
+    dates: { published: page.publishedAt, updated: page.updatedAt },
     translations: await translations(tx, workspaceId, { articleGroup: page.groupId }),
     crumbs: crumbsTo(site, locale, collections, page.collectionId, {
       name: page.title,
@@ -211,22 +218,21 @@ export async function homeShell(
   const { workspaceId } = center;
   const collections = await shownCollections(tx, workspaceId, locale);
   const popular = await popularArticles(tx, workspaceId, locale, design.popular);
+  const loose = await looseArticles(tx, workspaceId, locale, HOME_ARTICLES_MAX);
+  const topics = collections.filter((one) => one.parentId === null).map((one) => one.name);
   return {
     locale,
     title: center.name,
-    description: collections
-      .filter((one) => one.parentId === null)
-      .map((one) => one.name)
-      .join(", ")
-      .slice(0, DESCRIPTION_MAX),
+    description: listed(topics.length > 0 ? topics : loose.map((one) => one.title)),
     path: homePath(locale),
+    share: { id: locale, title: headlineOf(site, locale) },
     isHome: true,
     translations: locales.map((one) => ({ locale: one, path: homePath(one) })),
     side: await sideOf(tx, site, locale),
     main: homeMain(site, {
       locale,
       collections,
-      loose: await looseArticles(tx, workspaceId, locale, HOME_ARTICLES_MAX),
+      loose,
       popular: popular.map((one) => ({
         ...one,
         imageUrl: one.imageId === null ? null : urls.article(publicKey, one.imageId),
@@ -258,18 +264,31 @@ export async function collectionShell(
   return {
     locale: found.locale,
     title: collection.name,
-    description:
-      collection.description ||
-      articles
-        .map((one) => one.title)
-        .join(", ")
-        .slice(0, DESCRIPTION_MAX),
+    description: collection.description || listed(articles.map((one) => one.title)),
     path: collection.path,
+    share: { id: collection.id, title: collection.name },
     crumbs: crumbsTo(site, found.locale, collections, collection.id),
     translations: await translations(tx, workspaceId, { collectionId: collection.id }),
     side: await sideOf(tx, site, found.locale, { collectionId: collection.id, articleId: null }),
     main: collectionMain(site, collection, sections, articles),
   };
+}
+
+/** The title of the page with this ID, or of a language's home page. Null when none shows. */
+export async function shareTitle(tx: Transaction, site: Site, id: string): Promise<string | null> {
+  const { center, locales } = site.frame;
+  if (locales.includes(id)) return headlineOf(site, id);
+  if (!z.uuid().safeParse(id).success) return null;
+  const { workspaceId } = center;
+  const page = await readArticlePage(tx, workspaceId, eq(article.id, id));
+  if (page !== null) return page.title;
+  const [row] = await tx
+    .select({ locale: helpCollection.locale })
+    .from(helpCollection)
+    .where(and(eq(helpCollection.workspaceId, workspaceId), eq(helpCollection.id, id)));
+  if (row === undefined) return null;
+  const shown = await shownCollections(tx, workspaceId, row.locale);
+  return shown.find((one) => one.id === id)?.name ?? null;
 }
 
 export const missingShell = async (

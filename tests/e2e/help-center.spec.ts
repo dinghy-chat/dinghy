@@ -56,8 +56,15 @@ test("@smoke an owner writes and publishes a help center, and learns what is mis
   await picture(owner, "help-settings", true);
   await owner.getByRole("checkbox", { name: "Public help center" }).click();
   await expect(owner.getByText("Saved.")).toBeVisible();
+  // The address shows where the owner turned it on, to open or to copy.
+  const address = await owner.locator(".help-address a").getAttribute("href");
+  await expect(
+    owner.getByRole("button", { name: "Copy the address of your help center" }),
+  ).toBeVisible();
+  await picture(owner, "help-settings-public", true);
   await tab(owner, "Articles").click();
-  const address = await owner.locator(".help-status a").getAttribute("href");
+  await expect(owner.locator(".help-address a")).toHaveAttribute("href", address ?? "");
+  await picture(owner, "help-articles-public");
   const reader = await (await browser.newContext()).newPage();
   await reader.goto(address ?? "");
   await reader.getByRole("link", { name: "Billing" }).click();
@@ -312,7 +319,7 @@ test("an owner designs the help center beside its real pages, then publishes the
   await server.owner.delete(helpOldPage);
   const owner = await signedIn(browser, server, OWNER);
   await openSettings(owner, "Help center");
-  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+  const address = (await owner.locator(".help-address a").getAttribute("href")) ?? "";
   await tab(owner, "Design").click();
   const preview = owner.frameLocator("iframe[data-shown='true']");
   await expect(preview.getByRole("heading", { name: "How can we help?" })).toBeAttached();
@@ -459,7 +466,7 @@ test("a photo that arrives late keeps the edits, and white text reads on a white
   if (!(await isPublic.isChecked())) await isPublic.click();
   await expect(isPublic).toBeChecked();
   await tab(owner, "Articles").click();
-  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+  const address = (await owner.locator(".help-address a").getAttribute("href")) ?? "";
 
   const tester = await (await browser.newContext()).newPage();
   for (const width of [390, 700, 1280]) {

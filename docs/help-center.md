@@ -189,9 +189,18 @@ Every public help center has these, with no setup:
 | `/sitemap.xml` | Every public page with its languages and the date of its last change |
 | `/llms.txt` | A list of the articles for AI agents. Each language has its own, such as `/fr/llms.txt` |
 | An article's address with `.md` in place of the last slash | The article in Markdown |
+| An article's or a home page's own address, asked for with `Accept: text/markdown` | The article, or the list of articles, in Markdown. Browsers and search engines get the page |
 | `/mcp` | An MCP server with 3 tools: `search_articles`, `read_article` and `list_articles`. It needs no login and reads public articles only |
 
+Each article also tells search engines its title, its language, your team's name, and when it was published and last changed.
+
 Your own agent can also write drafts. Over Dinghy's [team MCP server](mcp.md#mcp), `draft_help_article` saves an article or a translation as a draft. An owner or admin publishes it.
+
+### Pictures for shared links
+
+When someone shares a link to your help center in a chat or on a social network, a picture shows with it. Dinghy draws one for each article, category and home page, with its title, your logo and name, and shapes in your color. Each page has its own shapes. The picture changes when you change the title, the logo, the color or the font.
+
+The pictures can write the letters of languages such as English, French, German, Polish, Turkish and Vietnamese. A page with a title in other letters, such as Japanese or Russian ones, shows your logo instead.
 
 ## Your own server
 

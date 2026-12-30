@@ -101,7 +101,7 @@ export function textsIn(design: HelpDesign, locale: string, defaultLocale: strin
 
 type Rgb = [number, number, number];
 const WHITE = "#ffffff";
-const NAVY = "#0b2239";
+export const NAVY = "#0b2239";
 const BLACK = "#000000";
 /** The lowest contrast of text that WCAG calls readable. */
 const READABLE = 4.5;
@@ -112,14 +112,14 @@ const rgbOf = (hex: string): Rgb => {
   const value = Number.parseInt(hex.slice(1), 16);
   return [value >> 16, (value >> 8) & 255, value & 255];
 };
-const hexOf = (parts: number[]): string =>
+export const hexOf = (parts: number[]): string =>
   `#${parts.map((one) => Math.min(255, Math.round(one)).toString(16).padStart(2, "0")).join("")}`;
 /** `share` of one color over another. */
-const mixed = (color: string, other: string, share: number): string => {
+export const mixed = (color: string, other: string, share: number): string => {
   const [a, b] = [rgbOf(color), rgbOf(other)];
   return hexOf(a.map((one, index) => one * share + (b[index] ?? 0) * (1 - share)));
 };
-const luminance = (hex: string) => {
+export const luminance = (hex: string) => {
   const [r, g, b] = rgbOf(hex).map((part) => {
     const share = part / 255;
     return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;

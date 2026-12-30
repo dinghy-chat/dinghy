@@ -243,6 +243,7 @@ const page = {
   description: article.description,
   body: article.body,
   path: article.path,
+  publishedAt: article.publishedAt,
   updatedAt: article.updatedAt,
 };
 export interface ArticlePage {
@@ -254,6 +255,7 @@ export interface ArticlePage {
   description: string;
   body: string;
   path: string;
+  publishedAt: Date | null;
   updatedAt: Date;
 }
 

@@ -12,7 +12,7 @@ import { asOperator, ORIGIN } from "../../test/requests.ts";
 import { SITE } from "../../test/visitors.ts";
 import { type App, createApp } from "../app.ts";
 import { type Auth, createAuth } from "../auth.ts";
-import { article, helpImage, helpRedirect, widgetSettings } from "../db/schema.ts";
+import { article, helpImage, helpRedirect, widgetSettings, workspaceLogo } from "../db/schema.ts";
 import { type Database, withWorkspace } from "../db/tenant.ts";
 import type { Transport } from "../imports/http.ts";
 import type { ObjectStore } from "../storage.ts";
@@ -694,6 +694,116 @@ describe("search engines and agents", () => {
     const copy = await page(`${path}.md`);
     expect(copy.status).toBe(200);
     expect(await copy.text()).toContain("Within 30 days.");
+  });
+
+  test("a page's own address gives Markdown to an agent that asks for it, and HTML to all others", async () => {
+    const { add, open, page } = await team();
+    const { center } = await open();
+    const { url } = await add("Refunds", "Within **30** days.");
+    const path = pathOf(url, center?.url ?? "");
+    const typeOf = async (at: string, accept?: string) => {
+      const answer = await page(at, accept === undefined ? {} : { headers: { accept } });
+      expect(answer.headers.get("vary")).toContain("Accept");
+      return answer.headers.get("content-type")?.split(";")[0];
+    };
+    const browser = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,*/*;q=0.8";
+    for (const at of [path, "/en/"]) {
+      expect(await typeOf(at)).toBe("text/html");
+      expect(await typeOf(at, "*/*")).toBe("text/html");
+      expect(await typeOf(at, browser)).toBe("text/html");
+      expect(await typeOf(at, "text/html, text/markdown;q=0.5")).toBe("text/html");
+      expect(await typeOf(at, "text/markdown, text/html, */*")).toBe("text/markdown");
+    }
+    const copy = await page(path, { headers: { accept: "text/markdown" } });
+    expect(await copy.text()).toContain("Within **30** days.");
+    // A shared cache that ignores `Vary` would show it to a browser.
+    expect(copy.headers.get("cache-control")).toContain("private");
+    const home = await page("/en/", { headers: { accept: "text/markdown" } });
+    expect(await home.text()).toContain(`- [Refunds](${url?.slice(0, -1)}.md)`);
+  });
+
+  test("an article says who wrote it and when, for search engines", async () => {
+    const { add, open, page } = await team();
+    const { center } = await open();
+    const base = center?.url ?? "";
+    const { url } = await add("Refunds </script>", "Within 30 days.");
+    const html = await (await page(pathOf(url, base))).text();
+    const things = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(
+      (one) => JSON.parse(one[1] ?? ""),
+    );
+    const author = { "@type": "Organization", name: "Acme", url: `${base}/en/` };
+    expect(things).toContainEqual({
+      "@context": "https://schema.org",
+      "@type": "Article",
+      headline: "Refunds </script>",
+      description: "Within 30 days.",
+      image: expect.stringContaining(`${base}/_/share/`),
+      datePublished: expect.stringMatching(/Z$/),
+      dateModified: expect.stringMatching(/Z$/),
+      inLanguage: "en",
+      mainEntityOfPage: url,
+      author,
+      publisher: author,
+    });
+    expect(html).toContain('<meta property="og:type" content="article">');
+    expect(await (await page("/en/")).text()).not.toContain('"@type":"Article"');
+  });
+
+  test("a home page without categories names its articles in its description", async () => {
+    const { add, done, open, page } = await team();
+    await open();
+    await add("Refunds", "Text");
+    await add("Shipping", "Text");
+    const description = async () =>
+      /<meta name="description" content="(.*?)">/.exec(await (await page("/en/")).text())?.[1];
+    expect(await description()).toBe("Refunds, Shipping");
+    const category = await done<Center["categories"][number]>("POST", "help-center/categories", {
+      name: "Orders",
+      locale: "en",
+    });
+    await add("Track it", "Text", { categoryId: category.id });
+    expect(await description()).toBe("Orders");
+  });
+
+  test("each page has a picture for its link, and a draft or another team's page has none", async () => {
+    const { space, add, done, open, page } = await team();
+    const { center } = await open();
+    const base = center?.url ?? "";
+    const logo = await sharp(await png(256, 256))
+      .webp()
+      .toBuffer();
+    await owner.insert(workspaceLogo).values({ workspaceId: space.id, data: logo });
+    const category = await done<Center["categories"][number]>("POST", "help-center/categories", {
+      name: "Orders",
+      locale: "en",
+    });
+    const pictureOn = async (path: string) => {
+      const html = await (await page(path)).text();
+      return /<meta property="og:image" content="(.*?)">/.exec(html)?.[1] ?? "";
+    };
+    const { url } = await add("Refunds", "Text", { categoryId: category.id });
+    const { categories } = await done<Center>("GET", "help-center");
+    const shown = [pathOf(url, base), pathOf(categories[0]?.url ?? null, base), "/en/"];
+    const pictures = await Promise.all(shown.map(pictureOn));
+    expect(new Set(pictures).size).toBe(3);
+    for (const picture of pictures) {
+      const answer = await page(pathOf(picture, base));
+      expect(answer.status, picture).toBe(200);
+      expect(answer.headers.get("content-type")).toBe("image/jpeg");
+      expect(answer.headers.get("cache-control")).toContain("immutable");
+      const { width, height } = await sharp(await answer.arrayBuffer()).metadata();
+      expect([width, height]).toEqual([1200, 630]);
+    }
+    const draft = await add("Secret", "Text", { isPublished: false });
+    expect((await page(`/_/share/${draft.id}.jpg`)).status).toBe(404);
+    const other = await team();
+    await other.open();
+    const theirs = await other.add("Theirs", "Text");
+    expect((await page(`/_/share/${theirs.id}.jpg`)).status).toBe(404);
+    expect((await page("/_/share/fr.jpg")).status).toBe(404);
+    // An old version of the address shows the new picture, for a short time.
+    const old = await page(`/_/share/${pictures[0]?.split("/").at(-1)?.split(".")[0]}.jpg?v=old`);
+    expect(old.headers.get("cache-control")).toBe("public, max-age=300");
   });
 
   test("a team can hide its help center from search engines", async () => {

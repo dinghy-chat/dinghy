@@ -424,6 +424,7 @@ const en = {
   helpTabSearches: "Failed searches",
   helpTabMove: "Move from your old tool",
   helpIsPublic: "Your help center is public at",
+  helpCopyAddress: "Copy the address of your help center",
   helpNotPublic:
     "Your help center isn't public yet. People read published articles in the chat only.",
   helpPublishLink: "Open settings",

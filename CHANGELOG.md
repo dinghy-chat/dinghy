@@ -4,6 +4,17 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **A picture for each link to the help center.** A link to an article, a category or a home page shows a picture in chats and on social networks, with the title, your logo and name, and shapes in your color. A title in letters such as Japanese or Russian ones shows your logo, as before. See [Pictures for shared links](docs/help-center.md#pictures-for-shared-links).
+- An AI agent that asks for `text/markdown` at the address of an article or a home page of the help center gets Markdown. Browsers get the page.
+- Each help article tells search engines its title, language, team, and the dates it was published and last changed.
+
+### Changed
+
+- **Settings > Help center** shows the address of a public help center as a link with a **Copy** button, in the **Articles** and **Settings** tabs.
+- The home page of a help center without categories has a description for search engines, made of its article titles. It had none.
+
 ### Fixed
 
 - In **Analytics**, the card over a day's bar moves to the top of the bar once the bar has grown. It stayed over the bar when the pointer was there early.

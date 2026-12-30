@@ -32,6 +32,24 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "help-center-share-pictures",
+    date: "2026-12-30",
+    kind: "feature",
+    title: "Share help articles with a picture",
+    text: "A link to a page of your help center shows a picture in chats and on social networks. It has the title, your logo and name, and shapes in your color. Each page has its own shapes, and there is nothing to set up.",
+    docs: "help-center#pictures-for-shared-links",
+    opens: { settings: "articles" },
+  },
+  {
+    id: "help-center-address",
+    date: "2026-12-30",
+    kind: "improvement",
+    title: "Open or copy the address of your help center",
+    text: "When your help center is public, Settings > Help center shows its address as a link with a Copy button. It is in the Articles and Settings tabs.",
+    docs: "help-center",
+    opens: { settings: "articles" },
+  },
+  {
     id: "cloud-free-trial",
     date: "2026-12-30",
     kind: "feature",
