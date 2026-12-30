@@ -54,11 +54,13 @@ import { startWelcomeChat, type WelcomeSettings } from "./welcome.ts";
  */
 export type SignupMode = "payment" | "early";
 
-/** The admins' notice for a new workspace, which waits for its payment or for the cloud. */
-const SIGNUP_TITLES: Record<SignupMode, string> = {
-  payment: "💳 Signup started, waiting for payment",
-  early: "⏳ Signup started, waiting for the cloud to open",
-};
+/** The admins' notice for a new workspace. Its owner opens Checkout next, even for a free trial. */
+function signupTitle(mode: SignupMode, canTry: boolean): string {
+  if (mode === "early") return "⏳ New signup, waiting for the cloud to open";
+  return canTry
+    ? "🆕 New signup, free trial not started yet"
+    : "💳 New workspace, waiting for payment";
+}
 
 // Plain text. Every string has a key here, so a locale can be added later.
 const text = {
@@ -303,10 +305,12 @@ export function registerSignup(
       // Two tabs may both submit the first form. Only the first workspace gets the answer.
       const { hasCreatedWorkspace } = await lockLiveOperator(tx, operatorId);
       if (!hasCreatedWorkspace && !body.discovery) return null;
-      await tx
+      const [account] = await tx
         .update(operator)
         .set({ name: body.name, hasCreatedWorkspace: true })
-        .where(eq(operator.id, operatorId));
+        .where(eq(operator.id, operatorId))
+        .returning({ trialClosedAt: operator.trialClosedAt });
+      const canTry = account?.trialClosedAt === null;
       const names = { workspace: body.workspaceName, owner: body.name };
       const started = await insertSignupWorkspace(
         tx,
@@ -329,7 +333,7 @@ export function registerSignup(
           dueAt: new Date(created.getTime() + REMINDER_DELAY_MS),
         });
       }
-      if (mode !== "early") return { welcomed: false, chatStarted: started };
+      if (mode !== "early") return { welcomed: false, chatStarted: started, canTry };
       // An account gets the welcome once: deleting a workspace, or two requests at once, cannot
       // send it again, because only one update finds the column still empty.
       const marked = await tx
@@ -337,14 +341,14 @@ export function registerSignup(
         .set({ welcomedAt: new Date() })
         .where(and(eq(operator.id, operatorId), isNull(operator.welcomedAt)))
         .returning({ id: operator.id });
-      return { welcomed: marked.length > 0, chatStarted: started };
+      return { welcomed: marked.length > 0, chatStarted: started, canTry };
     });
     if (!created) return c.json(failure("invalid_request", "Choose how you found Dinghy."), 400);
-    const { welcomed, chatStarted } = created;
+    const { welcomed, chatStarted, canTry } = created;
     if (welcomed) welcome(c.get("operatorEmail"), body.name, body.workspaceName);
     // At most once, after the commit, out of the request's way.
     void notify?.("signups", {
-      title: SIGNUP_TITLES[mode],
+      title: signupTitle(mode, canTry),
       fields: [
         ["Workspace", { id: keys.id, name: body.workspaceName }],
         ["Owner", c.get("operatorEmail")],

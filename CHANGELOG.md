@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- Dinghy Cloud's Telegram notice for a new signup says that the free trial has not started yet. It said that the signup waits for payment, which is now true only for an account with no free trial left.
+
 ## [0.109.0] - 2026-12-30
 
 ### Upgrading
