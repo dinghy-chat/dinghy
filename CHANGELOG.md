@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-30
+
 ### Added
 
 - **A public help center.** Turn it on in **Settings > Help center**, which replaces **Help articles**. Published articles get a website with search, categories, sections, languages and images, on your own domain or in a folder of your site. It is on every plan and on self-hosted servers. It stays off until you turn it on. See [Help center](docs/help-center.md).
@@ -1667,7 +1669,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...HEAD
+[0.106.0]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...v0.103.0
