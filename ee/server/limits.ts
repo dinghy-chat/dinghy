@@ -13,16 +13,20 @@ import {
 import type { Transaction } from "../../apps/server/src/db/tenant.ts";
 import type { Limits, StreamKind } from "../../apps/server/src/limits.ts";
 import { createSlots } from "../../apps/server/src/rate-limit.ts";
-import { PLANS } from "../plans.ts";
+import { readTrial } from "../../apps/server/src/trial.ts";
+import { PLANS, TRIAL_STORAGE_GB } from "../plans.ts";
 
 export const BYTES_PER_GB = 1_000_000_000;
 
+/** The plan's limits, with less storage in a free trial until the first payment. */
 export async function workspacePlan(tx: Transaction, workspaceId: string) {
   const [row] = await tx
     .select({ plan: subscription.plan })
     .from(subscription)
     .where(eq(subscription.workspaceId, workspaceId));
-  return PLANS[row?.plan ?? "cloud"];
+  const plan = PLANS[row?.plan ?? "cloud"];
+  const isTrial = (await readTrial(tx, workspaceId)) !== null;
+  return isTrial ? { ...plan, storageGB: TRIAL_STORAGE_GB } : plan;
 }
 
 /**

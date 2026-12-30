@@ -1029,11 +1029,13 @@ export function SettingRow({
 export function Switch({
   label,
   hint,
+  disabled,
   checked,
   onChange,
 }: {
   label: string;
   hint?: string;
+  disabled?: boolean;
   checked: boolean;
   onChange(checked: boolean): void;
 }) {
@@ -1053,6 +1055,7 @@ export function Switch({
         aria-label={label}
         aria-describedby={hint === undefined ? undefined : hintId}
         type="checkbox"
+        disabled={disabled}
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />

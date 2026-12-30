@@ -12,6 +12,7 @@ export function DurationField({
   hint,
   required,
   inline,
+  disabled,
   value,
   onChange,
 }: {
@@ -19,6 +20,7 @@ export function DurationField({
   hint?: string;
   required?: boolean;
   inline?: boolean;
+  disabled?: boolean;
   value: string | undefined;
   onChange(value: string | undefined): void;
 }) {
@@ -43,6 +45,7 @@ export function DurationField({
           inputMode="numeric"
           placeholder={inline ? "7" : undefined}
           required={required}
+          disabled={disabled}
           value={amount}
           onChange={(event) => {
             const number = event.target.value;
@@ -57,6 +60,7 @@ export function DurationField({
         <Select<Unit>
           label={t("durationUnit", { field: label })}
           side="end"
+          disabled={disabled ?? false}
           value={unit}
           choices={(["m", "h", "d"] as const).map((suffix) => {
             const [one, many] = DURATION_UNITS[suffix];

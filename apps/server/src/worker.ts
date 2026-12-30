@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
-import { type CloudSettings, cloudWorkerStep } from "../../../ee/server/index.ts";
+import { type CloudSettings, cloudNotice, cloudWorkerStep } from "../../../ee/server/index.ts";
 import {
   type AlertSender,
   type ClaimedDelivery,
@@ -32,7 +32,7 @@ import {
   sweepEndedJobs,
 } from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
-import { noLive, type Signals } from "./live.ts";
+import { noLive, OPERATORS, type Signals } from "./live.ts";
 import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
 import { recordHeartbeat } from "./metrics.ts";
 import type { NativePush } from "./native-push.ts";
@@ -50,6 +50,7 @@ import {
 import type { TelegramBot } from "./telegram-bot.ts";
 import { pruneReports, sendDueReport } from "./telemetry.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
+import { trialEmailsWait } from "./trial.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
 import { alertLongWaits } from "./wait-alerts.ts";
@@ -259,6 +260,7 @@ export function startWorker({
     signals,
     inboundDomain,
   });
+  const noticeCloud = cloudNotice(cloud, db, logger);
   const removalStep = removalWorkerStep({
     db,
     logger,
@@ -320,6 +322,13 @@ export function startWorker({
     if (visitorId !== null) signals.tell(workspaceId, { kind: "receipts", visitorId });
   };
 
+  /** The inbox and the cloud's admins hear about a trial's first email that waits. */
+  const tellTrialFull = async (workspaceId: string, until: Date) => {
+    if (!(await trialEmailsWait(db, workspaceId, until))) return;
+    signals.wake(workspaceId, OPERATORS);
+    noticeCloud?.({ kind: "trial_emails_full", workspaceId });
+  };
+
   const deliver = async (row: ClaimedDelivery) => {
     // This row's earlier claims ended in crashes, so it does not get another.
     if (row.attempts > MAX_ATTEMPTS) {
@@ -336,6 +345,7 @@ export function startWorker({
         inboundDomain,
       });
       if (plan?.channel === "later") {
+        if (plan.isTrialFull) await tellTrialFull(row.workspaceId, plan.until);
         await postponeDelivery(db, row, plan.until);
         return;
       }

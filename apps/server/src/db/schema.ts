@@ -252,6 +252,14 @@ export const operator = pgTable("operator", {
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
   // A Cloud owner answers the signup question once, even if they later delete that workspace.
   hasCreatedWorkspace: boolean("has_created_workspace").notNull().default(false),
+  // Cloud only. The workspace whose Checkout may start this account's one free trial. No foreign
+  // key: the claim moves to another workspace, and it outlives the first.
+  trialWorkspaceId: uuid("trial_workspace_id"),
+  // Cloud only. The workspace the claim left, until its open Checkouts are closed.
+  trialMovedFrom: uuid("trial_moved_from"),
+  // Cloud only. When that trial started, or when a workspace this account owns first paid. The
+  // account can start no trial after this.
+  trialClosedAt: timestamp("trial_closed_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -1637,8 +1645,20 @@ export const subscription = pgTable(
     currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),
     // The owner canceled, and service ends with the paid period.
     cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
-    // The first time a payment cleared. A signup that never paid has no lifecycle to run.
-    paidAt: timestamp("paid_at", { withTimezone: true }),
+    // The first time the workspace turned on, by a payment or a free trial. A signup that never got
+    // there has no lifecycle to run.
+    activatedAt: timestamp("paid_at", { withTimezone: true }),
+    // When the free trial ends or ended. Null for a workspace that never had one.
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    // The first invoice that Stripe settled, after the trial if there was one. The trial's limits
+    // hold until then.
+    firstPaidAt: timestamp("first_paid_at", { withTimezone: true }),
+    // The trial's emails to visitors since the day began, and when the next day begins. Kept here,
+    // because deleting a conversation deletes its deliveries.
+    trialEmailsSent: integer("trial_emails_sent").notNull().default(0),
+    trialEmailsResetAt: timestamp("trial_emails_reset_at", { withTimezone: true }),
+    // The trial sent its emails of the day, and replies by email wait until then.
+    trialEmailsWaitUntil: timestamp("trial_emails_wait_until", { withTimezone: true }),
     // The first failed payment of a run of failures. A repeat keeps it, and a payment clears it.
     paymentFailedAt: timestamp("payment_failed_at", { withTimezone: true }),
     // The widget is off and operators cannot write from here on. Deletion follows after 90 days.
@@ -1702,6 +1722,7 @@ export const lifecycleEmailKind = pgEnum("lifecycle_email_kind", [
   "up",
   "down",
   "undo",
+  "first_payment",
 ]);
 
 /**

@@ -182,7 +182,7 @@ export function siteChatTests(site: string) {
       const banner = page.locator("#customers .rating");
       await expect(banner).toContainText("Join 650+ teams");
       await expect(banner.locator("img")).toHaveCount(10);
-      const signup = banner.getByRole("link", { name: "Get started" });
+      const signup = banner.getByRole("link", { name: "Start free trial" });
       await expect(signup).toBeVisible();
       await expect(signup).toHaveAttribute("href", "https://app.dinghy.chat/signup");
     });

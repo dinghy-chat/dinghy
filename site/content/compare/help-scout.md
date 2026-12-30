@@ -46,7 +46,7 @@ Dinghy can follow up on a chat by email. For example, a visitor asks “Can I ch
 | Knowledge base | A public help center on your own domain, and the same articles in the chat | Yes |
 | AI agent | None built in. Your own agent drafts replies, no AI fee | Envoy add-on, $0.75 per resolution |
 | Self-hosting | Free, open source | Not possible |
-| Free trial | None | 15 days, no card |
+| Free trial | 14 days, no card | 15 days, no card |
 
 Help Scout prices are from [Help Scout’s pricing page](https://www.helpscout.com/pricing/). Standard costs $25 per user per month on annual billing and $30 on monthly billing. The AI agent is an add-on called Envoy, at $0.75 per resolution. On the free plan, Beacon has help articles and a contact form, per [Help Scout's free plan article](https://docs.helpscout.com/article/1597-free-plan). [Help Scout pricing](/compare/help-scout-pricing) goes through every plan and the extra charges. [All the prices side by side](/compare/).
 

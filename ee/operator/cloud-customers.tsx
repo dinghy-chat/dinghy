@@ -7,7 +7,7 @@ import { Icon } from "../../apps/operator/src/icons.tsx";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { AppLink, Avatar, Choices } from "../../apps/operator/src/ui.tsx";
 import { SOURCE_NAMES } from "../discovery.ts";
-import { PLANS } from "../plans.ts";
+import { PLANS, TRIAL_STORAGE_GB } from "../plans.ts";
 import { type Customer, usd, words } from "./cloud-parts.tsx";
 
 const ISSUES: Record<Customer["issues"][number], { label: TextId; tone: "bad" | "warn" }> = {
@@ -24,8 +24,13 @@ const FILTERS = [
   { value: "all", label: "cloudAll", holds: () => true },
   { value: "attention", label: "cloudAttention", holds: (team) => team.issues.length > 0 },
   { value: "paying", label: "cloudPaying", holds: (team) => team.paying },
-  { value: "unpaid", label: "cloudUnpaid", holds: (team) => team.paidAt === null },
-  { value: "ended", label: "cloudEnded", holds: (team) => team.paidAt !== null && !team.paying },
+  { value: "trial", label: "cloudTrial", holds: (team) => team.trialing },
+  { value: "unpaid", label: "cloudUnpaid", holds: (team) => team.activatedAt === null },
+  {
+    value: "ended",
+    label: "cloudEnded",
+    holds: (team) => team.activatedAt !== null && !team.paying && !team.trialing,
+  },
   {
     value: "failed",
     label: "cloudIssuePayment",
@@ -41,7 +46,8 @@ export type CustomerFilter = (typeof FILTERS)[number]["value"];
 
 /** Where a team without a problem is. */
 function statusText(team: Customer): TextId {
-  if (!team.paying) return team.paidAt === null ? "cloudUnpaid" : "cloudEnded";
+  if (team.trialing) return "cloudTrial";
+  if (!team.paying) return team.activatedAt === null ? "cloudUnpaid" : "cloudEnded";
   if (team.installed === null) return "cloudNew";
   if (team.chats === 0) return "cloudNoChats";
   return team.answered > 0 ? "cloudAnswersChats" : "cloudNoReply";
@@ -55,6 +61,7 @@ function widgetText(team: Customer): string {
 }
 
 const BILLING_DATES: Partial<Record<Customer["billing"]["state"], TextId>> = {
+  trial: "cloudTrialEnds",
   active: "cloudRenews",
   ending: "cloudEnds",
   payment_failed: "cloudGraceEnds",
@@ -71,7 +78,10 @@ const limitsOf = (team: Customer) => PLANS[team.plan ?? "cloud"];
 const seatsText = (team: Customer) =>
   t("cloudSeats", { count: team.members + team.invites, limit: limitsOf(team).operators });
 const storageText = (team: Customer) =>
-  t("cloudStorage", { used: team.storage.toFixed(1), limit: limitsOf(team).storageGB });
+  t("cloudStorage", {
+    used: team.storage.toFixed(1),
+    limit: team.trialing ? TRIAL_STORAGE_GB : limitsOf(team).storageGB,
+  });
 
 /** The fact that says what to do about the team's first problem, or how its widget is. */
 function hint(team: Customer): string | null {
@@ -138,7 +148,8 @@ function CustomerRow({ team, me }: { team: Customer; me: Me }) {
           <strong>{team.name}</strong>
           <small>
             {!team.paying || team.plan === null
-              ? t("cloudJoined", { day: shortDate(team.created) })
+              ? ((team.billing.state === "trial" ? billingText(team) : null) ??
+                t("cloudJoined", { day: shortDate(team.created) }))
               : team.price === null
                 ? words(team.plan)
                 : t("cloudPlan", { plan: words(team.plan), price: usd(team.price) })}
@@ -166,7 +177,7 @@ function CustomerRow({ team, me }: { team: Customer; me: Me }) {
           title="cloudBilling"
           facts={[
             ["cloudSignedUp", shortDate(team.created)],
-            ["cloudFirstPayment", day(team.paidAt)],
+            ["cloudFirstPayment", day(team.firstPaidAt)],
             ["cloudNextDate", billingText(team)],
             ["cloudReason", known(team.feedback)],
             ["cloudFoundBy", reportedText(team)],

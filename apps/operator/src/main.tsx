@@ -150,7 +150,7 @@ function App() {
   }
   const returnWorkspace = query.get("workspace");
   if (path === "/billing/return" && me !== null && returnWorkspace !== null) {
-    return <BillingReturn workspaceId={returnWorkspace} />;
+    return <BillingReturn workspaceId={returnWorkspace} isFirstPayment={query.has("first")} />;
   }
   if (path === "/signup" && meta.signup !== null) {
     if (me === null) return <Signup early={meta.signup === "early"} />;

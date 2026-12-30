@@ -111,6 +111,7 @@ The key must be in **Send directly**. To show a member's name and picture with `
 |---|---|---|
 | `send_mode_required` | The key is in **Drafts only** | Ask a person to set it to **Send directly** |
 | `send_as_member_required` | The key may not send as a member | Leave `sender` out, or ask a person to turn on **May send as a member** |
+| `first_payment_required` | The workspace is in its Dinghy Cloud free trial, and `sendEmail` waits for the first payment | Leave `sendEmail` out |
 | `send_email_required` | The key may not send email | Leave `sendEmail` out, or ask a person to turn on **May email visitors** |
 | `bots_paused` | An owner or admin paused every bot | Do not send now. A message with `delay` or `sendAt` waits for the resume instead |
 | `blocked` | The team blocked this visitor | Do nothing |

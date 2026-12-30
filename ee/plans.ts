@@ -15,6 +15,11 @@ export const SIGNUP_SOURCES = [
 export const PLAN_IDS = ["cloud", "plus", "business"] as const;
 export type Plan = (typeof PLAN_IDS)[number];
 
+/** Cloud's free trial, on every plan and without a card. */
+export const TRIAL_DAYS = 14;
+/** The storage of a trial on any plan, until the first payment. */
+export const TRIAL_STORAGE_GB = 1;
+
 export const PLANS = {
   cloud: { monthlyUsd: 9, operators: 5, storageGB: 5 },
   plus: { monthlyUsd: 19, operators: 15, storageGB: 25 },

@@ -1,5 +1,8 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { expect, type Page, test } from "@playwright/test";
+import { eq } from "drizzle-orm";
+import { subscription } from "../../apps/server/src/db/schema.ts";
+import { DAY_MS } from "../../apps/server/src/time.ts";
 import { openLink } from "../../tests/e2e/links.ts";
 import { openSettings } from "../../tests/e2e/settings.ts";
 import { startCloudE2EServer } from "../server/test/e2e-cloud.ts";
@@ -41,8 +44,8 @@ async function onboard(page: Page, workspaceName: string, first = true) {
   } else {
     await expect(page.getByRole("button", { name: /How did you find Dinghy/ })).toHaveCount(0);
   }
-  // Early signup creates the workspace at once, and paid signup goes on to Stripe.
-  await page.getByRole("button", { name: /^(Create workspace|Continue to payment)$/ }).click();
+  // Early signup creates the workspace at once, and with billing on, it goes on to Stripe.
+  await page.getByRole("button", { name: /^(Create workspace|Start free trial)$/ }).click();
 }
 
 async function signUp(page: Page, server: Server, workspaceName: string) {
@@ -87,16 +90,77 @@ test.describe("with billing on", () => {
     await server.stop();
   });
 
-  test("sign up, pay on Checkout, and land in the inbox @smoke", async ({ page }) => {
+  test("sign up, start the free trial, and land in the inbox @smoke", async ({ page }) => {
     await signUp(page, server, "Harbor Shop");
     const { sessionId, workspaceId } = await onCheckout(page, server);
 
     // Stripe sends the browser back before its webhook arrives.
     await page.goto(`${server.apiOrigin}/billing/return?workspace=${workspaceId}`);
-    await expect(page.getByText("Waiting for Stripe to confirm your payment...")).toBeVisible();
-    await server.completeCheckout(sessionId);
+    await expect(page.getByText("This takes a few seconds.")).toBeVisible();
+    await server.startTrial(sessionId);
     await expect(page.getByRole("heading", { name: "Harbor Shop" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
+
+    await openSettings(page, "Billing");
+    const plan = page.getByRole("region", { name: "Cloud", exact: true });
+    await expect(plan).toContainText("14 days left");
+    await expect(plan).toContainText("Add a payment method to keep the chat on your site");
+    await expect(plan).toContainText("Then 5 GB");
+    await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
+    await plan.getByRole("button", { name: "Add a payment method" }).click();
+    await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
+
+    // The first payment gives the plan's storage and an invoice, also on a page that is open.
+    const streaming = page.waitForResponse((response) => response.url().includes("/stream"));
+    await page.goto(`${server.apiOrigin}/settings/billing?workspace=${workspaceId}`);
+    await streaming;
+    await expect(page.getByText("0 MB of 1 GB")).toBeVisible();
+    await server.payTrial(workspaceId);
+    await expect(page.getByText("0 MB of 5 GB")).toBeVisible();
+    await expect(page.getByRole("table")).toContainText("$9");
+  });
+
+  test("a trial's last days ask for a payment method, and an ended trial asks to subscribe", async ({
+    page,
+  }) => {
+    await signUp(page, server, "Last Days");
+    const { sessionId, workspaceId } = await onCheckout(page, server);
+    await server.startTrial(sessionId);
+    const endsIn = (days: number) => {
+      const end = new Date(Date.now() + days * DAY_MS);
+      return server.owner
+        .update(subscription)
+        .set({ trialEndsAt: end, currentPeriodEnd: end })
+        .where(eq(subscription.workspaceId, workspaceId));
+    };
+    const inbox = `${server.apiOrigin}/?workspace=${workspaceId}`;
+    const banner = page.getByRole("status").filter({ hasText: "Your free trial" });
+
+    await endsIn(4);
+    const billing = page.waitForResponse((response) => response.url().endsWith("/billing"));
+    await page.goto(inbox);
+    await billing;
+    await expect(page.getByRole("heading", { name: "Last Days" })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+
+    await endsIn(2);
+    await page.goto(inbox);
+    await expect(banner).toContainText("Your free trial ends on");
+    await openSettings(page, "Billing");
+    await expect(page.getByRole("region", { name: "Cloud", exact: true })).toContainText(
+      "2 days left",
+    );
+    await page.goto(inbox);
+    await banner.getByRole("button", { name: "Add a payment method" }).click();
+    await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
+
+    await server.endSubscription(workspaceId);
+    await server.runLifecycle();
+    await page.goto(inbox);
+    await expect(banner).toContainText("Your free trial has ended");
+    await banner.getByRole("button", { name: "Subscribe" }).click();
+    await page.getByRole("button", { name: "Pay on Stripe" }).click();
+    expect((await onCheckout(page, server)).workspaceId).toBe(workspaceId);
   });
 
   test("a pricing link carries the plan through email, checkout and billing", async ({ page }) => {
@@ -117,7 +181,7 @@ test.describe("with billing on", () => {
     await expect(source).toHaveText("Select an answer");
     await page.getByLabel("Your name").fill("Nora");
     await page.getByLabel("Workspace name").fill("Big Shop");
-    const submit = page.getByRole("button", { name: "Continue to payment" });
+    const submit = page.getByRole("button", { name: "Start free trial" });
     await submit.click();
     await expect(page.getByRole("alert")).toHaveText("Choose how you found Dinghy.");
     await expect(source).toBeFocused();
@@ -178,7 +242,7 @@ test.describe("with billing on", () => {
     const plan = page.getByRole("region", { name: "Cloud Business" });
     await expect(plan).toContainText("$39");
     await expect(plan.getByRole("link", { name: "Contact us" })).toBeVisible();
-    await expect(plan).toContainText("Need more than 50 teammates or 100 GB of storage?");
+    await expect(plan).toContainText("More than 50 teammates or 100 GB?");
     await expect(page.getByText("1 of 50", { exact: true })).toBeVisible();
     await expect(page.getByText("0 MB of 100 GB")).toBeVisible();
     await plan.getByText("Compare Cloud plans").click();
@@ -228,14 +292,18 @@ test.describe("with billing on", () => {
     expect(server.stripe?.subscriptions.get(id ?? "")?.metadata.workspace_id).toBe(workspaceId);
   });
 
-  test("an abandoned Checkout leaves the workspace waiting, with a way back to pay", async ({
+  test("an abandoned Checkout leaves the workspace waiting, with a way back to the trial", async ({
     page,
   }) => {
     await signUp(page, server, "Left Behind");
     await onCheckout(page, server);
     await page.goto(server.apiOrigin);
-    await expect(page.getByRole("heading", { name: "Activate your workspace" })).toBeVisible();
-    await page.getByRole("button", { name: "Pay on Stripe" }).click();
+    await expect(page.getByRole("heading", { name: "Start your free trial" })).toBeVisible();
+    const steps = page.getByRole("region", { name: "How the free trial works" });
+    await expect(steps).toContainText("Your first payment is $9 plus any tax.");
+    await page.getByRole("radio", { name: /Cloud Plus/ }).check();
+    await expect(steps).toContainText("Your first payment is $19 plus any tax.");
+    await page.getByRole("button", { name: "Start free trial" }).click();
     await onCheckout(page, server);
   });
 
@@ -247,7 +315,7 @@ test.describe("with billing on", () => {
     await onboard(page, "Never Paid");
     await onCheckout(page, server);
     await page.goto(server.apiOrigin);
-    await expect(page.getByRole("heading", { name: "Activate your workspace" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start your free trial" })).toBeVisible();
 
     await page.getByRole("button", { name: "Delete workspace" }).click();
     const dialog = page.getByRole("alertdialog");
@@ -262,7 +330,7 @@ test.describe("with billing on", () => {
   test("an unpaid second workspace keeps a way back to the paid one", async ({ page }) => {
     await signUp(page, server, "Paid Shop");
     const { sessionId } = await onCheckout(page, server);
-    await server.completeCheckout(sessionId);
+    await server.startTrial(sessionId);
     await page.goto(server.apiOrigin);
     await expect(page.getByRole("heading", { name: "Paid Shop" })).toBeVisible();
 

@@ -1,7 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { loadConfig } from "../../apps/server/src/config.ts";
-import { captureWidgetInstall } from "./analytics.ts";
+import { captureWorkspaceEvent } from "./analytics.ts";
 import { cloudFromConfig } from "./index.ts";
 
 const BASE = {
@@ -37,7 +37,11 @@ test("records a first widget install against the workspace with no customer deta
   const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
   vi.stubGlobal("fetch", send);
 
-  await captureWidgetInstall({ key: KEY, host: "https://eu.i.posthog.com" }, "workspace-id");
+  await captureWorkspaceEvent(
+    { key: KEY, host: "https://eu.i.posthog.com" },
+    "widget installed",
+    "workspace-id",
+  );
 
   expect(send).toHaveBeenCalledOnce();
   const [url, request] = send.mock.calls[0] ?? [];
@@ -57,6 +61,10 @@ test("reports a rejected widget install event", async () => {
     vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 })),
   );
   await expect(
-    captureWidgetInstall({ key: KEY, host: "https://eu.i.posthog.com" }, "workspace-id"),
+    captureWorkspaceEvent(
+      { key: KEY, host: "https://eu.i.posthog.com" },
+      "widget installed",
+      "workspace-id",
+    ),
   ).rejects.toThrow("503");
 });

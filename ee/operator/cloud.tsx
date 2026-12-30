@@ -102,7 +102,8 @@ function Overview({
   const trend = { days, now };
   const today = revenue?.at(-1);
   const monthlyOn = new Map(revenue?.map(({ day, plans }) => [day, usd(totalUsd(plans))]));
-  const unpaid = teams.filter((team) => team.paidAt === null).length;
+  const unpaid = teams.filter((team) => team.activatedAt === null).length;
+  const trials = teams.filter((team) => team.trialing).length;
   const link = (filter: CustomerFilter, text: string) => (
     <p className="stat-note">
       <button type="button" className="text-button" onClick={() => onCustomers(filter)}>
@@ -127,6 +128,7 @@ function Overview({
           <p className="stat-value">{count(now.subscriptions)}</p>
           <FreeNote teams={teams} />
           <Trend {...trend} value={(day) => day.subscriptions} />
+          {trials > 0 && link("trial", plural(trials, "cloudTrialOne", "cloudTrialMany"))}
           {unpaid > 0 && link("unpaid", plural(unpaid, "cloudUnpaidOne", "cloudUnpaidMany"))}
         </Stat>
         <Stat title="cloudAnswering">

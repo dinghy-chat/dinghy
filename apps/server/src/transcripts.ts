@@ -21,6 +21,7 @@ import {
   conversationVisitor,
   filename,
   isChat,
+  isNotOutbound,
   joinVisitor,
   type MessageAuthor,
   messageAuthors,
@@ -51,14 +52,23 @@ export const TRANSCRIPT_DELAY_MS = 5 * MINUTE_MS;
 // The newest messages up to this number that also fit in an email. The chat link has the rest.
 const TRANSCRIPT_MESSAGES = 100;
 
-/** The chat messages of a conversation after a position, as a transcript holds them. */
-const transcriptRange = (workspaceId: string, conversationId: string, after: bigint | null) =>
+/**
+ * The chat messages of a conversation after a position, as a transcript holds them. A free trial's
+ * transcript leaves out outbound messages, which it may not send by email.
+ */
+const transcriptRange = (
+  workspaceId: string,
+  conversationId: string,
+  after: bigint | null,
+  isFromTrial = false,
+) =>
   and(
     eq(message.workspaceId, workspaceId),
     eq(message.conversationId, conversationId),
     after === null ? undefined : gt(message.seq, after),
     isChat(),
     isNull(message.deletedAt),
+    isFromTrial ? isNotOutbound() : undefined,
   );
 
 /** How many messages a range has, its last one, and whether someone on the team wrote in it. */
@@ -193,6 +203,7 @@ export async function transcriptPlan(
   visitorId: string,
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
+  isFromTrial: boolean,
 ): Promise<AlertPlan | null> {
   const { workspaceId, conversationId, messageId, eventSeq } = row;
   const [state] = await tx
@@ -212,7 +223,7 @@ export async function transcriptPlan(
   if (await emailStopped(tx, workspaceId, state.email)) return null;
   if ((await sentToday(tx, workspaceId, visitorId)).length >= VISITOR_EMAILS_PER_DAY) return null;
   const after = state.fromClose ? state.sentSeq : null;
-  const range = transcriptRange(workspaceId, conversationId, after);
+  const range = transcriptRange(workspaceId, conversationId, after, isFromTrial);
   const stats = await rangeStats(tx, range);
   if (state.fromClose && !stats.replied) return null;
   // The key share lock makes an edit wait until this transcript's range is recorded, as for a reply

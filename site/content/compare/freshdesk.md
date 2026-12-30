@@ -47,7 +47,7 @@ Before you switch, check where the history lives. Dinghy can import Freshdesk ti
 | Email tickets | No. Dinghy can email a reply the visitor hasn't read, if they gave their address | Included |
 | AI | None built in. Bring your own agent, no AI fee | 500 Freddy AI Agent sessions once per account, then $49 per 100 sessions |
 | Self-hosting | Free, open source | Not possible |
-| Free trial | None | 14 days |
+| Free trial | 14 days, no card | 14 days |
 
 Freshdesk Omni prices are from [Freshdesk Omni's pricing page](https://www.freshworks.com/freshdesk/omni/pricing/), per agent billed annually. Plain [Freshdesk](https://www.freshworks.com/freshdesk/pricing/) starts at $19 an agent a month billed annually, and Freshworks describes that Growth plan as service over email. Its [Free Program](https://support.freshdesk.com/support/solutions/articles/50000010099-explore-freshdesk-free-plan) covers up to 2 agents free for 6 months. [Freshchat's pricing page](https://www.freshworks.com/live-chat-software/pricing/) lists Growth at $19 an agent a month billed annually. More detail on the [Freshdesk pricing page](/compare/freshdesk-pricing). [All the prices side by side](/compare/).
 

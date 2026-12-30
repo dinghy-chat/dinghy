@@ -46,14 +46,16 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
           {
             workspaceId: customer.id,
             plan: "plus",
-            paidAt: daysAgo(3),
+            activatedAt: daysAgo(3),
+            firstPaidAt: daysAgo(3),
             stripeCustomerId: "cus_pier",
             status: "active",
           },
           {
             workspaceId: free.id,
             plan: "cloud",
-            paidAt: daysAgo(2),
+            activatedAt: daysAgo(2),
+            firstPaidAt: daysAgo(2),
             stripeCustomerId: "cus_free",
             status: "active",
           },
@@ -130,7 +132,7 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
       "https://dashboard.stripe.com/customers/cus_pier",
     );
 
-    await page.getByRole("button", { name: "1 signup has not paid" }).click();
+    await page.getByRole("button", { name: "1 signup has not started" }).click();
     await expect(page).toHaveURL(/\/cloud\/customers\?/);
     await expect(page.getByText("Harbor Coffee")).toBeVisible();
     await expect(page.getByText("East Pier")).toBeHidden();

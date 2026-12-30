@@ -202,6 +202,8 @@ A missing value, or one that is not text, a number or a yes or no, is empty. Sin
 | `expiresIn` | How long each message waits for the visitor after its send time, such as `"7d"`. 30 days after it is sent by default |
 | `emailIfUnread` | A duration. An `on_reply` message still unread that long after it is sent goes in a conversation, and out by email to a visitor with an email address |
 
+In a Dinghy Cloud free trial, `sendEmail: true` and `emailIfUnread` answer 403 `first_payment_required` until the first payment.
+
 With `emailIfUnread`, the on-site message comes first, and the email only reaches someone who did not see it. A visitor with no email address keeps the message on the site.
 
 ## Rules

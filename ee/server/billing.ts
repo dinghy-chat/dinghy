@@ -1,11 +1,17 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 
 import { z } from "@hono/zod-openapi";
-import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 import type { Logger } from "pino";
 import type { Config } from "../../apps/server/src/config.ts";
-import { stripeEvent, subscription, workspace } from "../../apps/server/src/db/schema.ts";
-import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import {
+  operator,
+  stripeEvent,
+  subscription,
+  workspace,
+  workspaceMember,
+} from "../../apps/server/src/db/schema.ts";
+import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { noLive, OPERATORS, type Signals } from "../../apps/server/src/live.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
 import { forgetWidgetWorkspaces } from "../../apps/server/src/workspaces.ts";
@@ -18,6 +24,7 @@ import {
   stripeList,
   stripePrice,
   stripeSubscription,
+  stripeSubscriptionDetails,
 } from "./stripe.ts";
 
 export interface BillingKeys {
@@ -134,6 +141,28 @@ export function createBilling(
     );
   }
 
+  /**
+   * A subscription's price and the payment method Stripe charges for it: its own first, then the
+   * customer's default. Null when there is none, as in a trial that asked for no card.
+   */
+  async function fetchPayment(subscriptionId: string) {
+    const found = stripeSubscriptionDetails.parse(
+      await stripe(
+        "GET",
+        `/v1/subscriptions/${encodeURIComponent(subscriptionId)}` +
+          "?expand[]=default_payment_method" +
+          "&expand[]=customer.invoice_settings.default_payment_method",
+      ),
+    );
+    return {
+      price: found.items.data[0]?.price,
+      method:
+        found.default_payment_method ??
+        found.customer.invoice_settings?.default_payment_method ??
+        null,
+    };
+  }
+
   /** Cancels at once, with no refund. The key makes a retried cancel the same request. */
   function cancelSubscription(id: string): Promise<unknown> {
     return stripe(
@@ -226,6 +255,8 @@ export function createBilling(
           .select({
             revision: subscription.revision,
             subscriptionId: subscription.stripeSubscriptionId,
+            firstPaidAt: subscription.firstPaidAt,
+            trialEndsAt: subscription.trialEndsAt,
           })
           .from(subscription)
           .where(eq(subscription.workspaceId, workspaceId));
@@ -234,6 +265,8 @@ export function createBilling(
           deleted: found?.deletedAt != null,
           revision: row?.revision ?? null,
           subscriptionId: row?.subscriptionId ?? null,
+          hasPaid: row?.firstPaidAt != null,
+          hadTrial: row?.trialEndsAt != null,
         };
       });
       // Applied already, or no such workspace here.
@@ -243,6 +276,16 @@ export function createBilling(
       if (current.metadata?.workspace_id !== workspaceId) {
         logger.warn({ workspaceId }, "a Stripe subscription names another workspace");
         return;
+      }
+      // A trial's own events may be late, so before a first payment Stripe's list says if there was one.
+      const mayHideTrial =
+        PAID.has(current.status) && current.trial_end == null && !seen.hasPaid && !seen.hadTrial;
+      const trialEnd = mayHideTrial
+        ? await pastTrialEnd(current.customer)
+        : (current.trial_end ?? null);
+      // The account used its trial, even if this event comes after the trial or the workspace ended.
+      if (trialEnd !== null) {
+        await closeTrial(claimedBy(workspaceId));
       }
       if (seen.deleted) {
         // A Checkout paid as the workspace was deleted. Nothing may charge for it.
@@ -257,6 +300,14 @@ export function createBilling(
         seen.subscriptionId !== null &&
         seen.subscriptionId !== current.id &&
         ENDED.has(current.status);
+      // Without a trial, Checkout turns the subscription active only once the payment cleared. A
+      // trial's limits hold until money arrives, so there a $0 invoice is no payment.
+      // Stripe may collect it and end the subscription before Dinghy looks, and it still counts.
+      const paysFirst =
+        !seen.hasPaid &&
+        (trialEnd === null && !seen.hadTrial
+          ? PAID.has(current.status)
+          : current.status !== "trialing" && (await hasPayment(current.id)));
       await billing.beforeCommit?.();
       const periodEnd =
         current.cancel_at ??
@@ -275,11 +326,14 @@ export function createBilling(
         status: current.status,
         currentPeriodEnd: periodEnd === undefined ? null : new Date(periodEnd * 1000),
         cancelAtPeriodEnd: (current.cancel_at_period_end ?? false) || current.cancel_at != null,
+        // A trial of the past stays on record when a subscription without one replaces it.
+        ...(trialEnd !== null && { trialEndsAt: new Date(trialEnd * 1000) }),
+        ...(paysFirst && { firstPaidAt: at }),
         // A payment ends a failure and a read-only time. A repeated failure keeps the first time.
         ...(PAID.has(current.status)
           ? {
               ...(plan && { plan }),
-              paidAt: sql`coalesce(${subscription.paidAt}, ${at.toISOString()}::timestamptz)`,
+              activatedAt: sql`coalesce(${subscription.activatedAt}, ${at.toISOString()}::timestamptz)`,
               paymentFailedAt: null,
               readOnlyAt: null,
             }
@@ -305,7 +359,9 @@ export function createBilling(
         const [before] = await tx
           .select({
             plan: subscription.plan,
-            paidAt: subscription.paidAt,
+            activatedAt: subscription.activatedAt,
+            trialEndsAt: subscription.trialEndsAt,
+            firstPaidAt: subscription.firstPaidAt,
             paymentFailedAt: subscription.paymentFailedAt,
             readOnlyAt: subscription.readOnlyAt,
             cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
@@ -321,7 +377,7 @@ export function createBilling(
                 .values({
                   workspaceId,
                   ...state,
-                  paidAt: PAID.has(current.status) ? at : null,
+                  activatedAt: PAID.has(current.status) ? at : null,
                   paymentFailedAt: FAILING.has(current.status) ? at : null,
                   readOnlyAt: null,
                   revision: 1,
@@ -339,9 +395,9 @@ export function createBilling(
                 )
                 .returning({ revision: subscription.revision });
         if (written.length === 0) tx.rollback();
-        const emails = billingEmails(before, state, at);
+        const emails = billingEmails(before, { ...state, paysFirst }, at);
         if (
-          before?.paidAt != null &&
+          before?.activatedAt != null &&
           !before.readOnlyAt &&
           PAID.has(current.status) &&
           plan &&
@@ -356,6 +412,25 @@ export function createBilling(
           }
         }
         await queueEmails(tx, workspaceId, emails);
+        if (paysFirst) {
+          // The trial is for new accounts, so an owner who pays gets none for a next workspace.
+          await closeTrial(
+            inArray(
+              operator.id,
+              tx
+                .select({ id: workspaceMember.operatorId })
+                .from(workspaceMember)
+                .where(
+                  and(
+                    eq(workspaceMember.workspaceId, workspaceId),
+                    eq(workspaceMember.role, "owner"),
+                    isNull(workspaceMember.removedAt),
+                  ),
+                ),
+            ),
+            tx,
+          );
+        }
         if (PAID.has(current.status)) {
           await tx
             .update(workspace)
@@ -396,6 +471,146 @@ export function createBilling(
         source?.coupon ? [{ code: promotion?.code ?? null, coupon: source.coupon }] : [],
       ),
     };
+  }
+
+  /**
+   * Whether Stripe collected money for the subscription. It is active from the trial's last moment,
+   * about an hour before its first charge, and a coupon can settle an invoice with none. So neither
+   * the status nor a paid invoice says this.
+   */
+  async function hasPayment(subscriptionId: string): Promise<boolean> {
+    const { data } = z
+      .object({ data: z.array(z.object({ amount_paid: z.number().int() })) })
+      .parse(
+        await stripe(
+          "GET",
+          `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=paid&limit=100`,
+        ),
+      );
+    return data.some((invoice) => invoice.amount_paid > 0);
+  }
+
+  /** The accounts can start no trial after this. */
+  async function closeTrial(which: SQL | undefined, tx: Database | Transaction = db) {
+    await tx
+      .update(operator)
+      .set({ trialClosedAt: now() })
+      .where(and(isNull(operator.trialClosedAt), which));
+  }
+
+  /** The account whose trial claim is at the workspace, or just left it. */
+  const claimedBy = (workspaceId: string) =>
+    or(eq(operator.trialWorkspaceId, workspaceId), eq(operator.trialMovedFrom, workspaceId));
+
+  /**
+   * Closes the trial that a deleted workspace used, before its billing row goes. A late event about
+   * it then finds no workspace, and would leave the account a second trial.
+   */
+  async function closeDeletedTrial(workspaceId: string): Promise<void> {
+    if (await hadService(workspaceId, { leaves: false })) await closeTrial(claimedBy(workspaceId));
+  }
+
+  /** A customer's subscriptions, with the canceled ones. */
+  async function everySubscription(customerId: string) {
+    return stripeList.parse(
+      await stripe(
+        "GET",
+        `/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=100`,
+      ),
+    ).data;
+  }
+
+  /** When a trial of the customer ended, or null when it never had one. */
+  async function pastTrialEnd(customerId: string): Promise<number | null> {
+    const subscriptions = await everySubscription(customerId);
+    return subscriptions.find((one) => one.trial_end != null)?.trial_end ?? null;
+  }
+
+  /**
+   * Whether Stripe ever turned on a subscription for the workspace, canceled ones included, because
+   * the webhook that says so may be late. `leaves` first closes its open Checkouts.
+   */
+  async function hadService(workspaceId: string, { leaves }: { leaves: boolean }) {
+    const [row] = await withWorkspace(db, workspaceId, (tx) =>
+      tx
+        .select({ customerId: subscription.stripeCustomerId })
+        .from(subscription)
+        .where(eq(subscription.workspaceId, workspaceId)),
+    );
+    if (row === undefined || (await customerGone(row.customerId))) return false;
+    if (leaves) await expireOpen(row.customerId);
+    return (await everySubscription(row.customerId)).some(
+      (one) => one.status !== "incomplete" && one.status !== "incomplete_expired",
+    );
+  }
+
+  /**
+   * Claims the account's one free trial for this workspace, before its Checkout. The claim first
+   * names the new workspace and the one it leaves, and only then closes the old one's Checkouts. A
+   * Checkout under way there finds the claim gone and closes itself, so two cannot both start a
+   * trial. A move that stopped halfway is finished by the next claim, whichever workspace asks.
+   */
+  async function claimTrial(operatorId: string, workspaceId: string): Promise<boolean> {
+    const account = eq(operator.id, operatorId);
+    for (let attempt = 0; attempt < MAX_APPLY_ATTEMPTS; attempt++) {
+      const [found] = await db
+        .select({
+          holder: operator.trialWorkspaceId,
+          movedFrom: operator.trialMovedFrom,
+          closedAt: operator.trialClosedAt,
+        })
+        .from(operator)
+        .where(account);
+      if (found === undefined || found.closedAt !== null) return false;
+      const { holder, movedFrom } = found;
+      if (movedFrom !== null) {
+        if (await hadService(movedFrom, { leaves: true })) {
+          await closeTrial(account);
+          return false;
+        }
+        await db
+          .update(operator)
+          .set({ trialMovedFrom: null })
+          .where(and(account, eq(operator.trialMovedFrom, movedFrom)));
+      } else if (holder === workspaceId) {
+        if (!(await hadService(workspaceId, { leaves: false }))) return true;
+        await closeTrial(account);
+        return false;
+      } else {
+        await db
+          .update(operator)
+          .set({ trialWorkspaceId: workspaceId, trialMovedFrom: holder })
+          .where(
+            and(
+              account,
+              isNull(operator.trialMovedFrom),
+              holder === null
+                ? isNull(operator.trialWorkspaceId)
+                : eq(operator.trialWorkspaceId, holder),
+            ),
+          );
+      }
+    }
+    throw new Error("The free trial kept moving between workspaces");
+  }
+
+  /**
+   * Whether the claim is still here and open, once a Checkout with the trial exists. A claim that
+   * came back may have closed on the way, and one on the move has not checked the other workspace.
+   */
+  async function holdsTrial(operatorId: string, workspaceId: string): Promise<boolean> {
+    const [found] = await db
+      .select({ id: operator.id })
+      .from(operator)
+      .where(
+        and(
+          eq(operator.id, operatorId),
+          eq(operator.trialWorkspaceId, workspaceId),
+          isNull(operator.trialMovedFrom),
+          isNull(operator.trialClosedAt),
+        ),
+      );
+    return found !== undefined;
   }
 
   // Only an expired session is safely abandoned. An open one can be in use in another tab.
@@ -477,10 +692,16 @@ export function createBilling(
   return {
     stripe,
     abandonedCheckout,
+    claimTrial,
+    holdsTrial,
+    closeDeletedTrial,
+    hasPayment,
     planNotice,
     fetchSubscription,
+    fetchPayment,
     now,
     expireCheckout,
+    expireOpen,
     listSubscriptions,
     settleSubscriptions,
     apply,

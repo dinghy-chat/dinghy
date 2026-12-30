@@ -5,7 +5,7 @@ import { type Database, readSlowly } from "../../apps/server/src/db/tenant.ts";
 import { firstReplies } from "../../apps/server/src/first-replies.ts";
 import type { Setup } from "../../apps/server/src/setup.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../apps/server/src/time.ts";
-import { PLANS } from "../plans.ts";
+import { PLANS, TRIAL_STORAGE_GB } from "../plans.ts";
 import { type Customer, CustomerRow, type Day, type Issue } from "./admin-report.ts";
 import { billingState } from "./lifecycle.ts";
 import { BYTES_PER_GB } from "./limits.ts";
@@ -40,7 +40,8 @@ async function customer(
           and kind='payment_recovered' and sent_at>=${since}) as recovered,
         exists(select from lifecycle_email where workspace_id=${id}
           and kind='up' and sent_at>=${since}) as upgraded,
-        s.plan, s.stripe_customer_id as stripe, s.status, s.paid_at as "paidAt",
+        s.plan, s.stripe_customer_id as stripe, s.status, s.paid_at as "activatedAt",
+        s.trial_ends_at as "trialEndsAt", s.first_paid_at as "firstPaidAt",
         s.payment_failed_at as "paymentFailedAt", s.read_only_at as "readOnlyAt",
         coalesce(s.cancel_at_period_end,false) as "cancelAtPeriodEnd", s.current_period_end as "currentPeriodEnd",
         l.founder_workspace_id as founder, l.founder_conversation_id as conversation,
@@ -99,41 +100,44 @@ async function customer(
     return result && CustomerRow.parse(result);
   });
   if (!row) return;
-  const billing = billingState(row.active, row.paidAt ? row : null, now);
-  const paying =
-    row.paidAt !== null &&
-    ["active", "ending", "payment_failed"].includes(billing.state) &&
+  const billing = billingState(row.active, row.activatedAt ? row : null, now);
+  const hasService =
+    row.activatedAt !== null &&
+    ["trial", "active", "ending", "payment_failed"].includes(billing.state) &&
     !(
       billing.state === "ending" &&
       billing.date !== null &&
       Date.parse(billing.date) <= now.getTime()
     );
+  const paying = hasService && row.firstPaidAt !== null;
+  const trialing = hasService && !paying;
   const plan = PLANS[row.plan ?? "cloud"];
+  const storageGB = trialing ? TRIAL_STORAGE_GB : plan.storageGB;
   const late =
-    paying &&
+    hasService &&
     !row.installed &&
-    row.paidAt !== null &&
-    now.getTime() - row.paidAt.getTime() >= INSTALL_DELAY_MS;
+    row.activatedAt !== null &&
+    now.getTime() - row.activatedAt.getTime() >= INSTALL_DELAY_MS;
   // Check install hints within the same concurrency limit, after releasing the transaction.
   // The hourly totals need no hints.
   const check = late && row.hasSite && setup ? await setup.check(id, undefined) : undefined;
   const refused = check !== undefined && check !== "bad_origin" && check.refused.length > 0;
   const silent =
-    paying &&
+    hasService &&
     row.regular &&
     row.lastLoad !== null &&
     now.getTime() - row.lastLoad.getTime() >= SILENT_MS;
   const storage = row.bytes / BYTES_PER_GB;
   const full =
-    paying &&
-    (storage >= plan.storageGB * CAPACITY_WARNING || row.members + row.invites >= plan.operators);
+    hasService &&
+    (storage >= storageGB * CAPACITY_WARNING || row.members + row.invites >= plan.operators);
   const problems: (Issue | false)[] = [
     billing.state === "payment_failed" && "payment_failed",
-    paying && row.waiting > 0 && "waiting",
+    hasService && row.waiting > 0 && "waiting",
     silent && "quiet",
     late && "setup",
-    paying && row.suspended && "suspended",
-    paying && row.cancelAtPeriodEnd && "ending",
+    hasService && row.suspended && "suspended",
+    hasService && row.cancelAtPeriodEnd && "ending",
     full && "limit",
   ];
   return {
@@ -141,6 +145,7 @@ async function customer(
     id,
     billing,
     paying,
+    trialing,
     late,
     refused,
     silent,

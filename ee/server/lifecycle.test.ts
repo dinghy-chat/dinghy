@@ -377,7 +377,9 @@ beforeEach(() => {
 describe("the rules", () => {
   const base: LifecycleRow = {
     status: "active",
-    paidAt: new Date(0),
+    activatedAt: new Date(0),
+    trialEndsAt: null,
+    firstPaidAt: new Date(0),
     paymentFailedAt: null,
     readOnlyAt: null,
     currentPeriodEnd: null,
@@ -413,7 +415,7 @@ describe("the rules", () => {
   });
 
   test("a signup that never paid never goes read-only", () => {
-    expect(nextStep({ ...base, paidAt: null, status: "incomplete_expired" }, now)).toBeNull();
+    expect(nextStep({ ...base, activatedAt: null, status: "incomplete_expired" }, now)).toBeNull();
   });
 
   test("each step comes at its time", () => {
@@ -429,13 +431,19 @@ describe("the rules", () => {
 
   test("a Stripe change queues the emails of what changed, and nothing for a repeat", () => {
     const before = {
-      paidAt: ago(40),
+      activatedAt: ago(40),
+      firstPaidAt: ago(40),
       paymentFailedAt: null,
       readOnlyAt: null,
       cancelAtPeriodEnd: false,
       currentPeriodEnd: null,
     };
-    const paid = { status: "active", cancelAtPeriodEnd: false, currentPeriodEnd: null };
+    const paid = {
+      status: "active",
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      paysFirst: false,
+    };
     const kinds = (emails: { kind: string }[]) => emails.map((email) => email.kind);
     expect(kinds(billingEmails(undefined, paid, now))).toEqual([
       "ready",
@@ -505,6 +513,7 @@ describe("the HTML version of a lifecycle email", () => {
       payUntil: new Date(),
       deleteOn: new Date(),
       endsOn: null,
+      unpaidTrialEndsOn: null,
     });
     const install = "https://app.dinghy.chat/settings/install?workspace=1&x=2";
     // The plain text keeps the address after the words.
@@ -1013,7 +1022,7 @@ describe("the subscription lifecycle", () => {
       await owner.insert(subscription).values({
         workspaceId: keys.id,
         stripeCustomerId: `cus_row_${n}`,
-        paidAt: new Date(clock.getTime() - 60 * DAY_MS),
+        activatedAt: new Date(clock.getTime() - 60 * DAY_MS),
         ...row,
       });
     };
@@ -1027,6 +1036,32 @@ describe("the subscription lifecycle", () => {
     await insert(4, { status: "canceled" });
     await lifecycle({ batch: 2 });
     expect((await row(id(4)))?.readOnlyAt).toEqual(clock);
+  });
+
+  test("trials that stay unpaid never fill the batch ahead of a row that is due", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+    for (const n of [1, 2, 3]) {
+      await owner.insert(workspace).values({ ...workspaceKeys(), id: id(n), name: `Row ${n}` });
+      stripe.customers.push(`cus_unpaid_${n}`);
+      await owner.insert(subscription).values({
+        workspaceId: id(n),
+        stripeCustomerId: `cus_unpaid_${n}`,
+        activatedAt: new Date(clock.getTime() - 60 * DAY_MS),
+        // The first two are trials that ended, and a check of them changes nothing.
+        ...(n === 3
+          ? { status: "canceled" }
+          : {
+              status: "active",
+              stripeSubscriptionId: `sub_unpaid_${n}`,
+              trialEndsAt: new Date(clock.getTime() - DAY_MS),
+            }),
+      });
+    }
+    await lifecycle({ batch: 2 });
+    expect((await row(id(3)))?.readOnlyAt).toBeNull();
+    clock = new Date(clock.getTime() + 11 * 60_000);
+    await lifecycle({ batch: 2 });
+    expect((await row(id(3)))?.readOnlyAt).toEqual(clock);
   });
 
   test("an email that reaches one owner is sent, and a bad address never repeats it", async () => {

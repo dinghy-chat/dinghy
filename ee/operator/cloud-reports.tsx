@@ -39,7 +39,7 @@ function Sources({
           head={[t("cloudSource"), t("cloudSignups"), t("cloudPaid")]}
           rows={rows.map(([name, teams]) => ({
             key: name,
-            cells: [name, teams.length, teams.filter((team) => team.paidAt !== null).length],
+            cells: [name, teams.length, teams.filter((team) => team.firstPaidAt !== null).length],
           }))}
         />
       )}
@@ -48,18 +48,20 @@ function Sources({
 }
 
 export function Growth({ report: { teams, at } }: { report: CloudReport }) {
-  /** The time from the first payment to a moment, or null when either did not happen. */
-  const sincePaid = (team: Customer, moment: string | null) =>
-    team.paidAt === null || moment === null ? null : Date.parse(moment) - Date.parse(team.paidAt);
-  const hasPaidFor = (team: Customer, ms: number) => (sincePaid(team, at) ?? -1) >= ms;
+  /** The time from the start of service to a moment, or null when either did not happen. */
+  const sinceStart = (team: Customer, moment: string | null) =>
+    team.activatedAt === null || moment === null
+      ? null
+      : Date.parse(moment) - Date.parse(team.activatedAt);
+  const startedBefore = (team: Customer, ms: number) => (sinceStart(team, at) ?? -1) >= ms;
   const inWeekOne = (team: Customer, moment: string | null) => {
-    const after = sincePaid(team, moment);
+    const after = sinceStart(team, moment);
     return after !== null && after >= 0 && after < WEEK_MS;
   };
-  const paidWeek = teams.filter((team) => hasPaidFor(team, WEEK_MS));
-  const total = paidWeek.length;
-  const replied = paidWeek.filter((team) => inWeekOne(team, team.firstReply));
-  const paidMonth = replied.filter((team) => hasPaidFor(team, 4 * WEEK_MS));
+  const firstWeek = teams.filter((team) => startedBefore(team, WEEK_MS));
+  const total = firstWeek.length;
+  const replied = firstWeek.filter((team) => inWeekOne(team, team.firstReply));
+  const firstMonth = replied.filter((team) => startedBefore(team, 4 * WEEK_MS));
   return (
     <>
       <Card title="cloudFirstWeek" hint={t("cloudFirstWeekHint")}>
@@ -70,19 +72,19 @@ export function Growth({ report: { teams, at } }: { report: CloudReport }) {
             rows={[
               {
                 label: t("cloudWeekInstalled"),
-                count: paidWeek.filter((team) => inWeekOne(team, team.installed)).length,
+                count: firstWeek.filter((team) => inWeekOne(team, team.installed)).length,
                 total,
               },
               {
                 label: t("cloudWeekChat"),
-                count: paidWeek.filter((team) => inWeekOne(team, team.firstChat)).length,
+                count: firstWeek.filter((team) => inWeekOne(team, team.firstChat)).length,
                 total,
               },
               { label: t("cloudWeekReply"), count: replied.length, total },
               {
                 label: t("cloudWeekFour"),
-                count: paidMonth.filter((team) => team.returned).length,
-                total: paidMonth.length,
+                count: firstMonth.filter((team) => team.returned).length,
+                total: firstMonth.length,
               },
             ]}
           />
@@ -125,7 +127,7 @@ export function Revenue({
   days: RevenueDay[] | null;
 }) {
   const paying = teams.filter((team) => team.paying);
-  const ended = teams.filter((team) => team.paidAt !== null && !team.paying);
+  const ended = teams.filter((team) => team.firstPaidAt !== null && !team.paying);
   const leaving = [...paying.filter((team) => team.cancelAtPeriodEnd), ...ended];
   const recovered = teams.filter((team) => team.recovered).length;
   const upgraded = teams.filter((team) => team.upgraded).length;

@@ -308,7 +308,7 @@ To stop the request, do one of these:
 
 A cancel signs out every session that never passed the check, and no new request can start for 7 days. Dinghy also emails you to secure your email account, because someone else may read it.
 
-If nobody else can stop the request, the screen sends you to a manual review instead. On Dinghy Cloud, write to the address it shows, with your last invoice number and the last 4 digits of the card that pays for Dinghy. On your own server, ask its admin to run `chat two-factor-reset <email>`, as [Self-hosting](self-hosting.md#common-commands) shows.
+If nobody else can stop the request, the screen sends you to a manual review instead. On Dinghy Cloud, write to the address it shows, with your last invoice number and the last 4 digits of the card that pays for Dinghy. In a free trial, send the name of your workspace instead. On your own server, ask its admin to run `chat two-factor-reset <email>`, as [Self-hosting](self-hosting.md#common-commands) shows.
 
 ### Reset a teammate's two-step sign-in
 
@@ -493,13 +493,28 @@ Owners can check usage in **Settings > Billing**. Admins can check it in **Setti
 
 This applies to Dinghy Cloud only. A self-hosted server has no billing.
 
-Choose a plan when you name your workspace. Dinghy opens Stripe Checkout. The workspace opens once Stripe confirms payment. Only an owner pays. A member who opens an unpaid workspace sees that it waits for an owner. The subscription renews each month.
+### Free trial
 
-An owner has a **Billing** page in **Settings**. It shows the plan, its price and its state, such as the date it renews, then the usage, the card that pays, and the recent invoices. **View** opens an invoice on Stripe, with its PDF. Select **Compare Cloud plans** to see all three prices and limits. Select **Change plan** to choose a new plan in Stripe. Upgrades take effect after payment. Stripe shows the charge for the rest of the billing period before you confirm. Downgrades take effect at the next renewal. Select **Manage billing** to change the card or cancel. If you switch to a smaller plan, existing members and files stay. You can invite people or upload files only when they fit the new limits. When you leave Stripe, you come back to the Billing page. A canceled subscription keeps the workspace working until the end of the month you paid for, and the owners get an email 3 days before that end.
+A new account gets one free trial of 14 days, on any plan. No credit card is required. If you already pay for a workspace, a new one starts with a payment. The trial starts when you select **Start free trial** and finish the Stripe page. **Settings > Billing** shows the day it ends.
+
+To keep the chat after the trial, select **Add a payment method** in **Billing** before that day. 3 days before the trial ends, the owners get an email if there is no payment method yet, and a banner above the inbox reminds them until they add one. Your first payment is then on the day the trial ends. If you add none, the subscription ends, Stripe charges nothing, and the workspace becomes read-only, as below.
+
+Until the first payment succeeds, the workspace has these limits:
+
+- **Files.** 1 GB, on every plan.
+- **Emails to visitors.** 100 a day, for replies and transcripts. A transcript leaves out outbound messages. When they are used up, a banner in the inbox says when the next replies go out. Nothing is lost, and visitors see every reply in the chat at once.
+- **Emails you write first.** None. Campaigns and outbound messages show in the chat on your site. **Also send by email** and **Email if unread after** unlock after the first payment.
+- **Invites.** 10 emails a day.
+
+### Plans and payment
+
+Choose a plan when you name your workspace. Dinghy opens Stripe Checkout. The workspace opens once Stripe confirms the trial or the payment. Only an owner can do this. A member who opens a workspace that has not started sees that it waits for an owner. The subscription renews each month.
+
+An owner has a **Billing** page in **Settings**. It shows the plan, its price and its state, such as the date it renews, then the usage, the card that pays, and the recent invoices. **View** opens an invoice on Stripe, with its PDF. Select **Compare Cloud plans** to see all three prices and limits. Select **Change plan** to choose a new plan in Stripe. Upgrades take effect after payment. Stripe shows the charge for the rest of the billing period before you confirm. Downgrades take effect at the next renewal. Select **Manage billing** to change the card or cancel. If you switch to a smaller plan, existing members and files stay. You can invite people or upload files only when they fit the new limits. When you leave Stripe, you come back to the Billing page. A canceled subscription keeps the workspace working until the end of the trial or the month you paid for, and the owners get an email 3 days before that end.
 
 If a payment fails, the workspace keeps working for 7 days, and the owners get emails about it. A banner asks the owner to update the card. If no payment succeeds in those 7 days, Dinghy ends the subscription.
 
-When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After the 90 days, Dinghy deletes the workspace and its data.
+When the subscription ends, the workspace becomes read-only for 90 days. The chat widget is off, and nobody can reply to visitors. Your team can still sign in, read the conversations and download an export. The owners get an email 30 days and 7 days before the deletion. To keep the workspace, an owner selects **Restart subscription** in the banner above the inbox, and pays again through Stripe. After a free trial with no payment, the button is **Subscribe**. After the 90 days, Dinghy deletes the workspace and its data.
 
 Deleting a workspace yourself ends its subscription that day, with no refund.
 

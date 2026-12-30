@@ -221,6 +221,8 @@ Subscribe the Stripe webhook to `subscription_schedule.created` and `subscriptio
 
 Dinghy Cloud schedules one reminder 24 hours after a workspace is created on a paid plan. Each verified creator gets at most one across workspaces. The worker skips completed payments and waits for open Stripe sessions to expire. Owners can enable extra tips in **Settings > Notifications** for their workspace. The switch starts off. Unsubscribing stops all onboarding tips for that workspace. Optional messages have a two-day gap per person across workspaces. The worker skips tips more than a day late and checks billing, unsubscribe choices and support conversations before sending. To pause tips on an email reply, route support mail into the configured welcome workspace. Messages that stay outside Dinghy cannot pause a tip.
 
+A new operator gets one free trial of 14 days. `operator.trial_workspace_id` holds the workspace whose Checkout can start it, and `trial_moved_from` the one it left, until that one's open Checkouts are closed. A Checkout made meanwhile finds the claim gone and closes itself. `operator.trial_closed_at` is set when it starts, or when a workspace that the operator owns first pays, and no trial can start after that. Stripe cancels a trial that ends with no payment method. 3 days before, the worker asks Stripe if there is one, and emails the owners if not. `subscription.paid_at` is when a workspace started, and `first_paid_at` is its first real payment, which ends the trial's limits. Stripe charges about an hour after a trial ends, and a coupon can settle an invoice for $0, so the worker checks with Stripe until an invoice collected money. The trial's emails of the day are counted on the `subscription` row, so the limit holds when Valkey is down or a conversation is deleted. In both portal configurations, set `trial_update_behavior` to `continue_trial`, so a plan change does not end the trial and charge at once.
+
 A signed webhook makes Dinghy fetch the current subscription from Stripe. Its paid price selects the workspace's limits. Checkout requests and unpaid changes cannot grant more capacity. Existing workspaces start on Cloud with 5 GB. A smaller plan blocks new writes above its limits without removing members or deleting files.
 
 The welcome chat needs two more cloud settings, and is off unless both are set. A self-hosted install leaves them unset.
@@ -238,7 +240,7 @@ Set `CLOUD_ADMIN_OPERATOR_ID` on the web and worker roles to the UUID of one Clo
 
 After the second step, **Admin** in the account menu opens the page inside the app, at `/cloud`. The server checks the account and session on every request to `/v1/operator/cloud-admin`. Workspace roles never grant access. The report has no customer messages or visitor details, and the page has no write controls. Session replay leaves the page out. Stripe and inbox links require their own access.
 
-The database lookup returns workspace IDs only. The app enters each workspace separately for a read-only summary. The list excludes deleted workspaces, free accounts and the configured support workspace. A pending signup counts in conversion, and the payment grace period counts as subscribed.
+The database lookup returns workspace IDs only. The app enters each workspace separately for a read-only summary. The list excludes deleted workspaces, free accounts and the configured support workspace. A pending signup counts in conversion, and the payment grace period counts as subscribed. A free trial has its own count, and does not count as a customer until its first payment.
 
 Monthly revenue comes from Stripe on each load: the invoices paid and refunds made in the last 150 days, and every subscription. The Stripe key needs read access to **Invoices**, **Subscriptions** and **Charges and Refunds**. An invoice counts at its month's price, after discounts and before tax, from its payment until the next one or the end of the subscription. A plan change in the middle of a month counts at the new plan's full price. A month refunded in full never counts. **Money received** is the invoices paid in the period less the refunds made in it, before tax and Stripe fees. When Stripe does not answer, the page says so and shows no amounts, and the rest of the report still loads.
 
@@ -253,7 +255,7 @@ Dinghy Cloud's admins hear about signups and billing in a Telegram group with to
 - `TELEGRAM_BOT_TOKEN`: the bot that posts. It can come from a file in `DINGHY_SECRETS_DIR`.
 - `TELEGRAM_CHAT_ID`: the group, such as `-1006098886410`.
 - `TELEGRAM_TOPIC_SIGNUPS`: the topic for new workspaces, a widget's first site and new operators.
-- `TELEGRAM_TOPIC_BILLING`: the topic for payments, cancellations, read-only workspaces and deletions. Each comes from a lifecycle email when the worker sends it. Delivery is best effort: a notice can be lost, and rarely posted twice.
+- `TELEGRAM_TOPIC_BILLING`: the topic for free trials, payments, cancellations, read-only workspaces and deletions. Each comes from a lifecycle email when the worker sends it. Delivery is best effort: a notice can be lost, and rarely posted twice.
 
 A topic left unset, or set to `1`, posts to the group's General topic. A notice that Telegram refuses or that times out is logged and dropped, and never fails a request or the worker.
 

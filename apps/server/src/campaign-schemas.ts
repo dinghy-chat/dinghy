@@ -433,6 +433,7 @@ export const CAMPAIGN_REFUSALS = {
   },
   send_as_member_required: SEND_REFUSALS.send_as_member_required,
   send_email_required: SEND_REFUSALS.send_email_required,
+  first_payment_required: SEND_REFUSALS.first_payment_required,
   send_mode_required: SEND_REFUSALS.send_mode_required,
   unknown_member: SEND_REFUSALS.unknown_member,
 } as const;

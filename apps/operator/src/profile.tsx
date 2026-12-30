@@ -50,7 +50,16 @@ function ThemeChoice() {
  * own: it passes to a teammate, or goes with the account when nobody else is in it. The Profile
  * page shows it, and so does every screen an operator can land on without a workspace.
  */
-export function DeleteAccount({ me, onDeleted }: { me: Me; onDeleted(): void }) {
+export function DeleteAccount({
+  me,
+  onDeleted,
+  isQuiet = false,
+}: {
+  me: Me;
+  onDeleted(): void;
+  /** A plain text button, for a screen whose main action is another one. */
+  isQuiet?: boolean;
+}) {
   // A link sent to the account confirms, or the operator types their email.
   const emailAvailable = me.deleteConfirmation === "email";
   const owned = me.workspaces.filter((one) => one.soleOwner);
@@ -85,7 +94,7 @@ export function DeleteAccount({ me, onDeleted }: { me: Me; onDeleted(): void }) 
     <>
       <button
         type="button"
-        className="pill danger-soft"
+        className={isQuiet ? "text-button" : "pill danger-soft"}
         onClick={() => {
           setTyped("");
           setSent(false);
@@ -93,7 +102,7 @@ export function DeleteAccount({ me, onDeleted }: { me: Me; onDeleted(): void }) 
           setOpen(true);
         }}
       >
-        <Icon name="trash" size={17} />
+        {!isQuiet && <Icon name="trash" size={17} />}
         {t("deleteAccountOpen")}
       </button>
       {open && (

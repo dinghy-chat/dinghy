@@ -104,12 +104,15 @@ export function DeliveryFields({
   presentation,
   delivery,
   isPage,
+  isTrial,
   onPresentation,
   onChange,
 }: {
   presentation: Presentation;
   delivery: Delivery;
   isPage: boolean;
+  /** Locks the email settings until the first payment. One that is on can still be turned off. */
+  isTrial: boolean;
   onPresentation(presentation: Presentation): void;
   onChange(delivery: Delivery): void;
 }) {
@@ -132,14 +135,16 @@ export function DeliveryFields({
       <div className="setting-row setting-switch">
         <Switch
           label={t("campaignSendEmail")}
-          hint={t("campaignSendEmailHelp")}
+          hint={t(isTrial ? "campaignEmailInTrial" : "campaignSendEmailHelp")}
+          disabled={isTrial && !delivery.sendEmail}
           checked={delivery.sendEmail}
           onChange={(sendEmail) => onChange({ ...delivery, sendEmail })}
         />
       </div>
       <DurationField
         label={t("campaignEmailIfUnread")}
-        hint={t("campaignEmailIfUnreadHelp")}
+        hint={t(isTrial ? "campaignEmailInTrial" : "campaignEmailIfUnreadHelp")}
+        disabled={isTrial && delivery.emailIfUnread === undefined}
         value={delivery.emailIfUnread}
         onChange={(emailIfUnread) => onChange(withPart(delivery, "emailIfUnread", emailIfUnread))}
       />
