@@ -18,7 +18,7 @@ Email and S3 storage are optional. Dinghy has no license check. New installs sha
 On a new Linux server, run:
 
 ```sh
-git clone -b v0.105.0 https://github.com/dinghy-chat/dinghy.git
+git clone -b v0.106.0 https://github.com/dinghy-chat/dinghy.git
 cd dinghy
 sudo ./install.sh
 ```
@@ -42,7 +42,7 @@ If you ran it with `sudo`, and your user is not in the `docker` group, put `sudo
 This one line does the same on a new server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.105.0/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.106.0/install.sh | sudo bash
 ```
 
 ## Install it by hand
@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.105.0/install
 Use this if you already run Docker. Get the files first, and run every later command in this folder:
 
 ```sh
-git clone -b v0.105.0 https://github.com/dinghy-chat/dinghy.git
+git clone -b v0.106.0 https://github.com/dinghy-chat/dinghy.git
 cd dinghy
 ```
 
@@ -135,6 +135,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `BACKUP_HEARTBEAT_URL` | An address that `chat backup` pings after each backup that worked, such as a [healthchecks.io](https://healthchecks.io) check, so a monitor tells you when a night has none. Optional |
 | `INBOUND_EMAIL_DOMAIN`, `INBOUND_EMAIL_SECRET` | Let visitors answer reply emails and transcripts by email. Optional. The domain needs a receiver: this secret, the Shipmail settings, or both. See [Replies by email](replies-by-email.md) |
 | `SHIPMAIL_API_KEY`, `SHIPMAIL_WEBHOOK_SECRET`, `SHIPMAIL_MAILBOX_ID` | Receive those answers through a Shipmail webhook. Optional, and set all three or none. See [Replies by email](replies-by-email.md) |
+| `HELP_DOMAIN` | A domain whose every subdomain reaches this server, such as `help.example.com`. Optional. Each [help center](help-center.md#your-own-server) then has an address such as `acme.help.example.com`. Without it, a help center is at `PUBLIC_URL/help/acme`, or on the team's own domain |
 | `UPLOADS_ORIGIN` | A separate origin for images and files that visitors and operators send, such as `https://files.example.com`. Optional. See below. `IMAGES_ORIGIN`, its old name, still works |
 | `TRUSTED_PROXY_HOPS` | See below |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, `error` or `silent` |
@@ -166,7 +167,7 @@ Telegram must reach `PUBLIC_URL` over `https`, so this needs a domain. Use this 
 Images and files come from visitors you do not know. Dinghy re-encodes each image, serves every other file only as a download, and sends both with headers that stop scripts, but a second origin adds one more wall: nothing served there can ever act as the app. Dinghy does not scan files for viruses. To use one:
 
 1. Point a second hostname at this server, such as `files.example.com`. A different registrable domain, such as `example-files.com`, is stronger still, because it shares no cookies with your site.
-2. Have your proxy pass it to the app, like your main domain. The bundled Caddy serves only `CHAT_DOMAIN`, so this needs your own proxy (see below).
+2. With your own proxy, pass it to the app like your main domain (see below). The bundled Caddy already does, and gets the certificate on the first visit.
 3. Set `UPLOADS_ORIGIN=https://files.example.com` in `.env`, and run `docker compose up -d`.
 
 Image and file links then use that origin, with the same short-lived signed URLs. It answers only the file route and the public images, and the app's own origin stops serving them. Every image goes out with `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff` and `Content-Disposition: inline`, and only as PNG, JPEG or WebP, never as HTML or SVG. Every other file goes out with the same two headers, `Content-Disposition: attachment` and `Content-Type: application/octet-stream`, so a browser saves it and never shows it. A host site with a Content Security Policy must allow the new origin in `img-src` for the widget's images, and in `connect-src`, as the widget fetches a file to save it.
@@ -364,13 +365,13 @@ To move to the latest release, run this in the `dinghy` folder:
 sudo ./upgrade.sh
 ```
 
-It shows what each release in between needs from you and asks before it goes on. It downloads the new image before it stops anything, starts the new release, and prints the commands to go back. For a release that is not the latest, add its number, such as `sudo ./upgrade.sh v0.105.0`. It stops and changes nothing if you edited a file that belongs to the release, so put changes to `compose.yaml` in `compose.override.yaml`.
+It shows what each release in between needs from you and asks before it goes on. It downloads the new image before it stops anything, starts the new release, and prints the commands to go back. For a release that is not the latest, add its number, such as `sudo ./upgrade.sh v0.106.0`. It stops and changes nothing if you edited a file that belongs to the release, so put changes to `compose.yaml` in `compose.override.yaml`.
 
 An older release does not have this script. If your folder has no `upgrade.sh`, read [the changelog](../CHANGELOG.md) and upgrade by hand once:
 
 ```sh
 git fetch --tags
-git switch --detach v0.105.0   # the release you want
+git switch --detach v0.106.0   # the release you want
 docker compose up -d --wait
 ```
 
@@ -407,7 +408,7 @@ Messages, conversations and settings changed since that backup are lost, so do i
 Most releases do not change the Postgres major version. If one does, the release notes say so, and Postgres refuses to start on the old data until you run this, so the app cannot come up on an empty database.
 
 ```sh
-git switch --detach v0.105.0   # the release that moved Postgres
+git switch --detach v0.106.0   # the release that moved Postgres
 scripts/upgrade-postgres.sh
 ```
 

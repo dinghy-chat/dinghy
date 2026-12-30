@@ -1,4 +1,5 @@
 // What the public demo's settings show: a workspace that uses each feature.
+import { DEFAULT_HELP_DESIGN } from "../../../packages/widget/src/help-design.ts";
 import { WIDGET_DEFAULTS } from "../../../packages/widget/src/shared.ts";
 import { DAY_MS } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
@@ -9,6 +10,8 @@ import type {
   Automations,
   BlockedVisitor,
   BusinessHoursSettings,
+  HelpCategory,
+  HelpCenterOverview,
   ImportedContact,
   ImportedConversation,
   ImportedMessage,
@@ -72,41 +75,122 @@ export const appearance: OperatorAppearance = {
   hasArticles: true,
 };
 
+const HELP_URL = `https://help.${new URL(harbor.SITE).hostname.replace(/^www\./, "")}`;
+const category = (name: string, description: string): HelpCategory => ({
+  id: newId(),
+  locale: "en",
+  groupId: newId(),
+  parentId: null,
+  name,
+  description,
+  url: HELP_URL,
+});
+const orders = category("Orders and delivery", "Delivery times, tracking and damaged parcels.");
+const coffee = category("Coffee and subscriptions", "Grind sizes, subscriptions and wholesale.");
+export const helpCenter: HelpCenterOverview = {
+  center: {
+    name: harbor.WORKSPACE_NAME,
+    slug: "harbor-house",
+    isPublic: true,
+    isIndexed: true,
+    defaultLocale: "en",
+    url: HELP_URL,
+    defaultUrl: "https://harbor-house.dinghy.help",
+    domain: {
+      hostname: new URL(HELP_URL).hostname,
+      isVerified: true,
+      records: [
+        { type: "TXT", name: `_dinghy.${new URL(HELP_URL).hostname}`, value: "dinghy-demo" },
+        { type: "CNAME", name: new URL(HELP_URL).hostname, value: "dinghy-demo.dinghy.help" },
+      ],
+    },
+    folderUrl: null,
+    formerOrigin: null,
+    design: {
+      ...DEFAULT_HELP_DESIGN,
+      icons: { [orders.groupId]: "truck", [coffee.groupId]: "coffee" },
+    },
+    headerImageUrl: null,
+  },
+  suggested: {
+    slug: "harbor-house",
+    name: harbor.WORKSPACE_NAME,
+    url: "https://harbor-house.dinghy.help",
+    defaultLocale: "en",
+  },
+  categories: [orders, coffee],
+  oldPages: 0,
+};
+/** The searches of its readers that found nothing. */
+export const helpSearches = [
+  { query: "decaf", locale: "en", times: 9, lastAt: ago(1) },
+  { query: "gift card", locale: "en", times: 6, lastAt: ago(3) },
+  { query: "invoice", locale: "en", times: 4, lastAt: ago(8) },
+];
+
+const inEnglish = { locale: "en", description: "" };
 export const articles: Article[] = [
   {
     title: "How long does delivery take?",
     body: "We roast on Mondays and Thursdays and ship within 1 business day.\n\n- **US:** 2 to 4 days\n- **Canada:** 4 to 7 days\n- **UK, EU and Australia:** 5 to 10 days\n\nYou get a tracking link by email when your parcel leaves.",
     days: 12,
+    category: orders,
+    helped: 41,
+    notHelped: 3,
   },
   {
     title: "Pause, skip or change your subscription",
     body: "Go to **Account**, then **Subscription**.\n\n1. **Skip next bag** moves your next delivery to the one after.\n2. **Pause** stops it for 1 to 8 weeks.\n3. **Change coffee** applies from your next bag.\n\nYou pay nothing while it's paused.",
     days: 30,
+    category: coffee,
+    helped: 33,
+    notHelped: 4,
   },
   {
     title: "Which grind size do I need?",
     body: "- **Espresso:** fine\n- **Moka pot:** fine, a little coarser than espresso\n- **V60 and pour-over:** medium-fine, like table salt\n- **French press:** coarse, like sea salt\n\nIf it tastes sour, go finer. If it tastes bitter, go coarser.",
     days: 41,
+    category: coffee,
+    helped: 27,
+    notHelped: 2,
   },
   {
     title: "Wholesale: prices and minimum order",
     body: "Wholesale starts at 10 kg a month. Harbor House Espresso is $18.50 per kg, or $16.00 per kg from 20 kg.\n\nShipping is free. You can change the amount each month.",
     days: 55,
+    category: coffee,
+    helped: 8,
+    notHelped: 0,
   },
   {
     title: "My parcel arrived damaged",
     body: "Send us a photo of the box in the chat. We ship a new bag with the next roast, and you keep the old one.",
     days: 58,
+    category: orders,
+    helped: 12,
+    notHelped: 1,
   },
-].map(({ title, body, days }) => ({
+].map(({ title, body, days, category: { id: categoryId }, helped, notHelped }) => ({
+  ...inEnglish,
   id: newId(),
+  groupId: newId(),
+  categoryId,
   title,
   body,
+  url: HELP_URL,
+  helped,
+  notHelped,
   publishedAt: ago(days),
   updatedAt: ago(days / 2),
 }));
 articles.push({
+  ...inEnglish,
   id: newId(),
+  groupId: newId(),
+  categoryId: null,
+  url: null,
+  helped: 0,
+  notHelped: 0,
   title: "Coffee gifts for your team",
   body: "We pack 10 or more gift boxes with a card from you.",
   publishedAt: null,

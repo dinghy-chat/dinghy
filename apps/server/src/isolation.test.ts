@@ -34,6 +34,12 @@ import {
   draftReply,
   emailStop,
   event,
+  helpCenter,
+  helpCollection,
+  helpDeleted,
+  helpImage,
+  helpMiss,
+  helpOldPage,
   importedContact,
   importedConversation,
   importedFile,
@@ -692,6 +698,122 @@ const IMPORT_ATTACKS: Record<string, Attack> = {
 
 const articleRow = (id: string) => owner.select().from(article).where(eq(article.id, id));
 
+/** A help center in the other workspace, with a secret in each of its tables. */
+async function helpCenterIn(b: NewWorkspace) {
+  const mine = { workspaceId: b.id };
+  const id = randomUUID();
+  await owner
+    .insert(helpCenter)
+    .values({ ...mine, slug: `b-${id.slice(0, 8)}`, name: "their help secret", isPublic: true })
+    .onConflictDoNothing();
+  await owner.insert(helpCollection).values({ ...mine, id, name: "their help secret" });
+  await owner.insert(helpImage).values({
+    ...mine,
+    id,
+    storageKey: `${b.id}/help-${id}`,
+    contentType: "image/webp",
+    byteSize: 6,
+    width: 1,
+    height: 1,
+  });
+  await owner.insert(helpMiss).values({ ...mine, locale: "en", query: `their help secret ${id}` });
+  await owner.insert(helpOldPage).values({
+    ...mine,
+    path: `/${id}`,
+    title: "their help secret",
+    problems: ["text"],
+    checkedAt: new Date(),
+  });
+  await owner
+    .insert(helpDeleted)
+    .values({ ...mine, sourceId: `crisp:their:${id}`, path: "/their-help-secret/" });
+  const read = async () => ({
+    center: await owner.select().from(helpCenter).where(eq(helpCenter.workspaceId, b.id)),
+    categories: await owner
+      .select()
+      .from(helpCollection)
+      .where(eq(helpCollection.workspaceId, b.id))
+      .orderBy(helpCollection.id),
+    images: await owner.select().from(helpImage).where(eq(helpImage.workspaceId, b.id)),
+    pages: await owner
+      .select()
+      .from(helpOldPage)
+      .where(eq(helpOldPage.workspaceId, b.id))
+      .orderBy(helpOldPage.path),
+    deleted: await owner
+      .select()
+      .from(helpDeleted)
+      .where(eq(helpDeleted.workspaceId, b.id))
+      .orderBy(helpDeleted.sourceId),
+  });
+  return { id, read };
+}
+
+/** Reads a list of the help center: refused in the other workspace, and without its rows in this one. */
+const helpListAttack =
+  (path: string): Attack =>
+  async ({ operator: as, withKey, anna, a, b, keyA }) => {
+    await helpCenterIn(b);
+    expect((await as(anna, "GET", inWorkspace(b.id, path))).status).toBe(404);
+    expect((await withKey(keyA.token, "GET", inWorkspace(b.id, path))).ok).toBe(false);
+    const own = await as(anna, "GET", inWorkspace(a.id, path));
+    expect(own.status).toBe(200);
+    expect(await own.text()).not.toContain("their help secret");
+  };
+/** Writes to the other workspace's help center, which must stay as it was. */
+const helpWriteAttack =
+  (method: string, path: string, body?: unknown): Attack =>
+  async ({ operator: as, anna, b }) => {
+    const { read } = await helpCenterIn(b);
+    const before = await read();
+    expect((await as(anna, method, inWorkspace(b.id, path), body)).status).toBe(404);
+    expect(await read()).toEqual(before);
+  };
+
+const HELP_CENTER = "/v1/operator/workspaces/:workspaceId/help-center";
+const HELP_ATTACKS: Record<string, Attack> = {
+  [`GET ${HELP_CENTER}`]: helpListAttack("/help-center"),
+  [`GET ${HELP_CENTER}/searches`]: helpListAttack("/help-center/searches"),
+  [`GET ${HELP_CENTER}/old-pages`]: helpListAttack("/help-center/old-pages"),
+  [`GET ${HELP_CENTER}/preview`]: helpListAttack("/help-center/preview"),
+  [`GET ${HELP_CENTER}/articles/:articleId/images`]: async (world) => {
+    const { articleB } = world;
+    await refusedInBoth(world, "GET", `/help-center/articles/${articleB.id}/images`, () =>
+      articleRow(articleB.id),
+    );
+  },
+  [`PATCH ${HELP_CENTER}`]: helpWriteAttack("PATCH", "/help-center", { name: "Crossed" }),
+  [`POST ${HELP_CENTER}/categories`]: helpWriteAttack("POST", "/help-center/categories", {
+    name: "Crossed",
+    locale: "en",
+  }),
+  [`POST ${HELP_CENTER}/domain/check`]: helpWriteAttack("POST", "/help-center/domain/check"),
+  [`POST ${HELP_CENTER}/old-pages/check`]: helpWriteAttack("POST", "/help-center/old-pages/check"),
+  [`POST ${HELP_CENTER}/images`]: helpWriteAttack("POST", "/help-center/images"),
+  [`PATCH ${HELP_CENTER}/categories/:categoryId`]: async (world) => {
+    const { id, read } = await helpCenterIn(world.b);
+    await refusedInBoth(world, "PATCH", `/help-center/categories/${id}`, read, { name: "Crossed" });
+  },
+  [`DELETE ${HELP_CENTER}/categories/:categoryId`]: async (world) => {
+    const { id, read } = await helpCenterIn(world.b);
+    await refusedInBoth(world, "DELETE", `/help-center/categories/${id}`, read);
+  },
+  [`PUT ${HELP_CENTER}/order`]: async ({ operator: as, anna, a, b }) => {
+    const { id, read } = await helpCenterIn(b);
+    const before = await read();
+    const body = { kind: "categories", ids: [randomUUID(), id] };
+    expect((await as(anna, "PUT", inWorkspace(b.id, "/help-center/order"), body)).status).toBe(404);
+    await as(anna, "PUT", inWorkspace(a.id, "/help-center/order"), body);
+    expect(await read()).toEqual(before);
+  },
+  "GET /v1/widget/:key/article-images/:imageId": async ({ widget, a, b }) => {
+    // Anyone may read an image, with the key of the workspace that has it.
+    const { id } = await helpCenterIn(b);
+    const path = `article-images/${id}`;
+    expect((await widget(a.publicKey, "GET", path, null, SITE_A)).status).toBe(404);
+  },
+};
+
 /** The routes of help articles, automations, the email address, the history and the update check. */
 const SUPPORT_ATTACKS: Record<string, Attack> = {
   "GET /v1/operator/workspaces/:workspaceId/articles": async (world) => {
@@ -824,6 +946,7 @@ const SUPPORT_ATTACKS: Record<string, Attack> = {
 };
 
 const ATTACKS: Record<string, Attack> = {
+  ...HELP_ATTACKS,
   ...SUPPORT_ATTACKS,
   ...CAMPAIGN_ATTACKS,
   ...IMPORT_ATTACKS,

@@ -3,7 +3,7 @@ title: A lightweight self-hosted Chatwoot alternative | Dinghy
 nav: Dinghy vs Chatwoot
 description: Compare Dinghy and Chatwoot for self-hosted website chat. See what each runs, which channels it supports, and how to try Dinghy.
 date: 2026-11-08
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 6
 card: Website chat, self-hosting and other support channels
@@ -25,7 +25,7 @@ prices: 1 person = $0 | 3 people = $57 | 5 people = $95
 ## Pick Chatwoot if
 
 - The same people answer email, WhatsApp, Facebook or Telegram.
-- You need a public help center, or automation rules you build yourself.
+- You need automation rules you build yourself.
 - You want a built-in AI assistant.
 - You are 1 or 2 people, and 500 conversations a month is enough. Its Hacker plan is free.
 
@@ -61,7 +61,6 @@ See [Chatwoot’s pricing page](https://www.chatwoot.com/pricing/) or [all price
 ## What Chatwoot does that Dinghy doesn't
 
 - Lots of channels in one inbox: WhatsApp, Facebook, Telegram, and email sent from your own address. Dinghy takes forwarded email and answers from its own address.
-- A public help center. Dinghy's help articles show in the chat only.
 - Custom automation rules. Dinghy can assign conversations in turn, label them by page and alert you about long waits.
 - Captain, a built-in AI assistant.
 

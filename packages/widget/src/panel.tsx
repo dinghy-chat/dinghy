@@ -155,6 +155,8 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .topic:hover{background:var(--fog)}
 .help h2{margin:0 0 4px;font-size:18px;line-height:24px;overflow-wrap:anywhere}
 .help .msg{max-width:100%;padding:0;border-radius:0;background:none;box-shadow:none}
+.help .msg :is(h2,h3,h4,h5,h6){margin:20px 0 0;font-size:15px}.help img{max-width:100%;height:auto;border-radius:10px}
+.help .callout{padding:8px 12px;border-radius:10px;background:rgb(127 127 127/.14)}.help .table{overflow-x:auto}.help table{border-collapse:collapse}.help :is(th,td){padding:6px 8px;border:1px solid var(--line);text-align:start}
 .help .retry{align-self:center}.help .jump{position:absolute;bottom:16px;left:50%;translate:-50%}
 @media (prefers-reduced-motion:no-preference){.preview{animation:rise .2s ease-out}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}

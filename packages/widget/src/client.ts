@@ -1,3 +1,4 @@
+import type { ArticleNode } from "./article-markdown.ts";
 import { uploadBody } from "./compose.ts";
 import type { Quote } from "./quote.ts";
 import type { Locale, OutboundButton, OutboundShow, PageContext, Rating } from "./shared.ts";
@@ -246,15 +247,15 @@ export function createClient(
     rate: (token: string, messageId: string, rating: Rating) =>
       post("ratings", token, { messageId, rating }),
     /** The help articles, or with a search the best matches first. The token is as for presence. */
-    articles: async (token: string | null, search: string) =>
+    articles: async (token: string | null, search: string, locale: string) =>
       (
         await call<{ articles: ArticleTitle[] }>(
-          search === "" ? "articles" : `articles?q=${encodeURIComponent(search)}`,
+          `articles?locale=${locale}${search && `&q=${encodeURIComponent(search)}`}`,
           token,
         )
       ).articles,
     article: (token: string | null, id: string) =>
-      call<ArticleTitle & { body: string }>(`articles/${id}`, token),
+      call<ArticleTitle & { content: ArticleNode[] }>(`articles/${id}`, token),
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
     readOutbound: (token: string, id: string) => post(`outbound-messages/${id}/read`, token),

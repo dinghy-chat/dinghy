@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { answer, SNIPPET, say, visitor } from "./chat.ts";
+import { answer, messageAction, SNIPPET, say, visitor } from "./chat.ts";
 import { showStatus } from "./filters.ts";
 import { signedIn } from "./links.ts";
 import { openSettings } from "./settings.ts";
@@ -21,14 +21,6 @@ test.afterAll(async () => {
 test.beforeEach(async () => {
   await server.closeConversations();
 });
-
-/** Opens the "…" beside the operator app's bubble that holds this text, and picks an item. */
-async function messageAction(page: Page, text: string, item: string, row = ".bubble-row") {
-  const bubble = page.locator(row, { hasText: text });
-  await bubble.hover();
-  await bubble.getByRole("button", { name: "Message actions" }).click();
-  await page.getByRole("menuitem", { name: item, exact: true }).click();
-}
 
 test("an operator quotes the visitor, and the visitor quotes the operator back", async ({
   browser,
@@ -413,7 +405,7 @@ test("a member saves a reply in Settings, and / inserts it; @ mentions a teammat
   const insert = alice.getByRole("button", { name: "Insert a saved reply" });
   await reply.fill("Keep my draft.");
   await insert.click();
-  const search = alice.getByRole("combobox", { name: "Search shortcuts and reply text" });
+  const search = alice.getByRole("combobox", { name: "Search saved replies and help articles" });
   await search.fill("30 days");
   await expect(alice.getByRole("option", { name: /refund/ })).toBeVisible();
   await search.press("Escape");

@@ -23,6 +23,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { HelpDesign } from "../../../../packages/widget/src/help-design.ts";
 import {
   ARTICLE_BODY_MAX,
   ARTICLE_TITLE_MAX,
@@ -2080,19 +2081,110 @@ export const conversationLabel = pgTable(
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
-/** A help article, which visitors search and read in the widget once it is published. */
+/** A language of the help center, such as `en` or `pt-br`, as its addresses write it. */
+const helpLocale = () => text("locale").notNull().default("en");
+
+/**
+ * The team's public help center. A workspace has a row once an owner sets it up. `hostname` is the
+ * team's own domain, which serves the pages once DNS proves that the team controls it.
+ */
+export const helpCenter = pgTable(
+  "help_center",
+  {
+    workspaceId: ownedByWorkspace().primaryKey(),
+    // The name in the default address, such as `acme`.
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    isPublic: boolean("is_public").notNull().default(false),
+    // Off keeps search engines away from every page.
+    isIndexed: boolean("is_indexed").notNull().default(true),
+    defaultLocale: text("default_locale").notNull().default("en"),
+    hostname: text("hostname"),
+    // What the TXT record that proves the domain holds.
+    hostnameToken: text("hostname_token"),
+    hostnameVerifiedAt: timestamp("hostname_verified_at", { withTimezone: true }),
+    // The address of a subfolder on the team's own site that forwards here, such as
+    // https://acme.com/help.
+    folderUrl: text("folder_url"),
+    // The old tool's own address for this help center, such as https://acme.crisp.help.
+    formerOrigin: text("former_origin"),
+    // How the pages look, where the team changed it. `readDesign` adds the rest.
+    design: jsonb("design").$type<Partial<HelpDesign>>().notNull().default({}),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("help_center_slug_key").on(table.slug),
+    // Anyone may ask for a domain. Only one workspace can prove it.
+    uniqueIndex("help_center_hostname_key")
+      .on(table.hostname)
+      .where(sql`${table.hostnameVerifiedAt} is not null`),
+    index("help_center_claim_idx").on(table.hostname),
+  ],
+);
+
+/** What an article and a collection share: a language, an address and where an import found them. */
+const helpEntry = () => ({
+  locale: helpLocale(),
+  // The same in each translation.
+  groupId: uuid("group_id").notNull().defaultRandom(),
+  position: integer("position").notNull().default(0),
+  // The short ID at the end of the address, such as `1fkjw73`. An address with another title before
+  // it still finds the page.
+  code: text("code"),
+  // The page's address, with no domain. It never changes once the page was public.
+  path: text("path"),
+  // The tool and its ID for this page, such as `crisp:<website>:en:orders/refunds.md`.
+  sourceId: text("source_id"),
+  // A hash of what the last import wrote. When the page no longer matches, the team edited it here.
+  importedHash: text("imported_hash"),
+});
+
+/** A category of help articles in one language, or a section of a category. */
+export const helpCollection = pgTable(
+  "help_collection",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    ...helpEntry(),
+    // Null for a category. A section names its category.
+    parentId: uuid("parent_id"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "help_collection_parent_fk",
+      columns: [table.workspaceId, table.parentId],
+      foreignColumns: [table.workspaceId, table.id],
+    }).onDelete("cascade"),
+    unique("help_collection_group_key").on(table.workspaceId, table.groupId, table.locale),
+    unique("help_collection_path_key").on(table.workspaceId, table.path),
+    unique("help_collection_source_key").on(table.workspaceId, table.sourceId),
+    index("help_collection_code_idx").on(table.workspaceId, table.code),
+    index("help_collection_parent_idx").on(table.workspaceId, table.parentId),
+  ],
+);
+
+/** A help article in one language, which visitors read in the widget and on the help center. */
 export const article = pgTable(
   "article",
   {
     workspaceId: ownedByWorkspace(),
     id: id(),
+    ...helpEntry(),
+    collectionId: uuid("collection_id"),
     title: text("title").notNull(),
-    // Markdown, as in a message.
+    // One or two sentences for search engines and lists.
+    description: text("description").notNull().default(""),
+    // Markdown, with the article marks of article-markdown.ts.
     body: text("body").notNull(),
     // Null while it is a draft, which only the team sees.
     publishedAt: timestamp("published_at", { withTimezone: true }),
-    // `simple` because articles can be in any language. A workspace has few enough articles that
-    // its search reads them all, so this has no index of its own.
+    // `simple` because articles can be in any language.
     search: tsvector("search")
       .notNull()
       .generatedAlwaysAs(
@@ -2103,6 +2195,16 @@ export const article = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "article_collection_fk",
+      columns: [table.workspaceId, table.collectionId],
+      foreignColumns: [helpCollection.workspaceId, helpCollection.id],
+    }),
+    unique("article_group_key").on(table.workspaceId, table.groupId, table.locale),
+    unique("article_path_key").on(table.workspaceId, table.path),
+    unique("article_source_key").on(table.workspaceId, table.sourceId),
+    index("article_code_idx").on(table.workspaceId, table.code),
+    index("article_collection_idx").on(table.workspaceId, table.collectionId),
     check(
       "article_title_length",
       sql`char_length(${table.title}) between 1 and ${sql.raw(String(ARTICLE_TITLE_MAX))}`,
@@ -2111,6 +2213,126 @@ export const article = pgTable(
       "article_body_length",
       sql`char_length(${table.body}) between 1 and ${sql.raw(String(ARTICLE_BODY_MAX))}`,
     ),
+  ],
+);
+
+/** An old address that forwards to a page of the help center, or to another site. */
+export const helpRedirect = pgTable(
+  "help_redirect",
+  {
+    workspaceId: ownedByWorkspace(),
+    path: text("path").notNull(),
+    target: text("target").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.workspaceId, table.path] })],
+);
+
+/** An image of the help articles. An article names it as `image:<id>`. Anyone may read it. */
+export const helpImage = pgTable(
+  "help_image",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    storageKey: text("storage_key").notNull(),
+    contentType: text("content_type").notNull(),
+    byteSize: bigint("byte_size", { mode: "number" }).notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    // Where an import found it, so the next import does not store it again.
+    sourceUrl: text("source_url"),
+    createdAt: createdAt(),
+    // When the worker looked whether an article shows it, a day after it came.
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    unique("help_image_source_key").on(table.workspaceId, table.sourceUrl),
+    index("help_image_bytes_idx").on(table.workspaceId, table.byteSize),
+    index("help_image_unchecked_idx").on(table.createdAt).where(sql`${table.checkedAt} is null`),
+  ],
+);
+
+/** The imported articles and categories that the team deleted here. The next import leaves them out. */
+export const helpDeleted = pgTable(
+  "help_deleted",
+  {
+    workspaceId: ownedByWorkspace(),
+    sourceId: text("source_id").notNull(),
+    // Its address, because a page can have another ID in the old tool by then.
+    path: text("path"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.sourceId] }),
+    index("help_deleted_path_idx").on(table.workspaceId, table.path),
+  ],
+);
+
+/** How many readers an article helped, and how many it did not. */
+export const articleVote = pgTable(
+  "article_vote",
+  {
+    workspaceId: ownedByWorkspace(),
+    articleId: uuid("article_id").notNull(),
+    helped: integer("helped").notNull().default(0),
+    notHelped: integer("not_helped").notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.articleId] }),
+    foreignKey({
+      name: "article_vote_article_fk",
+      columns: [table.workspaceId, table.articleId],
+      foreignColumns: [article.workspaceId, article.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+/** A search that found no article, and how many times. */
+export const helpMiss = pgTable(
+  "help_miss",
+  {
+    workspaceId: ownedByWorkspace(),
+    locale: text("locale").notNull(),
+    query: text("query").notNull(),
+    times: integer("times").notNull().default(1),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.locale, table.query] }),
+    index("help_miss_last_idx").on(table.workspaceId, table.lastAt),
+  ],
+);
+
+/** What can be wrong with an old address once Dinghy serves it. */
+export const HELP_PAGE_PROBLEMS = [
+  "missing",
+  "unreachable",
+  "address",
+  "title",
+  "language",
+  "headings",
+  "text",
+  "images",
+  "links",
+  "not_forwarded",
+] as const;
+export type HelpPageProblem = (typeof HELP_PAGE_PROBLEMS)[number];
+
+/** An address of the old help center, and how the page Dinghy serves there compares with it. */
+export const helpOldPage = pgTable(
+  "help_old_page",
+  {
+    workspaceId: ownedByWorkspace(),
+    path: text("path").notNull(),
+    title: text("title").notNull(),
+    // Null until the check opened it.
+    problems: text("problems").array().$type<HelpPageProblem[]>(),
+    // When a check last took it, which sets it before the check opens the page.
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.path] }),
+    index("help_old_page_due_idx").on(table.workspaceId).where(sql`${table.problems} is null`),
   ],
 );
 

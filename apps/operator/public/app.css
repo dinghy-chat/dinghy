@@ -2,6 +2,7 @@
 @import "./analytics.css";
 @import "./install.css";
 @import "./import.css";
+@import "./help.css";
 @import "./notifications.css";
 @import "./choice-search.css";
 @import "./schedule.css";
@@ -9643,10 +9644,6 @@ input[list]::-webkit-calendar-picker-indicator {
   display: grid;
   gap: 18px;
   max-width: 720px;
-}
-.article-form .saved-reply-editor .compose-field {
-  min-height: 240px;
-  max-height: max(240px, 50dvh);
 }
 /* Automations: a page and the label its new conversations get, one pair per line. */
 .page-labels {

@@ -5,7 +5,7 @@ import type { App } from "./app.ts";
 import { operatorPicture } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { errorAnswer, INVALID, NOT_FOUND } from "./errors.ts";
-import { PUBLIC_IMAGE_TYPE } from "./uploads.ts";
+import { PUBLIC_IMAGE_TYPE, STORE_FAILED, type Uploads } from "./uploads.ts";
 import { PUBLIC_KEY } from "./workspaces.ts";
 
 /** The address carries the upload's time, so an image can stay in any cache for good. */
@@ -15,6 +15,8 @@ const CACHE_FOREVER = "public, max-age=31536000, immutable";
 export interface ImageUrls {
   logo(publicKey: string, updatedAt: Date | null): string | null;
   picture(operatorId: string, updatedAt: Date | null): string | null;
+  /** An image of a help article, which never changes. */
+  article(publicKey: string, imageId: string): string;
 }
 
 /** Addresses on `origin`: the image origin when there is one, as for every user image. */
@@ -25,6 +27,7 @@ export function imageUrls(origin: string): ImageUrls {
   return {
     logo: (publicKey, updatedAt) => at(`/v1/widget/${publicKey}/logo`, updatedAt),
     picture: (operatorId, updatedAt) => at(`/v1/pictures/${operatorId}`, updatedAt),
+    article: (publicKey, imageId) => `${base}/v1/widget/${publicKey}/article-images/${imageId}`,
   };
 }
 
@@ -57,17 +60,39 @@ const pictureRoute = createRoute({
   },
 });
 
+const articleImageRoute = createRoute({
+  method: "get",
+  path: "/v1/widget/{key}/article-images/{imageId}",
+  summary: "Get an image of a help article. Use the address that the article gives.",
+  request: { params: z.object({ key: z.string(), imageId: z.uuid() }) },
+  responses: {
+    200: {
+      description: "The image. It never changes, so it caches for a year.",
+      content: {
+        "image/*": { schema: z.string().openapi({ format: "binary" }) },
+      },
+    },
+    ...INVALID,
+    404: errorAnswer("not_found: there is no such image"),
+    503: errorAnswer("busy: the storage did not answer. Try again"),
+  },
+});
+
 /**
- * The logo and the operators' pictures, to anyone, because an <img> sends no Origin and no token,
+ * The logo, the help articles' images and the operators' pictures, to anyone, because an <img> sends no Origin and no token,
  * and these images are public. With a separate image origin, only that origin serves them. Register
  * this before the widget routes, whose access check would refuse a logo.
  */
-export function registerPublicImages(app: App, db: Database, uploadsOrigin: string | undefined) {
-  const filesHost = uploadsOrigin === undefined ? undefined : new URL(uploadsOrigin).host;
+export function registerPublicImages(
+  app: App,
+  db: Database,
+  uploads: Pick<Uploads, "origin" | "store"> | undefined,
+) {
+  const filesHost = uploads?.origin === undefined ? undefined : new URL(uploads.origin).host;
+  const isElsewhere = (c: Context) =>
+    filesHost !== undefined && new URL(c.req.url).host !== filesHost;
   const serve = async (c: Context, read: () => Promise<Uint8Array | null>) => {
-    if (filesHost !== undefined && new URL(c.req.url).host !== filesHost) {
-      return c.json(NOT_FOUND, 404);
-    }
+    if (isElsewhere(c)) return c.json(NOT_FOUND, 404);
     const data = await read();
     if (data === null) return c.json(NOT_FOUND, 404);
     return c.body(new Uint8Array(data), 200, {
@@ -91,6 +116,34 @@ export function registerPublicImages(app: App, db: Database, uploadsOrigin: stri
       return result.rows[0]?.data ?? null;
     }),
   );
+
+  app.openapi(articleImageRoute, async (c) => {
+    const { key, imageId } = c.req.valid("param");
+    if (uploads === undefined || isElsewhere(c) || !PUBLIC_KEY.test(key)) {
+      return c.json(NOT_FOUND, 404);
+    }
+    const found = await db.execute<{
+      storage_key: string;
+      content_type: string;
+      byte_size: string;
+    }>(sql`select * from help_image_by_key(${key}, ${imageId})`);
+    const row = found.rows[0];
+    if (row === undefined) return c.json(NOT_FOUND, 404);
+    const headers = {
+      "content-type": row.content_type,
+      "content-length": row.byte_size,
+      "cache-control": CACHE_FOREVER,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "cross-origin-resource-policy": "cross-origin",
+    };
+    // Hono drops a HEAD response's body without closing it, so a HEAD gets none.
+    if (c.req.method === "HEAD") return c.body(null, 200, headers) as never;
+    const contents = await uploads.store.get(row.storage_key).catch(() => undefined);
+    if (contents === undefined) return c.json(STORE_FAILED, 503);
+    if (contents === null) return c.json(NOT_FOUND, 404);
+    return c.body(contents, 200, headers) as never;
+  });
 
   app.openapi(pictureRoute, (c) =>
     serve(c, async () => {

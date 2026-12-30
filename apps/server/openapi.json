@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Dinghy API",
-    "version": "0.105.0",
+    "version": "0.106.0",
     "description": "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or OAuth token on routes marked `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or OAuth token. Outside OAuth protocol and JSON-RPC responses, the error format is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API."
   },
   "components": {
@@ -69,6 +69,7 @@
                   "already_active",
                   "already_member",
                   "article_limit",
+                  "article_published",
                   "attributes_full",
                   "bad_endpoint",
                   "bad_origin",
@@ -83,6 +84,7 @@
                   "campaign_live",
                   "campaign_not_live",
                   "campaign_sent",
+                  "category_limit",
                   "change_request_closed",
                   "change_request_pending",
                   "check_unavailable",
@@ -98,6 +100,8 @@
                   "email_taken",
                   "email_unavailable",
                   "forbidden",
+                  "help_name_taken",
+                  "language_limit",
                   "human_handling",
                   "import_running",
                   "grant_limit",
@@ -158,6 +162,7 @@
                   "too_many_streams",
                   "too_many_waiting",
                   "too_slow",
+                  "translation_exists",
                   "two_factor_off",
                   "two_factor_on",
                   "two_factor_required",
@@ -168,6 +173,7 @@
                   "webhook_limit",
                   "workspace_deleted",
                   "wrong_code",
+                  "wrong_language",
                   "update_check_failed"
                 ]
               },
@@ -924,10 +930,16 @@
             "type": "string"
           },
           "body": {
-            "type": "string"
+            "type": "string",
+            "description": "The text in Markdown"
+          },
+          "content": {
+            "type": "array",
+            "items": {},
+            "description": "The text as a tree. A string is text, and an array is an element: its tag, its attributes or null, and what it holds"
           }
         },
-        "required": ["id", "title", "body"]
+        "required": ["id", "title", "body", "content"]
       },
       "WaitingMessage": {
         "type": "object",
@@ -2953,7 +2965,14 @@
             "type": "array",
             "items": {
               "type": "string",
-              "enum": ["contacts", "conversations", "savedReplies", "labels", "businessHours"]
+              "enum": [
+                "contacts",
+                "conversations",
+                "savedReplies",
+                "labels",
+                "businessHours",
+                "helpCenter"
+              ]
             }
           },
           "appUserIdsConfirmed": {
@@ -2975,6 +2994,9 @@
                 "type": "integer"
               },
               "businessHours": {
+                "type": "integer"
+              },
+              "helpCenter": {
                 "type": "integer"
               },
               "messages": {
@@ -3006,7 +3028,18 @@
                     "file_not_allowed",
                     "storage_full",
                     "too_many_files",
-                    "hidden_by_tool"
+                    "hidden_by_tool",
+                    "article_limit",
+                    "category_limit",
+                    "too_long",
+                    "empty",
+                    "not_public",
+                    "edited_here",
+                    "deleted_here",
+                    "stays_public",
+                    "address_taken",
+                    "address_unknown",
+                    "file_stays"
                   ]
                 }
               },
@@ -3061,6 +3094,9 @@
               },
               "businessHours": {
                 "type": ["integer", "null"]
+              },
+              "helpCenter": {
+                "type": ["integer", "null"]
               }
             }
           },
@@ -3090,6 +3126,24 @@
               },
               "required": ["sourceId", "name", "email", "operatorId"]
             }
+          },
+          "helpCenter": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "isToolAddress": {
+                "type": "boolean",
+                "description": "The address is the tool's, such as acme.crisp.help, not the team's own"
+              },
+              "isRestricted": {
+                "type": "boolean",
+                "description": "Readers need a password or an account there. Dinghy's is open to anyone"
+              }
+            },
+            "required": ["url", "isToolAddress", "isRestricted"],
+            "description": "The tool's help center, when the key can read one"
           }
         },
         "required": ["counts", "sampleAppUserIds", "teammates"]
@@ -5275,8 +5329,33 @@
           "id": {
             "type": "string"
           },
+          "locale": {
+            "type": "string",
+            "description": "The article's language, such as `en` or `pt-br`"
+          },
+          "groupId": {
+            "type": "string",
+            "description": "The same in each translation of the article"
+          },
+          "categoryId": {
+            "type": ["string", "null"]
+          },
           "title": {
             "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": ["string", "null"],
+            "description": "The page on the public help center, or null while it has none"
+          },
+          "helped": {
+            "type": "number",
+            "description": "Readers who said that the article helped"
+          },
+          "notHelped": {
+            "type": "number"
           },
           "publishedAt": {
             "type": ["string", "null"],
@@ -5286,7 +5365,19 @@
             "type": "string"
           }
         },
-        "required": ["id", "title", "publishedAt", "updatedAt"]
+        "required": [
+          "id",
+          "locale",
+          "groupId",
+          "categoryId",
+          "title",
+          "description",
+          "url",
+          "helped",
+          "notHelped",
+          "publishedAt",
+          "updatedAt"
+        ]
       },
       "Article": {
         "allOf": [
@@ -5298,7 +5389,7 @@
             "properties": {
               "body": {
                 "type": "string",
-                "description": "The text, in the same Markdown as a message"
+                "description": "The text in Markdown: headings, lists, tables, images, quotes, code, callouts (`| tip`, `|| information`, `||| warning`) and videos"
               }
             },
             "required": ["body"]
@@ -5306,11 +5397,393 @@
         ],
         "example": {
           "id": "6a1f0c3e-2b7d-4c58-9e40-7d3b5a9f1c26",
+          "locale": "en",
+          "groupId": "0b9c6b58-6b0f-4b0e-9d0f-2f1f3d3f7a11",
+          "categoryId": null,
           "title": "How to get a refund",
+          "description": "Refunds are free within 30 days.",
+          "url": "https://help.acme.com/en/article/how-to-get-a-refund-1fkjw73/",
+          "helped": 12,
+          "notHelped": 1,
           "body": "You can get a full refund within 30 days. Open **Billing** and choose **Refund**.",
           "publishedAt": "2026-12-01T10:00:00.000Z",
           "updatedAt": "2026-12-01T10:00:00.000Z"
         }
+      },
+      "HelpCenter": {
+        "type": ["object", "null"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The name in the default address"
+          },
+          "isPublic": {
+            "type": "boolean"
+          },
+          "isIndexed": {
+            "type": "boolean",
+            "description": "Whether search engines may show it"
+          },
+          "defaultLocale": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Its address, which links and search engines use"
+          },
+          "defaultUrl": {
+            "type": "string",
+            "description": "The address it has without a domain"
+          },
+          "domain": {
+            "type": ["object", "null"],
+            "properties": {
+              "hostname": {
+                "type": "string"
+              },
+              "isVerified": {
+                "type": "boolean"
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": ["CNAME", "TXT"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "name", "value"]
+                },
+                "description": "The TXT record proves the domain before the switch. The CNAME record is the switch"
+              }
+            },
+            "required": ["hostname", "isVerified", "records"]
+          },
+          "folderUrl": {
+            "type": ["string", "null"],
+            "description": "A folder of the team's own site that forwards here"
+          },
+          "formerOrigin": {
+            "type": ["string", "null"],
+            "description": "The old tool's own address for this help center"
+          },
+          "design": {
+            "$ref": "#/components/schemas/HelpDesign"
+          },
+          "headerImageUrl": {
+            "type": ["string", "null"],
+            "description": "The address of the photo that `design.headerImageId` names"
+          }
+        },
+        "required": [
+          "name",
+          "slug",
+          "isPublic",
+          "isIndexed",
+          "defaultLocale",
+          "url",
+          "defaultUrl",
+          "domain",
+          "folderUrl",
+          "formerOrigin",
+          "design",
+          "headerImageUrl"
+        ],
+        "description": "Null before the first save"
+      },
+      "HelpDesign": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "enum": ["spotlight", "guide", "cover"]
+          },
+          "color": {
+            "type": ["string", "null"],
+            "pattern": "^#[0-9a-f]{6}$",
+            "description": "Null takes the widget's main color"
+          },
+          "theme": {
+            "type": "string",
+            "enum": ["light", "dark", "auto"]
+          },
+          "header": {
+            "type": "string",
+            "enum": ["color", "plain", "image"]
+          },
+          "headerImageId": {
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "font": {
+            "type": "string",
+            "enum": ["system", "sans", "serif", "rounded"]
+          },
+          "corners": {
+            "type": "string",
+            "enum": ["square", "soft", "round"]
+          },
+          "icons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "rocket-launch",
+                "lightbulb",
+                "book-open",
+                "question",
+                "chat-circle",
+                "envelope",
+                "phone",
+                "users",
+                "user-circle",
+                "lock",
+                "shield-check",
+                "key",
+                "gear",
+                "wrench",
+                "plug",
+                "code",
+                "puzzle-piece",
+                "truck",
+                "package",
+                "storefront",
+                "shopping-cart",
+                "credit-card",
+                "receipt",
+                "wallet",
+                "tag",
+                "gift",
+                "arrows-clockwise",
+                "calendar",
+                "clock",
+                "bell",
+                "chart-bar",
+                "globe",
+                "map-pin",
+                "house",
+                "briefcase",
+                "graduation-cap",
+                "desktop",
+                "device-mobile",
+                "cloud",
+                "database",
+                "image",
+                "video-camera",
+                "star",
+                "heart",
+                "flag",
+                "leaf",
+                "coffee",
+                "fork-knife",
+                "paw-print",
+                "stethoscope",
+                "airplane",
+                "car",
+                "t-shirt",
+                "game-controller"
+              ]
+            },
+            "description": "The icon of each category, by its `groupId`"
+          },
+          "popular": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 6,
+            "description": "The popular articles in order, by their `groupId`"
+          },
+          "texts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "headline": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "pattern": "^[^\\0]*$"
+                },
+                "suggestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "maxItems": 4
+                },
+                "headerLinks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\0]*$"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "uri"
+                      }
+                    },
+                    "required": ["label", "url"]
+                  },
+                  "maxItems": 5
+                },
+                "button": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[^\\0]*$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["label", "url"]
+                },
+                "footerLinks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "pattern": "^[^\\0]*$"
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "uri"
+                      }
+                    },
+                    "required": ["label", "url"]
+                  },
+                  "maxItems": 8
+                }
+              },
+              "required": ["headline", "suggestions", "headerLinks", "button", "footerLinks"]
+            },
+            "description": "The team's own words, by language"
+          }
+        },
+        "required": [
+          "template",
+          "color",
+          "theme",
+          "header",
+          "headerImageId",
+          "font",
+          "corners",
+          "icons",
+          "popular",
+          "texts"
+        ]
+      },
+      "HelpCategory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "groupId": {
+            "type": "string",
+            "description": "The same in each translation of the category"
+          },
+          "parentId": {
+            "type": ["string", "null"],
+            "description": "The category of a section"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "url": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["id", "locale", "groupId", "parentId", "name", "description", "url"]
+      },
+      "HelpImage": {
+        "type": "object",
+        "properties": {
+          "markdown": {
+            "type": "string",
+            "description": "What an article's body names it with"
+          },
+          "url": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": ["markdown", "url", "width", "height"]
+      },
+      "HelpOldPage": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "missing",
+                "unreachable",
+                "address",
+                "title",
+                "language",
+                "headings",
+                "text",
+                "images",
+                "links",
+                "not_forwarded"
+              ]
+            }
+          },
+          "checkedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["path", "title", "problems", "checkedAt"]
       },
       "Automations": {
         "type": "object",
@@ -5903,6 +6376,74 @@
           }
         },
         "operationId": "getWidgetLogo"
+      }
+    },
+    "/v1/widget/{key}/article-images/{imageId}": {
+      "get": {
+        "summary": "Get an image of a help article. Use the address that the article gives.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "imageId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image. It never changes, so it caches for a year.",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: there is no such image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the storage did not answer. Try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWidgetArticleImage"
       }
     },
     "/v1/pictures/{operatorId}": {
@@ -7123,6 +7664,17 @@
             },
             "required": false,
             "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+              "description": "The visitor's language. Without an article in it, the answer has the help center's first language"
+            },
+            "required": false,
+            "description": "The visitor's language. Without an article in it, the answer has the help center's first language",
+            "name": "locale",
             "in": "query"
           }
         ],
@@ -20862,7 +21414,8 @@
                         "conversations",
                         "savedReplies",
                         "labels",
-                        "businessHours"
+                        "businessHours",
+                        "helpCenter"
                       ]
                     },
                     "minItems": 1
@@ -28384,7 +28937,7 @@
             "oauth": ["conversations"]
           }
         ],
-        "summary": "List help articles by title or search them by keyword, best matches first",
+        "summary": "List help articles in the team's order or search them by keyword, best matches first",
         "description": "API keys can read published articles. Members can also read drafts. With `q`, the list returns up to 10 articles matching at least one search term. It omits article bodies.",
         "parameters": [
           {
@@ -28404,6 +28957,17 @@
             },
             "required": false,
             "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+              "description": "A language, such as `en` or `pt-br`"
+            },
+            "required": false,
+            "description": "A language, such as `en` or `pt-br`",
+            "name": "locale",
             "in": "query"
           }
         ],
@@ -28486,7 +29050,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Add a help article. Owners and admins only, up to 200 per workspace",
+        "summary": "Add a help article. Owners and admins only, up to 2000 per workspace",
         "parameters": [
           {
             "schema": {
@@ -28508,17 +29072,36 @@
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120,
+                    "maxLength": 300,
                     "pattern": "^[^\\0]*$"
                   },
                   "body": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 20000,
+                    "maxLength": 200000,
                     "pattern": "^[^\\0]*$"
                   },
                   "isPublished": {
                     "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "locale": {
+                    "type": "string",
+                    "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+                    "description": "The article's language. The default is the help center's first language"
+                  },
+                  "categoryId": {
+                    "type": ["string", "null"],
+                    "format": "uuid"
+                  },
+                  "translationOf": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The ID of the same article in another language"
                   }
                 },
                 "required": ["title", "body", "isPublished"]
@@ -28578,7 +29161,7 @@
             }
           },
           "404": {
-            "description": "not_found: it does not exist, or this operator is not a member",
+            "description": "not_found: there is no such category, or no article to translate",
             "content": {
               "application/json": {
                 "schema": {
@@ -28588,7 +29171,7 @@
             }
           },
           "409": {
-            "description": "article_limit: the workspace has 200 already",
+            "description": "article_limit: the workspace has 2000 already. translation_exists: the article has a text in this language. wrong_language: the category is in another language",
             "content": {
               "application/json": {
                 "schema": {
@@ -28759,14 +29342,23 @@
                   "title": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 120,
+                    "maxLength": 300,
                     "pattern": "^[^\\0]*$"
                   },
                   "body": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 20000,
+                    "maxLength": 200000,
                     "pattern": "^[^\\0]*$"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "categoryId": {
+                    "type": ["string", "null"],
+                    "format": "uuid"
                   },
                   "isPublished": {
                     "type": "boolean"
@@ -28829,6 +29421,16 @@
           },
           "404": {
             "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "wrong_language: the category is in another language",
             "content": {
               "application/json": {
                 "schema": {
@@ -28980,6 +29582,1827 @@
           }
         },
         "operationId": "deleteWorkspaceArticle"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the public help center's settings and its categories",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The help center",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "center": {
+                      "$ref": "#/components/schemas/HelpCenter"
+                    },
+                    "suggested": {
+                      "type": "object",
+                      "properties": {
+                        "slug": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["slug", "name", "url", "defaultLocale"],
+                      "description": "What the first save gives it, unless the save has its own"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HelpCategory"
+                      }
+                    },
+                    "oldPages": {
+                      "type": "number",
+                      "description": "How many addresses of an old help center it has"
+                    }
+                  },
+                  "required": ["center", "suggested", "categories", "oldPages"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenter"
+      },
+      "patch": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set up the public help center or change its settings. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$"
+                  },
+                  "isPublic": {
+                    "type": "boolean"
+                  },
+                  "isIndexed": {
+                    "type": "boolean"
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+                    "description": "A language, such as `en` or `pt-br`"
+                  },
+                  "hostname": {
+                    "type": ["string", "null"],
+                    "description": "The team's own domain, such as help.acme.com. It removes the folder"
+                  },
+                  "folderUrl": {
+                    "type": ["string", "null"],
+                    "description": "A folder of the team's own site, such as https://acme.com/help. It removes the domain"
+                  },
+                  "design": {
+                    "type": "object",
+                    "properties": {
+                      "template": {
+                        "type": "string",
+                        "enum": ["spotlight", "guide", "cover"]
+                      },
+                      "color": {
+                        "type": ["string", "null"],
+                        "pattern": "^#[0-9a-f]{6}$",
+                        "description": "Null takes the widget's main color"
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": ["light", "dark", "auto"]
+                      },
+                      "header": {
+                        "type": "string",
+                        "enum": ["color", "plain", "image"]
+                      },
+                      "headerImageId": {
+                        "type": ["string", "null"],
+                        "format": "uuid"
+                      },
+                      "font": {
+                        "type": "string",
+                        "enum": ["system", "sans", "serif", "rounded"]
+                      },
+                      "corners": {
+                        "type": "string",
+                        "enum": ["square", "soft", "round"]
+                      },
+                      "icons": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "rocket-launch",
+                            "lightbulb",
+                            "book-open",
+                            "question",
+                            "chat-circle",
+                            "envelope",
+                            "phone",
+                            "users",
+                            "user-circle",
+                            "lock",
+                            "shield-check",
+                            "key",
+                            "gear",
+                            "wrench",
+                            "plug",
+                            "code",
+                            "puzzle-piece",
+                            "truck",
+                            "package",
+                            "storefront",
+                            "shopping-cart",
+                            "credit-card",
+                            "receipt",
+                            "wallet",
+                            "tag",
+                            "gift",
+                            "arrows-clockwise",
+                            "calendar",
+                            "clock",
+                            "bell",
+                            "chart-bar",
+                            "globe",
+                            "map-pin",
+                            "house",
+                            "briefcase",
+                            "graduation-cap",
+                            "desktop",
+                            "device-mobile",
+                            "cloud",
+                            "database",
+                            "image",
+                            "video-camera",
+                            "star",
+                            "heart",
+                            "flag",
+                            "leaf",
+                            "coffee",
+                            "fork-knife",
+                            "paw-print",
+                            "stethoscope",
+                            "airplane",
+                            "car",
+                            "t-shirt",
+                            "game-controller"
+                          ]
+                        },
+                        "description": "The icon of each category, by its `groupId`"
+                      },
+                      "popular": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "maxItems": 6,
+                        "description": "The popular articles in order, by their `groupId`"
+                      },
+                      "texts": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "headline": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[^\\0]*$"
+                            },
+                            "suggestions": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40,
+                                "pattern": "^[^\\0]*$"
+                              },
+                              "maxItems": 4
+                            },
+                            "headerLinks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[^\\0]*$"
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "format": "uri"
+                                  }
+                                },
+                                "required": ["label", "url"]
+                              },
+                              "maxItems": 5
+                            },
+                            "button": {
+                              "type": ["object", "null"],
+                              "properties": {
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 40,
+                                  "pattern": "^[^\\0]*$"
+                                },
+                                "url": {
+                                  "type": "string",
+                                  "maxLength": 300,
+                                  "format": "uri"
+                                }
+                              },
+                              "required": ["label", "url"]
+                            },
+                            "footerLinks": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "pattern": "^[^\\0]*$"
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "maxLength": 300,
+                                    "format": "uri"
+                                  }
+                                },
+                                "required": ["label", "url"]
+                              },
+                              "maxItems": 8
+                            }
+                          },
+                          "required": [
+                            "headline",
+                            "suggestions",
+                            "headerLinks",
+                            "button",
+                            "footerLinks"
+                          ]
+                        },
+                        "description": "The team's own words, by language"
+                      }
+                    },
+                    "description": "The parts of the design to change"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The help center",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "center": {
+                      "$ref": "#/components/schemas/HelpCenter"
+                    },
+                    "suggested": {
+                      "type": "object",
+                      "properties": {
+                        "slug": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["slug", "name", "url", "defaultLocale"],
+                      "description": "What the first save gives it, unless the save has its own"
+                    },
+                    "categories": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HelpCategory"
+                      }
+                    },
+                    "oldPages": {
+                      "type": "number",
+                      "description": "How many addresses of an old help center it has"
+                    }
+                  },
+                  "required": ["center", "suggested", "categories", "oldPages"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "help_name_taken: another help center has this address. language_limit: the design has words in 60 languages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchWorkspaceHelpCenter"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/preview": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get a page of the help center with a design that nobody saved yet, for the app to show",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["home", "article"],
+              "default": "home"
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+              "description": "A language, such as `en` or `pt-br`"
+            },
+            "required": false,
+            "description": "A language, such as `en` or `pt-br`",
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 12000,
+              "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url"
+            },
+            "required": false,
+            "description": "The parts of the design that changed: JSON, packed with raw DEFLATE, in base64url",
+            "name": "design",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page. It runs no script, and its links do nothing",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenterPreview"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/domain/check": {
+      "post": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Look for the domain's DNS records now, and connect the domain when one is there",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cname": {
+                      "type": "boolean"
+                    },
+                    "txt": {
+                      "type": "boolean"
+                    },
+                    "isVerified": {
+                      "type": "boolean"
+                    },
+                    "isLive": {
+                      "type": "boolean",
+                      "description": "Whether the domain shows this help center over https now"
+                    }
+                  },
+                  "required": ["cname", "txt", "isVerified", "isLive"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceHelpCenterDomainCheck"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/categories": {
+      "post": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Add a category or a section of one. Owners and admins only, up to 500 per workspace",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^[^\\0]*$",
+                    "default": ""
+                  },
+                  "locale": {
+                    "type": "string",
+                    "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$",
+                    "description": "A language, such as `en` or `pt-br`"
+                  },
+                  "parentId": {
+                    "type": ["string", "null"],
+                    "format": "uuid",
+                    "default": null
+                  },
+                  "translationOf": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The ID of the same category in another language"
+                  }
+                },
+                "required": ["name", "locale"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpCategory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: there is no such parent, or no category to translate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "category_limit: the workspace has 500. translation_exists: the category has a name in this language. wrong_language: the parent is in another language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceHelpCenterCategories"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/categories/{categoryId}": {
+      "patch": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Rename a category or change its description. Its address stays. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "categoryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "pattern": "^[^\\0]*$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The category",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpCategory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchWorkspaceHelpCenterCategory"
+      },
+      "delete": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Delete a category and its sections. Its articles stay, in no category. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "categoryId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [true]
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteWorkspaceHelpCenterCategory"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/order": {
+      "put": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set the order of a list of categories or articles. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["categories", "articles"]
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minItems": 1,
+                    "maxItems": 2000
+                  }
+                },
+                "required": ["kind", "ids"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [true]
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putWorkspaceHelpCenterOrder"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/images": {
+      "post": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Add an image for help articles from a PNG, JPEG, WebP or GIF of at most 5 MB, as the raw request body. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpImage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "not_an_image: not a PNG, JPEG, WebP or GIF. too_many_pixels: over 16 megapixels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the image is over 5 MB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "storage_full: the workspace has no room for more images or files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceHelpCenterImages"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/articles/{articleId}/images": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get the addresses and sizes of the images that an article shows",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "articleId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HelpImage"
+                      }
+                    }
+                  },
+                  "required": ["images"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenterArticleImages"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/searches": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List the searches of the last 90 days that found no article, the most frequent first",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The searches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "searches": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "query": {
+                            "type": "string"
+                          },
+                          "locale": {
+                            "type": "string"
+                          },
+                          "times": {
+                            "type": "number"
+                          },
+                          "lastAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["query", "locale", "times", "lastAt"]
+                      }
+                    }
+                  },
+                  "required": ["searches"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenterSearches"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/old-pages": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Get how the addresses of the old help center compare with the pages here",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The addresses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "number"
+                    },
+                    "checked": {
+                      "type": "number"
+                    },
+                    "withProblems": {
+                      "type": "number"
+                    },
+                    "forwarded": {
+                      "type": "number",
+                      "description": "How many addresses at the old tool's own domain forward to the same page of the team's domain"
+                    },
+                    "withoutAddress": {
+                      "type": "number",
+                      "description": "How many imported and published articles have a new address, because the old one is not known"
+                    },
+                    "pages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HelpOldPage"
+                      },
+                      "description": "Up to 500 addresses with a problem"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "checked",
+                    "withProblems",
+                    "forwarded",
+                    "withoutAddress",
+                    "pages"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceHelpCenterOldPages"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/help-center/old-pages/check": {
+      "post": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Compare every address of the old help center again. Owners and admins only",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [true]
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceHelpCenterOldPagesCheck"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/automations": {

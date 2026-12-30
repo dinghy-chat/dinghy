@@ -18,7 +18,7 @@ const PAGES = [
   { name: "Import", path: "import" },
   { name: "History", path: "history" },
   { name: "Appearance", path: "appearance" },
-  { name: "Help articles", path: "articles" },
+  { name: "Help center", path: "articles" },
   { name: "Business hours", path: "business-hours" },
   { name: "Install", path: "install" },
   { name: "Bots, API & webhooks", path: "developers" },

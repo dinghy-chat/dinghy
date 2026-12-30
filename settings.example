@@ -67,6 +67,11 @@ S3_SECRET_ACCESS_KEY=
 # server by your proxy. Image and file links then use it, so an uploaded file can never run as this site.
 UPLOADS_ORIGIN=
 
+# Optional. A domain whose every subdomain reaches this server, such as help.example.com with a DNS
+# record for *.help.example.com. Each workspace's help center is then at acme.help.example.com. Without
+# it, a help center is at PUBLIC_URL/help/acme, or on the team's own domain. See docs/help-center.md.
+HELP_DOMAIN=
+
 # Optional. An encrypted copy of each backup in another place, because a backup on this disk does not
 # survive the loss of this disk. Any S3-compatible bucket works.
 BACKUP_S3_ENDPOINT=

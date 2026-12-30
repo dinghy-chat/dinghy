@@ -7362,13 +7362,15 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List help articles by title or search them by keyword, best matches first
+     * List help articles in the team's order or search them by keyword, best matches first
      * @description API keys can read published articles. Members can also read drafts. With `q`, the list returns up to 10 articles matching at least one search term. It omits article bodies.
      */
     get: {
       parameters: {
         query?: {
           q?: string;
+          /** @description A language, such as `en` or `pt-br` */
+          locale?: string;
         };
         header?: never;
         path: {
@@ -8036,6 +8038,7 @@ export interface components {
           | "already_active"
           | "already_member"
           | "article_limit"
+          | "article_published"
           | "attributes_full"
           | "bad_endpoint"
           | "bad_origin"
@@ -8050,6 +8053,7 @@ export interface components {
           | "campaign_live"
           | "campaign_not_live"
           | "campaign_sent"
+          | "category_limit"
           | "change_request_closed"
           | "change_request_pending"
           | "check_unavailable"
@@ -8065,6 +8069,8 @@ export interface components {
           | "email_taken"
           | "email_unavailable"
           | "forbidden"
+          | "help_name_taken"
+          | "language_limit"
           | "human_handling"
           | "import_running"
           | "grant_limit"
@@ -8125,6 +8131,7 @@ export interface components {
           | "too_many_streams"
           | "too_many_waiting"
           | "too_slow"
+          | "translation_exists"
           | "two_factor_off"
           | "two_factor_on"
           | "two_factor_required"
@@ -8135,6 +8142,7 @@ export interface components {
           | "webhook_limit"
           | "workspace_deleted"
           | "wrong_code"
+          | "wrong_language"
           | "update_check_failed";
         message: string;
         requestId?: string;
@@ -8352,7 +8360,10 @@ export interface components {
     PublicArticle: {
       id: string;
       title: string;
+      /** @description The text in Markdown */
       body: string;
+      /** @description The text as a tree. A string is text, and an array is an element: its tag, its attributes or null, and what it holds */
+      content: unknown[];
     };
     WaitingMessage: {
       id: string;
@@ -9002,7 +9013,14 @@ export interface components {
       source: string;
       /** @enum {string} */
       status: "running" | "done" | "failed" | "cancelled";
-      bring: ("contacts" | "conversations" | "savedReplies" | "labels" | "businessHours")[];
+      bring: (
+        | "contacts"
+        | "conversations"
+        | "savedReplies"
+        | "labels"
+        | "businessHours"
+        | "helpCenter"
+      )[];
       appUserIdsConfirmed: boolean;
       counts: {
         contacts?: number;
@@ -9010,6 +9028,7 @@ export interface components {
         savedReplies?: number;
         labels?: number;
         businessHours?: number;
+        helpCenter?: number;
         messages?: number;
         files?: number;
       };
@@ -9027,7 +9046,18 @@ export interface components {
           | "file_not_allowed"
           | "storage_full"
           | "too_many_files"
-          | "hidden_by_tool";
+          | "hidden_by_tool"
+          | "article_limit"
+          | "category_limit"
+          | "too_long"
+          | "empty"
+          | "not_public"
+          | "edited_here"
+          | "deleted_here"
+          | "stays_public"
+          | "address_taken"
+          | "address_unknown"
+          | "file_stays";
       }[];
       /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
       error: string | null;
@@ -9042,6 +9072,7 @@ export interface components {
         savedReplies?: number | null;
         labels?: number | null;
         businessHours?: number | null;
+        helpCenter?: number | null;
       };
       sampleAppUserIds: string[];
       teammates: {
@@ -9050,6 +9081,14 @@ export interface components {
         email: string | null;
         operatorId: string | null;
       }[];
+      /** @description The tool's help center, when the key can read one */
+      helpCenter?: {
+        url: string;
+        /** @description The address is the tool's, such as acme.crisp.help, not the team's own */
+        isToolAddress: boolean;
+        /** @description Readers need a password or an account there. Dinghy's is open to anyone */
+        isRestricted: boolean;
+      };
     };
     ImportedContact: {
       id: string;
@@ -9970,7 +10009,18 @@ export interface components {
         };
     ListedArticle: {
       id: string;
+      /** @description The article's language, such as `en` or `pt-br` */
+      locale: string;
+      /** @description The same in each translation of the article */
+      groupId: string;
+      categoryId: string | null;
       title: string;
+      description: string;
+      /** @description The page on the public help center, or null while it has none */
+      url: string | null;
+      /** @description Readers who said that the article helped */
+      helped: number;
+      notHelped: number;
       /** @description Null for a draft */
       publishedAt: string | null;
       updatedAt: string;
@@ -9978,15 +10028,187 @@ export interface components {
     /**
      * @example {
      *       "id": "6a1f0c3e-2b7d-4c58-9e40-7d3b5a9f1c26",
+     *       "locale": "en",
+     *       "groupId": "0b9c6b58-6b0f-4b0e-9d0f-2f1f3d3f7a11",
+     *       "categoryId": null,
      *       "title": "How to get a refund",
+     *       "description": "Refunds are free within 30 days.",
+     *       "url": "https://help.acme.com/en/article/how-to-get-a-refund-1fkjw73/",
+     *       "helped": 12,
+     *       "notHelped": 1,
      *       "body": "You can get a full refund within 30 days. Open **Billing** and choose **Refund**.",
      *       "publishedAt": "2026-12-01T10:00:00.000Z",
      *       "updatedAt": "2026-12-01T10:00:00.000Z"
      *     }
      */
     Article: components["schemas"]["ListedArticle"] & {
-      /** @description The text, in the same Markdown as a message */
+      /** @description The text in Markdown: headings, lists, tables, images, quotes, code, callouts (`| tip`, `|| information`, `||| warning`) and videos */
       body: string;
+    };
+    /** @description Null before the first save */
+    HelpCenter: {
+      name: string;
+      /** @description The name in the default address */
+      slug: string;
+      isPublic: boolean;
+      /** @description Whether search engines may show it */
+      isIndexed: boolean;
+      defaultLocale: string;
+      /** @description Its address, which links and search engines use */
+      url: string;
+      /** @description The address it has without a domain */
+      defaultUrl: string;
+      domain: {
+        hostname: string;
+        isVerified: boolean;
+        /** @description The TXT record proves the domain before the switch. The CNAME record is the switch */
+        records: {
+          /** @enum {string} */
+          type: "CNAME" | "TXT";
+          name: string;
+          value: string;
+        }[];
+      } | null;
+      /** @description A folder of the team's own site that forwards here */
+      folderUrl: string | null;
+      /** @description The old tool's own address for this help center */
+      formerOrigin: string | null;
+      design: components["schemas"]["HelpDesign"];
+      /** @description The address of the photo that `design.headerImageId` names */
+      headerImageUrl: string | null;
+    } | null;
+    HelpDesign: {
+      /** @enum {string} */
+      template: "spotlight" | "guide" | "cover";
+      /** @description Null takes the widget's main color */
+      color: string | null;
+      /** @enum {string} */
+      theme: "light" | "dark" | "auto";
+      /** @enum {string} */
+      header: "color" | "plain" | "image";
+      /** Format: uuid */
+      headerImageId: string | null;
+      /** @enum {string} */
+      font: "system" | "sans" | "serif" | "rounded";
+      /** @enum {string} */
+      corners: "square" | "soft" | "round";
+      /** @description The icon of each category, by its `groupId` */
+      icons: {
+        [key: string]:
+          | "rocket-launch"
+          | "lightbulb"
+          | "book-open"
+          | "question"
+          | "chat-circle"
+          | "envelope"
+          | "phone"
+          | "users"
+          | "user-circle"
+          | "lock"
+          | "shield-check"
+          | "key"
+          | "gear"
+          | "wrench"
+          | "plug"
+          | "code"
+          | "puzzle-piece"
+          | "truck"
+          | "package"
+          | "storefront"
+          | "shopping-cart"
+          | "credit-card"
+          | "receipt"
+          | "wallet"
+          | "tag"
+          | "gift"
+          | "arrows-clockwise"
+          | "calendar"
+          | "clock"
+          | "bell"
+          | "chart-bar"
+          | "globe"
+          | "map-pin"
+          | "house"
+          | "briefcase"
+          | "graduation-cap"
+          | "desktop"
+          | "device-mobile"
+          | "cloud"
+          | "database"
+          | "image"
+          | "video-camera"
+          | "star"
+          | "heart"
+          | "flag"
+          | "leaf"
+          | "coffee"
+          | "fork-knife"
+          | "paw-print"
+          | "stethoscope"
+          | "airplane"
+          | "car"
+          | "t-shirt"
+          | "game-controller";
+      };
+      /** @description The popular articles in order, by their `groupId` */
+      popular: string[];
+      /** @description The team's own words, by language */
+      texts: {
+        [key: string]: {
+          headline: string;
+          suggestions: string[];
+          headerLinks: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          }[];
+          button: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          } | null;
+          footerLinks: {
+            label: string;
+            /** Format: uri */
+            url: string;
+          }[];
+        };
+      };
+    };
+    HelpCategory: {
+      id: string;
+      locale: string;
+      /** @description The same in each translation of the category */
+      groupId: string;
+      /** @description The category of a section */
+      parentId: string | null;
+      name: string;
+      description: string;
+      url: string | null;
+    };
+    HelpImage: {
+      /** @description What an article's body names it with */
+      markdown: string;
+      url: string;
+      width: number;
+      height: number;
+    };
+    HelpOldPage: {
+      path: string;
+      title: string;
+      problems: (
+        | "missing"
+        | "unreachable"
+        | "address"
+        | "title"
+        | "language"
+        | "headings"
+        | "text"
+        | "images"
+        | "links"
+        | "not_forwarded"
+      )[];
+      checkedAt: string;
     };
     Automations: {
       /** @description Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment */

@@ -55,6 +55,7 @@ beforeAll(async () => {
     db,
     logger,
     auth,
+    publicUrl: PUBLIC_URL,
     live: noLive,
     checks: { postgres: ok, valkey: ok },
     uploads: createUploads({ store, secret: "a-test-secret", publicUrl: PUBLIC_URL }),

@@ -25,7 +25,6 @@ prices: 1 person = $25 to $30 | 3 people = $75 to $90 | 5 people = $125 to $150
 ## Pick Help Scout if
 
 - Customers mostly write to a shared email address.
-- You need a knowledge base.
 - You answer SMS, WhatsApp, Instagram or Messenger.
 - You want a hosted AI agent.
 
@@ -44,7 +43,7 @@ Dinghy can follow up on a chat by email. For example, a visitor asks “Can I ch
 | 5 people | $9 a month | $125 to $150 a month |
 | Live chat on the free plan | No free plan | No. Free has email, a knowledge base and a Beacon contact form, with 25 contacts per month |
 | Email inbox | Forwarded email, with replies from your Dinghy server's address | Yes |
-| Knowledge base | Help articles in the chat, with no public site | Yes |
+| Knowledge base | A public help center on your own domain, and the same articles in the chat | Yes |
 | AI agent | None built in. Your own agent drafts replies, no AI fee | Envoy add-on, $0.75 per resolution |
 | Self-hosting | Free, open source | Not possible |
 | Free trial | 14 days, no card | 15 days, no card |
@@ -54,7 +53,6 @@ Help Scout prices are from [Help Scout’s pricing page](https://www.helpscout.c
 ## What Help Scout does that Dinghy doesn't
 
 - A full email inbox that sends from your own address.
-- A public knowledge base. Dinghy's help articles show in the chat only.
 - SMS, WhatsApp, Instagram and Messenger on Standard.
 - An AI agent, Envoy, sold per resolution, and workflows.
 - A free plan for email and help articles.

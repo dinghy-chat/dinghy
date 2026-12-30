@@ -298,11 +298,13 @@ export function useInboxData({
     onAccountChanged();
   }, [live.accountVersion, onAccountChanged]);
   const team = useTeam(api, meId, shownConversation, live.visible, live.teamVersion);
-  // A change to a label or a saved reply is a workspace change, so they load again with `me`.
+  // A change to a label, a saved reply or an article is a workspace change, so they load again with `me`.
   // biome-ignore lint/correctness/useExhaustiveDependencies: accountVersion asks for a load.
   const labels = useLoad(() => api.labels(), [api, live.accountVersion]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: accountVersion asks for a load.
   const savedReplies = useLoad(() => api.savedReplies(), [api, live.accountVersion]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: accountVersion asks for a load.
+  const articles = useLoad(() => api.articles(), [api, live.accountVersion]);
   // A team of one has nothing to filter. The roster is empty only until it loads, and the
   // address's filter holds until then.
   const isTeam = team.members.length > 1;
@@ -331,5 +333,6 @@ export function useInboxData({
     labelsLoaded: labels.data !== null,
     reloadLabels: labels.reload,
     savedReplies: savedReplies.data?.savedReplies ?? [],
+    articles: articles.data?.articles ?? [],
   };
 }

@@ -3,7 +3,7 @@ title: Intercom pricing in 2026: every plan, Fin, and what 5 seats pay
 nav: Intercom pricing
 description: Intercom costs $19 to $139 per seat a month, plus Fin charges from $0.99 per outcome. Every plan, the add-ons, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 41
 card: Seats, Fin outcomes and add-ons, added up
@@ -78,7 +78,7 @@ Intercom earns its price when you want a hosted AI agent that learns from your h
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-seat or per-outcome billing. You can also run it free on your own server. It has no hosted bot, public help center, product tours or phone, so it's no replacement for a team that uses those. You can connect your own AI agent through the API or MCP, and you pay your model provider directly. See [Dinghy vs Intercom](/compare/intercom).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-seat or per-outcome billing. You can also run it free on your own server. It has a public help center, and no hosted bot, product tours or phone, so it's no replacement for a team that uses those. You can connect your own AI agent through the API or MCP, and you pay your model provider directly. See [Dinghy vs Intercom](/compare/intercom).
 
 ## FAQ
 

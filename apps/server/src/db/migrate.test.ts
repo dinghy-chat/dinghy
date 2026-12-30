@@ -133,7 +133,7 @@ describe("chat migrate", { timeout: 30_000 }, () => {
   });
 
   test("the owners of a workspace that already pays get no free trial", async () => {
-    await run(await migrationsBefore("0165_"));
+    await run(await migrationsBefore("0168_"));
     const paid = "00000000-0000-4000-8000-000000000001";
     const unpaid = "00000000-0000-4000-8000-000000000002";
     await seedWorkspace(paid, "Paid", "wk_paid");

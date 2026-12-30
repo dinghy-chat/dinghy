@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 test("Save in the leave dialog keeps a long article once and finishes the move", async ({
   page,
 }) => {
-  await openSettings(page, "Help articles");
+  await openSettings(page, "Help center");
   await page.getByRole("button", { name: "New article" }).click();
   await page.getByRole("textbox", { name: "Title" }).fill("Long answer");
   const body = "a".repeat(MESSAGE_MAX + 1);
@@ -36,11 +36,11 @@ test("Save in the leave dialog keeps a long article once and finishes the move",
     "aria-current",
     "page",
   );
-  await links.getByRole("link", { name: "Help articles" }).click();
+  await links.getByRole("link", { name: "Help center" }).click();
   const edit = page.getByRole("button", { name: "Edit Long answer" });
   await expect(edit).toHaveCount(1);
   await edit.click();
-  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveText(body);
+  await expect(page.getByRole("textbox", { name: "Text", exact: true })).toHaveValue(body);
 });
 
 test("discard clears the times of a day closed again after an edit", async ({ page }) => {

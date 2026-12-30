@@ -4,6 +4,7 @@ import type { Context, Input } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import type { Logger } from "pino";
+import { parseArticle } from "../../../packages/widget/src/article-markdown.ts";
 import {
   firstName,
   LOCALES,
@@ -19,6 +20,7 @@ import {
   PublicArticle,
   PublicArticles,
   readArticle,
+  readerLocale,
 } from "./articles.ts";
 import type { WhoCanTake } from "./automations.ts";
 import {
@@ -63,6 +65,10 @@ import {
   WIDGET_WRITE_ERRORS,
 } from "./errors.ts";
 import type { CountryOf } from "./geo.ts";
+import { Locale as ArticleLocale } from "./help/addresses.ts";
+import { baseOf, isHelpOrigin, readCenter } from "./help/center.ts";
+import { imagesOf } from "./help/content.ts";
+import { articleOptions } from "./help/markdown.ts";
 import {
   type HostIdentity,
   isBrowserToken,
@@ -824,7 +830,15 @@ const siteOrigin = (c: Context, ownOrigin: string | undefined) =>
   (c.req.header("sec-fetch-site") === "same-origin" ? ownOrigin : undefined);
 
 /** Finds the workspace, checks the Origin header exactly, and answers CORS for the allowed site. */
-function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSignals) {
+function widgetAccess(
+  db: Database,
+  ownOrigin: string | undefined,
+  helpDomain: string | undefined,
+  sites: SiteSignals,
+) {
+  const isHelpPage = (found: WidgetWorkspace, origin: string) =>
+    ownOrigin !== undefined &&
+    isHelpOrigin({ publicUrl: ownOrigin, domain: helpDomain }, found, origin);
   return createMiddleware<{
     Variables: { workspace: WidgetWorkspace; widgetToken: WidgetToken };
   }>(async (c, next) => {
@@ -843,7 +857,7 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
     if (origin === undefined || token.kind === "link") return forbidden();
     const found = await widgetWorkspace(db, key);
     if (found === null) return forbidden();
-    if (!found.allowedOrigins.includes(origin)) {
+    if (!found.allowedOrigins.includes(origin) && !isHelpPage(found, origin)) {
       await sites.siteRefused(found.id, origin);
       return forbidden();
     }
@@ -1297,7 +1311,16 @@ const articlesRoute = createRoute({
   path: "/v1/widget/{key}/articles",
   summary: "List published help articles by title or search them by keyword, best matches first",
   description: "No visitor token required. Each result contains only the article ID and title.",
-  request: { params, query: z.object({ q: ArticleSearch.optional() }) },
+  request: {
+    params,
+    query: z.object({
+      q: ArticleSearch.optional(),
+      locale: ArticleLocale.optional().openapi({
+        description:
+          "The visitor's language. Without an article in it, the answer has the help center's first language",
+      }),
+    }),
+  },
   responses: { ...INVALID, 200: jsonAnswer("The articles", PublicArticles), ...WIDGET_ERRORS },
 });
 
@@ -1392,6 +1415,8 @@ interface WidgetOptions {
   lastSeen: LastSeen;
   /** This server's own origin, where a chat link's page runs. */
   ownOrigin: string | undefined;
+  /** The domain that every help center has a name on, if the server has one. */
+  helpDomain?: string | undefined;
   /** The tabs of the site open now, for the operators. */
   liveVisitors: LiveVisitors;
   countryOf: CountryOf;
@@ -1432,6 +1457,7 @@ export function registerWidgetRoutes(
     visitorPresence,
     lastSeen,
     ownOrigin,
+    helpDomain,
     liveVisitors,
     countryOf,
     sites,
@@ -1481,7 +1507,7 @@ export function registerWidgetRoutes(
     "/v1/widget/:key/*",
     limitByIp(rateLimit, "widget-address", REQUESTS_PER_ADDRESS, MINUTE_SECONDS),
   );
-  app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, sites));
+  app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, helpDomain, sites));
   // After the access check, so a refusal here also carries the CORS headers the browser needs.
   app.use("/v1/widget/:key/*", async (c, next) => {
     const [name, max, windowSeconds] = limitFor(c.req.method, c.req.path);
@@ -1831,21 +1857,36 @@ export function registerWidgetRoutes(
 
   app.openapi(articlesRoute, async (c) => {
     const { id: workspaceId } = c.get("workspace");
-    const { q } = c.req.valid("query");
-    const found = await withWorkspace(db, workspaceId, (tx) =>
-      listArticles(tx, workspaceId, { q, publishedOnly: true }),
+    const { q, locale } = c.req.valid("query");
+    const found = await withWorkspace(db, workspaceId, async (tx) =>
+      listArticles(tx, workspaceId, {
+        q,
+        publishedOnly: true,
+        locale: locale && (await readerLocale(tx, workspaceId, locale)),
+      }),
     );
     return c.json({ articles: found.map(({ id, title }) => ({ id, title })) }, 200);
   });
 
   app.openapi(articleRoute, async (c) => {
     const { id: workspaceId } = c.get("workspace");
-    const found = await withWorkspace(db, workspaceId, (tx) =>
-      readArticle(tx, workspaceId, c.req.valid("param").id, true),
-    );
-    if (found === null) return c.json(NOT_FOUND, 404);
-    const { id, title, body } = found;
-    return c.json({ id, title, body }, 200);
+    const found = await withWorkspace(db, workspaceId, async (tx) => {
+      const row = await readArticle(tx, workspaceId, c.req.valid("param").id, true);
+      if (row === null) return null;
+      const center = await readCenter(tx, workspaceId);
+      const base =
+        center?.isPublic && ownOrigin !== undefined
+          ? baseOf({ publicUrl: ownOrigin, domain: helpDomain }, center)
+          : null;
+      const images = await imagesOf(tx, workspaceId, row.body, (id) =>
+        urls.article(c.req.valid("param").key, id),
+      );
+      const { id, title, body } = row;
+      // The article's links to other articles need the help center's address on another site.
+      const at = (path: string) => (base === null ? null : base + path);
+      return { id, title, body, content: parseArticle(body, articleOptions(at, images)) };
+    });
+    return found === null ? c.json(NOT_FOUND, 404) : c.json(found, 200);
   });
 
   app.openapi(waitingRoute, async (c) => {
@@ -1993,7 +2034,10 @@ export function registerWidgetRoutes(
     const nothing = { ok: true as const, waiting: 0, pages: [] };
     // A chat link's page is this server's, not the site's.
     if (path === null || token.kind === "link") return c.json(nothing, 200);
-    if (!seenWidget.has(found.id)) {
+    const origin = c.req.header("origin") ?? "";
+    // The help center is Dinghy's own page, so a chat there says nothing of the install.
+    const isOnSite = found.allowedOrigins.includes(origin);
+    if (isOnSite && !seenWidget.has(found.id)) {
       // The first step of Get started. It matches no row once set, so it takes no lock then.
       const first = await withWorkspace(db, found.id, (tx) =>
         tx
@@ -2007,11 +2051,11 @@ export function registerWidgetRoutes(
         notice?.({
           kind: "widget_installed",
           workspaceId: found.id,
-          origin: c.req.header("origin") ?? "",
+          origin,
         });
       }
     }
-    await sites.siteSeen(found.id, c.req.header("origin") ?? "");
+    if (isOnSite) await sites.siteSeen(found.id, origin);
     const country = countryOf(c.get("clientIp"));
     // The time zone, when the server knows it too, under one spelling.
     const zone =

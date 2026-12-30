@@ -3,7 +3,15 @@ import { z } from "@hono/zod-openapi";
 import { and, eq, inArray } from "drizzle-orm";
 import { BOT_TYPING_MS, MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
 import { AnalyticsQuery, analyticsFor } from "./analytics.ts";
-import { ArticleSearch, listArticles, readArticle } from "./articles.ts";
+import {
+  ARTICLE_PUBLISHED,
+  ArticleDraft,
+  ArticleSearch,
+  addArticle,
+  changeArticle,
+  listArticles,
+  readArticle,
+} from "./articles.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
 import { ContactListQuery, listContacts, readContact } from "./contacts.ts";
 import {
@@ -19,6 +27,7 @@ import { changeRequestBodies, isForKey } from "./draft-changes.ts";
 import { listDrafts } from "./drafts.ts";
 import { failure, NOT_FOUND } from "./errors.ts";
 import { handOff, setTyping } from "./handling.ts";
+import { lockHelpCenter } from "./help/center.ts";
 import { type Inbox, messageView, type ReplyOutcome, refusedReply } from "./inbox.ts";
 import {
   Body,
@@ -36,10 +45,12 @@ import {
 import { type Limits, STREAM_LIMIT } from "./limits.ts";
 import { type Live, OPERATORS, type Session } from "./live.ts";
 import { type LiveVisitors, liveVisitorList } from "./live-visitors.ts";
-import { type Outcome, type Tool, tool } from "./mcp.ts";
+import { type Tool, tool } from "./mcp.ts";
+import type { Outcome } from "./mcp-rpc.ts";
 import {
   CURSOR_PATTERN,
   type Cursor,
+  changeWorkspace,
   conversationVisitor,
   type FeedEvent,
   formatCursor,
@@ -554,7 +565,32 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
         const found = await withWorkspace(db, workspaceId, (tx) =>
           readArticle(tx, workspaceId, articleId, true),
         );
-        return found === null ? { error: NOT_FOUND } : { data: found };
+        if (found === null) return { error: NOT_FOUND };
+        const { id, locale, title, body, updatedAt } = found;
+        return { data: { id, locale, title, body, updatedAt } };
+      },
+    }),
+    tool({
+      name: "draft_help_article",
+      title: "Write a help article for the team to publish",
+      description:
+        "Saves a help article as a draft. Only an owner or an admin can publish it, in Dinghy. Use it for a question that visitors ask and no article answers, or to translate an article with `translationOf`. With the `articleId` of a draft, it replaces that draft's words. A published article gives `article_published`. The body is Markdown: headings from `##`, lists, tables, links, code, `| tip`, `|| information` and `||| warning`.",
+      input: ArticleDraft,
+      async run({ articleId, ...given }, { workspaceId }) {
+        const saved = await changeWorkspace(db, live, workspaceId, async (tx) => {
+          // A person who publishes the draft right now goes first or waits, so their words stay.
+          await lockHelpCenter(tx, workspaceId);
+          if (articleId === undefined) return addArticle(tx, workspaceId, given);
+          const known = await readArticle(tx, workspaceId, articleId, false);
+          if (known === null) return NOT_FOUND;
+          if (known.publishedAt !== null) return ARTICLE_PUBLISHED;
+          const { title, body, description } = given;
+          return (
+            (await changeArticle(tx, workspaceId, articleId, { title, body, description })) ??
+            NOT_FOUND
+          );
+        });
+        return "error" in saved ? { error: saved } : { data: { id: saved.id, isDraft: true } };
       },
     }),
     tool({

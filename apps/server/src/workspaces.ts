@@ -60,6 +60,9 @@ export interface WidgetWorkspace {
   id: string;
   allowedOrigins: string[];
   signingSecret: string;
+  /** The public help center's name in its default address, and the domain it proved. */
+  helpSlug: string | null;
+  helpHostname: string | null;
 }
 
 /**
@@ -97,10 +100,18 @@ async function lookUpWidgetWorkspace(
     id: string;
     allowed_origins: string[];
     signing_secret: string;
+    help_slug: string | null;
+    help_hostname: string | null;
   }>(sql`select * from widget_workspace(${publicKey})`);
   const row = result.rows[0];
   if (row === undefined) return null;
-  return { id: row.id, allowedOrigins: row.allowed_origins, signingSecret: row.signing_secret };
+  return {
+    id: row.id,
+    allowedOrigins: row.allowed_origins,
+    signingSecret: row.signing_secret,
+    helpSlug: row.help_slug,
+    helpHostname: row.help_hostname,
+  };
 }
 
 /**

@@ -1,0 +1,487 @@
+/* Settings > Help center: the articles by category, the editor with its preview, the DNS records
+   and the move from an old tool. */
+.help-status {
+  margin-block: 18px;
+  overflow-wrap: anywhere;
+}
+.help-status .text-button {
+  min-height: 0;
+}
+.page-body > .choices.tabs + .page-row {
+  border-top: 0;
+}
+.page-body > .choices.tabs + .hint {
+  margin-block: 18px 12px;
+}
+.help-status + .saved-reply-tools > :last-child {
+  margin-left: auto;
+}
+.help-category,
+:is(.help-category, .help-group) + .help-group {
+  margin-top: 26px;
+}
+.help-section {
+  padding-left: 20px;
+}
+.help-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.help-group-head h3 {
+  font-size: 18px;
+}
+.help-group-head h4 {
+  color: var(--navy);
+  font: 650 15px / 1.4 var(--body);
+}
+.help-group > .text-button {
+  margin-top: 10px;
+}
+
+/* The text and its preview, side by side where there is room. */
+.article-form:has(.help-write) {
+  max-width: 1180px;
+}
+.article-form > .field,
+.article-form > .check,
+.article-form > .help-places {
+  max-width: 720px;
+}
+.help-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.help-places:empty {
+  display: none;
+}
+.help-place,
+.help-translations,
+.help-body,
+.help-preview {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+.help-write {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.help-box {
+  display: grid;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--field-line);
+}
+.help-box:focus-within {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.help-box .format-tools {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.help-box textarea {
+  min-height: 420px;
+  max-height: 70dvh;
+  padding: 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font: 14px / 1.6 var(--mono);
+  field-sizing: content;
+}
+.help-box textarea:focus-visible {
+  outline: none;
+}
+.help-prose {
+  min-height: 120px;
+  max-height: calc(70dvh + 46px);
+  padding: 18px 20px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-dim);
+  color: var(--text-strong);
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.help-prose > * + * {
+  margin-top: 12px;
+}
+.help-prose :is(h2, h3, h4, h5, h6) {
+  margin-top: 22px;
+  color: var(--navy);
+  line-height: 1.3;
+}
+.help-prose > :first-child {
+  margin-top: 0;
+}
+.help-prose :is(ul, ol) {
+  padding-left: 22px;
+}
+.help-prose ul {
+  list-style: disc;
+}
+.help-prose ol {
+  list-style: decimal;
+}
+.help-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.help-prose a {
+  color: var(--blue-deep);
+}
+.help-prose blockquote {
+  margin-inline: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--line);
+}
+.help-prose code {
+  font: 13px / 1.5 var(--mono);
+}
+.help-prose pre {
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.help-prose .table {
+  overflow-x: auto;
+}
+.help-prose table {
+  border-collapse: collapse;
+}
+.help-prose :is(th, td) {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+.help-prose .callout {
+  /* The app has its own .tip, which is inline. */
+  display: block;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--tile-mint);
+}
+.help-prose .callout.info {
+  background: var(--tile-blue);
+}
+.help-prose .callout.warning {
+  background: var(--warn-soft);
+}
+
+.help-domain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+.help-record {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.help-record-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--navy);
+}
+.help-record dl {
+  display: grid;
+  gap: 4px;
+}
+.help-record dl > div {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.help-record dt {
+  color: var(--mute);
+  font-size: 13px;
+}
+.help-record dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.help-record code,
+.help-report code {
+  font: 13px / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.help-warning,
+.import-help {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--tile-mint);
+  color: var(--text-strong);
+  font-size: 14.5px;
+}
+.help-warning {
+  display: flex;
+  gap: 10px;
+}
+.help-warning svg {
+  flex: none;
+  margin-top: 2px;
+}
+.help-warning,
+.import-help.warn {
+  background: var(--warn-soft);
+}
+.import-help {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.import-help h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--navy);
+  font: 650 15px / 1.4 var(--body);
+}
+.import-help h4 svg {
+  flex: none;
+}
+.import-help .pill {
+  background: var(--surface);
+}
+.help-step {
+  display: grid;
+  justify-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.help-step > b {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--navy);
+}
+.help-step p,
+.help-step a {
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.import-steps li[data-complete="true"]::before {
+  background: var(--tile-mint);
+  color: var(--green);
+}
+.help-report {
+  max-height: 480px;
+  overflow-y: auto;
+}
+.help-problems {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  color: var(--bad);
+  font-size: 13.5px;
+}
+@media (max-width: 1100px) {
+  .help-write {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-section {
+    padding-left: 0;
+  }
+}
+@media (max-width: 520px) {
+  .help-box .format-tools {
+    justify-content: space-between;
+  }
+  .help-box textarea {
+    min-height: 300px;
+  }
+}
+
+/* The design: the form, and the real pages beside it, which stay in view. In the markup the preview
+   comes first, so on a narrow screen it sits above the form. */
+.page:has(> .page-body > .help-design) {
+  container-type: size;
+}
+.help-design {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  padding-top: 20px;
+}
+.help-design .preview-body {
+  height: clamp(380px, 100cqh - 40px, 1000px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.help-design .preview-stage {
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-dim);
+}
+.help-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.help-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+}
+.help-stage iframe[data-shown="false"] {
+  visibility: hidden;
+}
+.help-views {
+  display: flex;
+}
+.help-art {
+  width: 100%;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.help-art .main {
+  fill: var(--navy);
+}
+.help-art .paper {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+.help-art .line {
+  fill: var(--field-line);
+}
+.help-art .glow {
+  fill: var(--surface);
+  opacity: 0.22;
+}
+.help-design .option-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.help-design .option-card {
+  padding: 8px 8px 10px;
+}
+.help-design .setting-stacked > * {
+  min-width: 0;
+}
+.help-design .setting-stacked > .choices.full {
+  justify-self: stretch;
+}
+.help-rows {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.help-rows > .chosen-members,
+.help-row {
+  width: 100%;
+}
+.help-rows > .chosen-members {
+  grid-template-columns: minmax(0, 1fr);
+}
+.help-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.help-row > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.help-icon-list {
+  display: grid;
+  gap: 8px;
+}
+.help-icon-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.help-icon-button,
+.help-icon-grid button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--navy);
+}
+.help-icon-button {
+  background: var(--soft);
+}
+.help-icon-button:hover,
+.help-icon-grid button:hover {
+  background: var(--soft-hover);
+}
+.help-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  justify-items: center;
+  /* Half a row shows that there are more. */
+  max-height: 242px;
+  overflow-y: auto;
+}
+.help-icon-grid button[aria-pressed="true"] {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--navy);
+}
+.help-found {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.help-found button {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--navy);
+  font-size: 14.5px;
+  text-align: left;
+}
+.help-found button:hover {
+  background: var(--soft);
+}
+@container (max-width: 860px) {
+  .help-design {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-design :is(.widget-preview, .widget-form) {
+    position: static;
+    grid-row: auto;
+    grid-column: 1;
+  }
+  .help-design .preview-body {
+    height: 480px;
+  }
+}
+@media (min-width: 761px) {
+  .help-design .preview-bar {
+    display: none;
+  }
+}

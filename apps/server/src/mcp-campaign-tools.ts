@@ -12,7 +12,8 @@ import {
 } from "./campaign-schemas.ts";
 import type { CampaignRef, Campaigns } from "./campaigns.ts";
 import { failure, NOT_FOUND, zodFailure } from "./errors.ts";
-import { type Outcome, type Tool, tool } from "./mcp.ts";
+import { type Tool, tool } from "./mcp.ts";
+import type { Outcome } from "./mcp-rpc.ts";
 import { TOO_MANY_REQUESTS } from "./rate-limit.ts";
 import { type Tracking, TrackSchema } from "./track.ts";
 

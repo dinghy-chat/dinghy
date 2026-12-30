@@ -3,7 +3,7 @@ title: tawk.to alternative without the add-ons: Dinghy vs tawk.to
 nav: Dinghy vs tawk.to
 description: tawk.to is free, then sells add-ons such as AI Assist from $29 a month. Dinghy has no add-ons. Self-host free or pay from $9 a month.
 date: 2026-11-08
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 5
 card: Free with paid add-ons, or flat plans from $9
@@ -24,7 +24,7 @@ prices: 1 person = $0 | 3 people = $0 | 5 people = $0
 ## Pick tawk.to if
 
 - $0 matters most, and you don't want to run a server.
-- You need a knowledge base and ticketing.
+- You need ticketing.
 - You want to hire people to answer chats by the hour.
 
 ## Price
@@ -42,7 +42,7 @@ See [tawk.to’s free plan](https://www.tawk.to/why-free/) and the [Remove Brand
 ## What tawk.to does that Dinghy doesn't
 
 - A free plan with no time limit.
-- A knowledge base and ticketing.
+- Ticketing.
 - Agents you can hire to answer for you.
 - AI Assist, if you pay for it.
 

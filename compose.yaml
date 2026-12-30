@@ -10,7 +10,7 @@ name: dinghy
 # DINGHY_IMAGE and DINGHY_POSTGRES_* are for our tests and scripts/upgrade-postgres.sh, not settings.
 # Dinghy's own image goes by its tag, unlike the others: it is built from the tagged commit, so this
 # file cannot hold its digest. `docker image inspect -f '{{.RepoDigests}}' <image>` shows the one pulled.
-x-image: &image ${DINGHY_IMAGE:-ghcr.io/dinghy-chat/dinghy:0.105.0}
+x-image: &image ${DINGHY_IMAGE:-ghcr.io/dinghy-chat/dinghy:0.106.0}
 
 # Docker keeps every log line until a container is recreated, so a busy server could fill its disk.
 # This keeps at most 3 files of 10 MB per container. docker compose logs still reads them.
@@ -175,6 +175,8 @@ services:
       SHIPMAIL_API_KEY: ${SHIPMAIL_API_KEY:-}
       SHIPMAIL_WEBHOOK_SECRET: ${SHIPMAIL_WEBHOOK_SECRET:-}
       SHIPMAIL_MAILBOX_ID: ${SHIPMAIL_MAILBOX_ID:-}
+      # Optional. A domain whose every subdomain reaches this server. See docs/help-center.md.
+      HELP_DOMAIN: ${HELP_DOMAIN:-}
       # Optional. true lets webhooks go over http and to private addresses on your own network.
       WEBHOOK_ALLOW_PRIVATE: ${WEBHOOK_ALLOW_PRIVATE:-}
       # Optional. Your own Sentry project for errors. Without it, no errors go to Sentry.
@@ -223,6 +225,8 @@ services:
     # when it is a GET, so a POST reaches the app at most once.
     # The grace period ends those waits when Caddy itself stops, as they would hold it up.
     # HSTS keeps browsers on HTTPS after the first visit. The app sends it too when PUBLIC_URL is https.
+    # The last block serves the help centers that have a domain of their own. Caddy asks the app before
+    # it gets a certificate, so it never gets one for a domain that no team here has proved.
     # The settings are here and not in a file or in Compose's configs, so that this file works alone,
     # and with Compose releases before 2.23.1.
     command:
@@ -233,8 +237,20 @@ services:
         {
           admin off
           grace_period 2s
+          on_demand_tls {
+            ask http://app:3000/v1/help/tls-check
+          }
         }
         ${CHAT_DOMAIN:-localhost} {
+          reverse_proxy app:3000 {
+            lb_try_duration 25s
+            header_down Strict-Transport-Security max-age=31536000
+          }
+        }
+        https:// {
+          tls {
+            on_demand
+          }
           reverse_proxy app:3000 {
             lb_try_duration 25s
             header_down Strict-Transport-Security max-age=31536000

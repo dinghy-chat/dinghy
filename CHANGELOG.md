@@ -13,6 +13,28 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - Suspending a workspace stops the emails, alerts and webhooks that were already waiting. They went out after the suspension.
 - On Dinghy Cloud, paying for a workspace whose payment Stripe already has opens the workspace, also when Stripe's message about the payment never arrived. It stayed closed.
+
+## [0.106.0] - 2026-12-30
+
+### Added
+
+- **A public help center.** Turn it on in **Settings > Help center**, which replaces **Help articles**. Published articles get a website with search, categories, sections, languages and images, on your own domain or in a folder of your site. It is on every plan and on self-hosted servers. It stays off until you turn it on. See [Help center](docs/help-center.md).
+- **Move a help center from Crisp, Intercom or Zendesk.** An import brings the articles, categories, languages, images and the address of each page. Dinghy then opens every old address, compares it with the new page and lists what differs. **Move from your old tool** shows the steps for your own domain, and warns you when the address belongs to the old tool. A help center that needs a password comes in as drafts.
+- **3 templates for the help center.** The new **Design** tab has Spotlight, Guide and Cover, with your color, a light or dark theme, a header photo, fonts, corners, category icons, popular articles, and header and footer links. A preview shows your own pages before you save. See [Design](docs/help-center.md#design).
+- The help center has a sitemap, `llms.txt`, a Markdown copy of each article and a public MCP server that needs no login. The MCP tool `draft_help_article` saves a draft for a person to publish.
+- **Failed searches** lists what readers searched for and did not find. Readers can say whether an article helped.
+- **Save as help article** in the menu of a reply starts a draft. The saved replies button in the message box also finds published articles and inserts a link.
+- `HELP_DOMAIN`, an optional setting, gives each help center a subdomain of a domain of yours.
+
+### Changed
+
+- A workspace holds up to 2,000 help articles, up from 200. A title has up to 300 characters and a text up to 200,000.
+- The widget shows help articles in the visitor's language first, and in the help center's main language if there are none.
+- The articles API lists articles in the team's order, not by title.
+- The bundled Caddy gets a certificate for any domain that a team proved in Dinghy, on the first visit. It asks Dinghy first. If you use your own proxy, see [Your own server](docs/help-center.md#your-own-server) before a team connects a domain.
+
+### Fixed
+
 - The browser tab now shows a red dot when a chat needs your reply in another workspace, just like the workspace switcher.
 - The mobile apps show the number keyboard for an authenticator code at sign-in. **Use a recovery code** opens a field with the full keyboard.
 - The mobile apps clear the count on the app icon and the alerts whenever they show the sign-in screen. Both stayed after the server ended the session, for example when you turned on two-step sign-in on another device.
@@ -1657,7 +1679,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...HEAD
+[0.106.0]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...v0.106.0
 [0.105.0]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...v0.105.0
 [0.104.0]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...v0.103.0

@@ -53,7 +53,7 @@ Freshdesk Omni prices are from [Freshdesk Omni's pricing page](https://www.fresh
 
 ## What Freshdesk does that Dinghy doesn't
 
-- Email ticketing, a customer portal and a knowledge base.
+- Email ticketing and a customer portal.
 - Freddy AI Agent, a hosted bot that answers by itself. Freddy AI Copilot for agents costs $29 an agent a month billed annually, on Pro and Enterprise.
 - Phone, through a voice add-on on Omni.
 - More channels in one inbox on Omni.

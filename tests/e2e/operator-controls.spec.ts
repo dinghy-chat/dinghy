@@ -55,7 +55,7 @@ test("a saved reply stays in view under the search box and a new slash starts ov
   await signInOn(page, server, email);
   await page.locator(".row", { hasText: "controls message 0" }).click();
   await page.getByRole("button", { name: "Insert a saved reply" }).click();
-  const search = page.getByRole("combobox", { name: "Search shortcuts and reply text" });
+  const search = page.getByRole("combobox", { name: "Search saved replies and help articles" });
   const selected = page.getByRole("option", { selected: true });
   await expect(
     page.getByRole("listbox", { name: "Saved replies" }).getByRole("option"),

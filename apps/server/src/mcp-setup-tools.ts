@@ -2,7 +2,8 @@ import { z } from "@hono/zod-openapi";
 import { RESPONSE_EXCERPT_MAX } from "./db/schema.ts";
 import { NOT_FOUND } from "./errors.ts";
 import { UNTRUSTED_TEXT, webhookId } from "./inputs.ts";
-import { type Outcome, type Tool, tool } from "./mcp.ts";
+import { type Tool, tool } from "./mcp.ts";
+import type { Outcome } from "./mcp-rpc.ts";
 import { closedFailure } from "./member.ts";
 import { Origin, type Setup, SITE_LIMIT } from "./setup.ts";
 import {

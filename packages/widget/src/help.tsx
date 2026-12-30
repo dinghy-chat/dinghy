@@ -1,11 +1,11 @@
 /** @jsxImportSource preact */
 // The help articles, over the chat, which stays as it was under them.
-import { h } from "preact";
+import { h, type VNode } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ArticleElement, ArticleNode } from "./article-markdown.ts";
 import type { ArticleTitle, Client } from "./client.ts";
-import { renderMarkdown } from "./markdown.ts";
 import { PanelButton } from "./panel.tsx";
-import { t } from "./text.ts";
+import { language, t } from "./text.ts";
 
 /** How long the visitor stops typing before a search. */
 const SEARCH_DELAY_MS = 250;
@@ -38,6 +38,17 @@ function useAnswer<T>(ask: () => Promise<T>, delayMs: number, wanted: string | n
   return { answer: answer === "failed" ? undefined : answer, retry };
 }
 
+/** An article's tree, which the server made. A link to a heading has nowhere to go in the chat. */
+const shown = (node: ArticleNode): VNode | string => {
+  if (typeof node === "string") return node;
+  const [tag, props, ...inside] = node;
+  const children = inside.map(shown);
+  if (tag !== "a") return h(tag, props, ...children);
+  if (String(props?.href)[0] === "#") return h("span", null, ...children);
+  const link: ArticleElement[1] = { ...props, target: "_blank", rel: "noopener noreferrer" };
+  return h(tag, link, ...children);
+};
+
 /** A search over the workspace's articles, the list of them, and one open article. */
 export function Help({
   client,
@@ -57,11 +68,14 @@ export function Help({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ArticleTitle | null>(null);
   const q = query.trim();
-  const list = useAnswer(() => client.articles(token, q), q === "" ? 0 : SEARCH_DELAY_MS, q);
+  const list = useAnswer(
+    () => client.articles(token, q, language()),
+    q === "" ? 0 : SEARCH_DELAY_MS,
+    q,
+  );
   const article = useAnswer(() => client.article(token, open?.id ?? ""), 0, open?.id ?? null);
-  const body = article.answer?.body;
-  // Not parsed again for each key in the search.
-  const text = useMemo(() => body !== undefined && renderMarkdown(body, h), [body]);
+  const content = article.answer?.content;
+  const text = useMemo(() => content?.map(shown), [content]);
   const view = useRef<HTMLElement>(null);
   // The button that opened this view is gone from it, so the next key would go nowhere.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each view takes the focus.

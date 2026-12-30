@@ -67,7 +67,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
     from: "importFromCrisp",
     brings: "importCrispBrings",
     cannot: "importCrispCannot",
-    kinds: ["contacts", "conversations", "labels"],
+    kinds: ["contacts", "conversations", "labels", "helpCenter"],
     steps: ["importCrispStep1", "importCrispStep2", "importCrispStep3"],
     fields: [
       { kind: "text", key: "websiteId", label: "importCrispWebsiteId", isSecret: false },
@@ -82,7 +82,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
     from: "importFromIntercom",
     brings: "importIntercomBrings",
     cannot: "importIntercomCannot",
-    kinds: ["contacts", "conversations", "labels"],
+    kinds: ["contacts", "conversations", "labels", "helpCenter"],
     steps: [
       "importIntercomStep1",
       "importIntercomStep2",
@@ -142,7 +142,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
     from: "importFromZendesk",
     brings: "importZendeskBrings",
     cannot: "importZendeskCannot",
-    kinds: ["contacts", "conversations", "savedReplies", "labels"],
+    kinds: ["contacts", "conversations", "savedReplies", "labels", "helpCenter"],
     steps: ["importZendeskStep1", "importZendeskStep2", "importZendeskStep3"],
     fields: [
       { kind: "text", key: "subdomain", label: "importZendeskSubdomain", isSecret: false },

@@ -44,6 +44,7 @@ import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
   article,
+  articleVote,
   attachment,
   CAMPAIGN_STATUSES,
   CONVERSATION_STARTERS,
@@ -54,6 +55,14 @@ import {
   conversation,
   conversationLabel,
   emailStop,
+  HELP_PAGE_PROBLEMS,
+  helpCenter,
+  helpCollection,
+  helpDeleted,
+  helpImage,
+  helpMiss,
+  helpOldPage,
+  helpRedirect,
   IF_CONVERSATION_OPEN,
   IMPORT_STATUSES,
   IMPORTED_SIDES,
@@ -87,6 +96,10 @@ import {
 import { type Database, readSlowly, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
+import { FolderUrl, Hostname, Locale, PATH_MAX, Slug } from "./help/addresses.ts";
+import { ensureCenter, newHostnameToken, readCenter } from "./help/center.ts";
+import { changedDesign, DesignChange, readDesign } from "./help/design.ts";
+import { checkImage } from "./help/images.ts";
 import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
 import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
@@ -117,6 +130,8 @@ const JSON_NAME = "export.json";
 const UPLOAD_PREFIX = "images/";
 /** The files of imported history. */
 const IMPORTED_PREFIX = "imported-files/";
+/** The images of help articles. */
+const HELP_PREFIX = "help-images/";
 const INSERT_BATCH = 500;
 /** An export reads this many rows at a time, so no page keeps the server from its chats for long. */
 const EXPORT_PAGE = 500;
@@ -139,6 +154,26 @@ const SOURCE_TEXT_MAX = 1000;
 const sourceText = z.string().min(1).max(SOURCE_TEXT_MAX);
 /** An imported row's own ID and its key in the tool it came from. */
 const sourceKey = { id, source: sourceText, sourceAccount: sourceText, sourceId: sourceText };
+
+/** An address of the help center, with no domain. */
+const helpPath = z
+  .string()
+  .max(PATH_MAX)
+  .regex(/^\/(?!\/)\S*$/);
+/** What a help article and a category share. */
+const helpEntry = {
+  locale: Locale.default("en"),
+  groupId: id.optional(),
+  position: z.number().int().default(0),
+  code: z
+    .string()
+    .regex(/^[a-z0-9]{1,100}$/)
+    .nullable()
+    .default(null),
+  path: helpPath.nullable().default(null),
+  sourceId: sourceText.nullable().default(null),
+  importedHash: z.string().max(128).nullable().default(null),
+};
 
 /** An import may come from another machine, so nothing in the file is trusted. */
 const ExportFile = z.strictObject({
@@ -320,12 +355,96 @@ const ExportFile = z.strictObject({
     .array(
       z.strictObject({
         id,
+        // A file from before the public help center has only the title, the body and the dates.
+        ...helpEntry,
+        collectionId: id.nullable().default(null),
         title: z.string().max(ARTICLE_TITLE_MAX),
+        description: z.string().max(1000).default(""),
         body: z.string().max(ARTICLE_BODY_MAX),
         publishedAt: date.nullable(),
         updatedAt: date,
       }),
     )
+    .default([]),
+  // Null in a file from before the public help center, and for a workspace that never set one up.
+  helpCenter: z
+    .strictObject({
+      slug: Slug,
+      name: z.string().min(1).max(200),
+      isPublic: z.boolean(),
+      isIndexed: z.boolean(),
+      defaultLocale: Locale,
+      hostname: Hostname.nullable(),
+      folderUrl: FolderUrl.nullable(),
+      formerOrigin: z
+        .url({ protocol: /^https$/ })
+        .max(500)
+        .nullable(),
+      // A file from before the templates has none.
+      design: DesignChange.default({}),
+      createdAt: date,
+    })
+    .nullable()
+    .default(null),
+  helpCategories: z
+    .array(
+      z.strictObject({
+        id,
+        ...helpEntry,
+        parentId: id.nullable(),
+        name: z.string().min(1).max(200),
+        description: z.string().max(1000),
+        createdAt: date,
+        updatedAt: date,
+      }),
+    )
+    .default([]),
+  helpRedirects: z
+    .array(
+      z.strictObject({
+        path: helpPath,
+        target: z
+          .string()
+          .max(PATH_MAX)
+          .regex(/^(?:\/(?!\/)|https?:\/\/)\S*$/i),
+        createdAt: date,
+      }),
+    )
+    .default([]),
+  helpImages: z
+    .array(z.strictObject({ id, sourceUrl: z.string().max(4000).nullable(), createdAt: date }))
+    .default([]),
+  articleVotes: z
+    .array(
+      z.strictObject({
+        articleId: id,
+        helped: z.number().int().min(0),
+        notHelped: z.number().int().min(0),
+      }),
+    )
+    .default([]),
+  helpSearches: z
+    .array(
+      z.strictObject({
+        locale: Locale,
+        query: z.string().min(1).max(200),
+        times: z.number().int().min(1),
+        lastAt: date,
+      }),
+    )
+    .default([]),
+  helpOldPages: z
+    .array(
+      z.strictObject({
+        path: helpPath,
+        title: z.string().max(ARTICLE_TITLE_MAX),
+        problems: z.array(z.enum(HELP_PAGE_PROBLEMS)).nullable(),
+        checkedAt: nullableDate,
+      }),
+    )
+    .default([]),
+  helpDeleted: z
+    .array(z.strictObject({ sourceId: z.string().max(1000), path: helpPath.nullable() }))
     .default([]),
   // Null in a file from before them, and for a workspace that never set any.
   automations: AutomationsSchema.nullable().default(null),
@@ -539,6 +658,7 @@ type ExportData = z.infer<typeof ExportFile>;
  * the file's order, so each table comes after the ones it names.
  */
 const LargeTables = ExportFile.pick({
+  articles: true,
   visitors: true,
   conversations: true,
   messages: true,
@@ -715,6 +835,28 @@ async function writeJson(
   await file.appendFile("}");
 }
 
+const helpEntryJson = (
+  row: Pick<
+    typeof article.$inferSelect,
+    "locale" | "groupId" | "position" | "code" | "path" | "sourceId" | "importedHash"
+  >,
+) => ({
+  locale: row.locale,
+  groupId: row.groupId,
+  position: row.position,
+  code: row.code,
+  path: row.path,
+  sourceId: row.sourceId,
+  importedHash: row.importedHash,
+});
+
+/** Where the stored files of an export are, by the ID of their row. */
+interface StoredKeys {
+  storageKeys: Map<string, string>;
+  importedKeys: Map<string, string>;
+  helpKeys: Map<string, string>;
+}
+
 /**
  * Writes one workspace's data at one moment to `file`, as its JSON. The repeatable read means a send
  * cannot split the result. Returns where its images and files are, or null with no such workspace.
@@ -723,7 +865,7 @@ async function writeWorkspace(
   db: Database,
   workspaceId: string,
   file: FileHandle,
-): Promise<{ storageKeys: Map<string, string>; importedKeys: Map<string, string> } | null> {
+): Promise<StoredKeys | null> {
   return readSlowly(
     db,
     workspaceId,
@@ -769,7 +911,37 @@ async function writeWorkspace(
         .select()
         .from(savedReply)
         .where(eq(savedReply.workspaceId, workspaceId));
-      const articles = await tx.select().from(article).where(eq(article.workspaceId, workspaceId));
+      const center = await readCenter(tx, workspaceId);
+      const categories = await tx
+        .select()
+        .from(helpCollection)
+        .where(eq(helpCollection.workspaceId, workspaceId))
+        // Each category before its sections, which name it.
+        .orderBy(sql`${helpCollection.parentId} is not null`);
+      const redirects = await tx
+        .select()
+        .from(helpRedirect)
+        .where(eq(helpRedirect.workspaceId, workspaceId));
+      const helpImages = await tx
+        .select()
+        .from(helpImage)
+        .where(eq(helpImage.workspaceId, workspaceId));
+      const votes = await tx
+        .select()
+        .from(articleVote)
+        .where(eq(articleVote.workspaceId, workspaceId));
+      const searches = await tx
+        .select()
+        .from(helpMiss)
+        .where(eq(helpMiss.workspaceId, workspaceId));
+      const oldPages = await tx
+        .select()
+        .from(helpOldPage)
+        .where(eq(helpOldPage.workspaceId, workspaceId));
+      const deleted = await tx
+        .select({ sourceId: helpDeleted.sourceId, path: helpDeleted.path })
+        .from(helpDeleted)
+        .where(eq(helpDeleted.workspaceId, workspaceId));
       const automations = await readAutomations(tx, workspaceId);
       const labels = await tx.select().from(label).where(eq(label.workspaceId, workspaceId));
       const campaigns = await tx
@@ -878,13 +1050,60 @@ async function writeWorkspace(
           body: row.body,
           updatedAt: iso(row.updatedAt),
         })),
-        articles: articles.map((row) => ({
+        articles: pages(tx, workspaceId, article, (row) => ({
           id: row.id,
+          ...helpEntryJson(row),
+          collectionId: row.collectionId,
           title: row.title,
+          description: row.description,
           body: row.body,
           publishedAt: isoOrNull(row.publishedAt),
           updatedAt: iso(row.updatedAt),
         })),
+        // Without the proof of its domain, which the next server asks for again.
+        helpCenter:
+          center === null
+            ? null
+            : {
+                slug: center.slug,
+                name: center.name,
+                isPublic: center.isPublic,
+                isIndexed: center.isIndexed,
+                defaultLocale: center.defaultLocale,
+                hostname: center.hostname,
+                folderUrl: center.folderUrl,
+                formerOrigin: center.formerOrigin,
+                design: center.design,
+                createdAt: iso(center.createdAt),
+              },
+        helpCategories: categories.map((row) => ({
+          id: row.id,
+          ...helpEntryJson(row),
+          parentId: row.parentId,
+          name: row.name,
+          description: row.description,
+          createdAt: iso(row.createdAt),
+          updatedAt: iso(row.updatedAt),
+        })),
+        helpRedirects: redirects.map(({ workspaceId: _workspace, ...row }) => ({
+          ...row,
+          createdAt: iso(row.createdAt),
+        })),
+        helpImages: helpImages.map((row) => ({
+          id: row.id,
+          sourceUrl: row.sourceUrl,
+          createdAt: iso(row.createdAt),
+        })),
+        articleVotes: votes.map(({ workspaceId: _workspace, ...row }) => row),
+        helpSearches: searches.map(({ workspaceId: _workspace, ...row }) => ({
+          ...row,
+          lastAt: iso(row.lastAt),
+        })),
+        helpOldPages: oldPages.map(({ workspaceId: _workspace, ...row }) => ({
+          ...row,
+          checkedAt: isoOrNull(row.checkedAt),
+        })),
+        helpDeleted: deleted,
         automations,
         labels: labels.map((row) => ({
           id: row.id,
@@ -1010,6 +1229,7 @@ async function writeWorkspace(
       return {
         storageKeys: new Map(attachments.map((row) => [row.id, row.storageKey])),
         importedKeys: new Map(files.map((row) => [row.id, row.storageKey])),
+        helpKeys: new Map(helpImages.map((row) => [row.id, row.storageKey])),
       };
     },
     { isolationLevel: "repeatable read" },
@@ -1050,7 +1270,10 @@ export async function* exportArchive(
   } finally {
     await json.close();
   }
-  const stillThere = (table: typeof attachment | typeof importedFile, rowId: string) =>
+  const stillThere = (
+    table: typeof attachment | typeof importedFile | typeof helpImage,
+    rowId: string,
+  ) =>
     withWorkspace(db, workspaceId, async (tx) => {
       const rows = await tx
         .select({ id: table.id })
@@ -1070,6 +1293,12 @@ export async function* exportArchive(
       key,
       table: importedFile,
       prefix: IMPORTED_PREFIX,
+    })),
+    ...[...read.helpKeys].map(([rowId, key]) => ({
+      rowId,
+      key,
+      table: helpImage,
+      prefix: HELP_PREFIX,
     })),
   ];
   for (const { rowId, key, table, prefix } of files) {
@@ -1197,6 +1426,7 @@ async function checkedUpload(id: string, fileName: string | null, bytes: Uint8Ar
 interface StoredUploads {
   attachments: (typeof attachment.$inferInsert)[];
   importedFiles: (typeof importedFile.$inferInsert)[];
+  helpImages: (typeof helpImage.$inferInsert)[];
   /** The attachments whose small copy was made here. */
   smallCopies: Set<string>;
 }
@@ -1214,7 +1444,13 @@ async function storeUploads(
   const workspaceId = data.workspace.id;
   const wanted = new Map(data.attachments.map((row) => [row.id, row]));
   const importedWanted = new Map(data.importedFiles.map((row) => [row.id, row]));
-  const uploads: StoredUploads = { attachments: [], importedFiles: [], smallCopies: new Set() };
+  const helpWanted = new Map(data.helpImages.map((row) => [row.id, row]));
+  const uploads: StoredUploads = {
+    attachments: [],
+    importedFiles: [],
+    helpImages: [],
+    smallCopies: new Set(),
+  };
   const put = async (rowId: string, bytes: Uint8Array, contentType: string) => {
     const storageKey = `${workspaceId}/${rowId}-${randomUUID()}`;
     // Before the write, because a write that failed may have stored something.
@@ -1243,6 +1479,25 @@ async function storeUploads(
         byteSize: checked.length,
         storageKey: await put(row.id, checked, upload.contentType),
         createdAt: new Date(createdAt),
+      });
+      continue;
+    }
+    const helpRow = name.startsWith(HELP_PREFIX)
+      ? helpWanted.get(name.slice(HELP_PREFIX.length))
+      : undefined;
+    if (helpRow !== undefined) {
+      const image = await checkImage(bytes);
+      if (typeof image === "string") {
+        throw new ImportError(`Image ${helpRow.id} cannot be used: ${image}.`);
+      }
+      const { data: contents, ...about } = image;
+      uploads.helpImages.push({
+        ...about,
+        ...helpRow,
+        workspaceId,
+        byteSize: contents.length,
+        storageKey: await put(helpRow.id, contents, image.contentType),
+        createdAt: new Date(helpRow.createdAt),
       });
       continue;
     }
@@ -1433,16 +1688,7 @@ async function insertWorkspace(
       .insert(savedReply)
       .values(rows.map((row) => ({ workspaceId, ...row, updatedAt: new Date(row.updatedAt) })));
   }
-  for (const rows of batches(data.articles)) {
-    await tx.insert(article).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        publishedAt: dateOrNull(row.publishedAt),
-        updatedAt: new Date(row.updatedAt),
-      })),
-    );
-  }
+  await importHelpCenter(tx, workspaceId, data);
   for (const rows of batches(data.labels)) {
     await tx
       .insert(label)
@@ -1468,6 +1714,15 @@ async function insertWorkspace(
     ),
   );
   const counts = await insertLargeTables(entries, {
+    articles: (rows) =>
+      tx.insert(article).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          publishedAt: dateOrNull(row.publishedAt),
+          updatedAt: new Date(row.updatedAt),
+        })),
+      ),
     visitors: (rows) =>
       tx.insert(visitor).values(
         rows.map((row) => ({
@@ -1592,11 +1847,62 @@ async function insertWorkspace(
         })),
       ),
   });
+  for (const rows of batches(data.articleVotes)) {
+    await tx.insert(articleVote).values(rows.map((row) => ({ workspaceId, ...row })));
+  }
   for (const rows of batches(uploads.attachments)) await tx.insert(attachment).values(rows);
   for (const rows of batches(uploads.importedFiles)) {
     await tx.insert(importedFile).values(rows);
   }
+  for (const rows of batches(uploads.helpImages)) await tx.insert(helpImage).values(rows);
   return { newOperators: created, counts };
+}
+
+/** The public help center and its categories, which the articles name. */
+async function importHelpCenter(tx: Transaction, workspaceId: string, data: SmallData) {
+  if (data.helpCenter !== null) {
+    const { slug, name, defaultLocale, hostname, design, createdAt, ...rest } = data.helpCenter;
+    await ensureCenter(tx, workspaceId, { slug, name, defaultLocale });
+    await tx
+      .update(helpCenter)
+      .set({
+        ...rest,
+        design: changedDesign(readDesign({}), design),
+        hostname,
+        // A token of its own, because the old one is in a public DNS record that anyone can read.
+        hostnameToken: hostname === null ? null : newHostnameToken(),
+        createdAt: new Date(createdAt),
+      })
+      .where(eq(helpCenter.workspaceId, workspaceId));
+  }
+  for (const rows of batches(data.helpCategories)) {
+    await tx.insert(helpCollection).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        createdAt: new Date(row.createdAt),
+        updatedAt: new Date(row.updatedAt),
+      })),
+    );
+  }
+  for (const rows of batches(data.helpRedirects)) {
+    await tx
+      .insert(helpRedirect)
+      .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
+  }
+  for (const rows of batches(data.helpSearches)) {
+    await tx
+      .insert(helpMiss)
+      .values(rows.map((row) => ({ workspaceId, ...row, lastAt: new Date(row.lastAt) })));
+  }
+  for (const rows of batches(data.helpOldPages)) {
+    await tx
+      .insert(helpOldPage)
+      .values(rows.map((row) => ({ workspaceId, ...row, checkedAt: dateOrNull(row.checkedAt) })));
+  }
+  for (const rows of batches(data.helpDeleted)) {
+    await tx.insert(helpDeleted).values(rows.map((row) => ({ workspaceId, ...row })));
+  }
 }
 
 /** The jobs that brought history from another tool, with members mapped here. */
@@ -1728,17 +2034,16 @@ export async function importArchive(
       reachedCommit = true;
       return inserted;
     });
+    const held =
+      uploads.attachments.length + uploads.importedFiles.length + uploads.helpImages.length;
     return {
       workspaceId,
       name: data.workspace.name,
       conversations: counts.conversations,
       messages: counts.messages,
-      uploads: uploads.attachments.length + uploads.importedFiles.length,
+      uploads: held,
       missingUploads:
-        data.attachments.length +
-        data.importedFiles.length -
-        uploads.attachments.length -
-        uploads.importedFiles.length,
+        data.attachments.length + data.importedFiles.length + data.helpImages.length - held,
       newOperators,
     };
   } catch (error) {

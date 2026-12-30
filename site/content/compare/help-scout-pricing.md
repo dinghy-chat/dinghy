@@ -3,7 +3,7 @@ title: Help Scout pricing in 2026: every plan and what 5 users pay
 nav: Help Scout pricing
 description: Help Scout has a free plan, then costs $25 to $90 per user a month, plus $0.75 per AI resolution. Every plan and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-30
 priceChecked: 2026-12-27
 order: 44
 card: Live chat starts on Standard. See what extra inboxes, Docs sites and AI cost.
@@ -71,7 +71,7 @@ Help Scout is worth it when most of your support comes by email and you want it 
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. Visitors can read help articles in the chat. You can forward support email to Dinghy, and replies come from your Dinghy server's address. Keep Help Scout if you need a public knowledge base or replies from your own mailbox. If a visitor gave their email and left before reading your reply, Dinghy can email it to them. Some teams keep Help Scout for email and use Dinghy for chat. See [Dinghy vs Help Scout](/compare/help-scout).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It has a public help center on your own domain, and visitors can read the same articles in the chat. You can forward support email to Dinghy, and replies come from your Dinghy server's address. Keep Help Scout if you need replies from your own mailbox. If a visitor gave their email and left before reading your reply, Dinghy can email it to them. Some teams keep Help Scout for email and use Dinghy for chat. See [Dinghy vs Help Scout](/compare/help-scout).
 
 ## FAQ
 

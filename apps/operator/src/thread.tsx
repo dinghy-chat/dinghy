@@ -14,6 +14,7 @@ import { MessageInfo, QuoteChip } from "./message.tsx";
 import { type Act, quoteOf, useMessageActions } from "./message-actions.tsx";
 import { composerPicks } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
+import { SaveArticleDialog } from "./save-article.tsx";
 import { SaveReplyDialog } from "./saved-replies.tsx";
 import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
@@ -49,7 +50,7 @@ export function Thread({
   labels,
   onLabelAdded,
   replying,
-  mayDeleteAnyone,
+  isAdmin,
   setupHint,
   emailAvailable,
   readOnly,
@@ -61,6 +62,7 @@ export function Thread({
   setStaged,
   receiptsVersion,
   savedReplies,
+  articles,
   draftsVersion,
   typingDraft,
   botTyping,
@@ -344,7 +346,7 @@ export function Thread({
           online={online}
           members={members}
           meId={meId}
-          mayDeleteAnyone={mayDeleteAnyone}
+          isAdmin={isAdmin}
           onBack={onBack}
           onAssign={assign}
           labels={labelPicks}
@@ -373,6 +375,13 @@ export function Thread({
             api={api}
             source={{ kind: "message", body: actions.replyDraft }}
             onClose={() => actions.setReplyDraft(null)}
+          />
+        )}
+        {actions.articleDraft !== null && (
+          <SaveArticleDialog
+            api={api}
+            body={actions.articleDraft}
+            onClose={() => actions.setArticleDraft(null)}
           />
         )}
         {deleting !== null && (
@@ -416,9 +425,10 @@ export function Thread({
           conversation={conversation}
           members={members}
           savedReplies={savedReplies}
+          articles={articles}
           lines={lines}
           receipts={receipts}
-          who={{ meId, mayDeleteAnyone, canWrite: repliesOffReason === null, canReply }}
+          who={{ meId, isAdmin, canWrite: repliesOffReason === null, canReply }}
           actions={actions}
           typingDraft={typingDraft}
           botTyping={botTyping}
@@ -467,6 +477,7 @@ export function Thread({
               hasFiles={uploadsOn && staged.length > 0}
               picks={composerPicks(
                 savedReplies,
+                articles,
                 conversation.visitor,
                 members,
                 meId,

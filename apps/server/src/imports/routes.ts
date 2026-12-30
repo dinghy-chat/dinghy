@@ -88,6 +88,18 @@ const PreviewSchema = z
         operatorId: z.string().nullable(),
       }),
     ),
+    helpCenter: z
+      .object({
+        url: z.string(),
+        isToolAddress: z.boolean().openapi({
+          description: "The address is the tool's, such as acme.crisp.help, not the team's own",
+        }),
+        isRestricted: z.boolean().openapi({
+          description: "Readers need a password or an account there. Dinghy's is open to anyone",
+        }),
+      })
+      .optional()
+      .openapi({ description: "The tool's help center, when the key can read one" }),
   })
   .openapi("ImportPreview");
 

@@ -14,6 +14,7 @@ If something goes wrong, [find the symptom](troubleshooting.md) or [contact Supp
 ## Use Dinghy
 
 - [Widget guide](add-to-your-site.md) covers appearance, custom buttons and signed-in visitors.
+- [Help center](help-center.md) covers your public help articles, your own domain, and moving from Crisp, Intercom or Zendesk without losing links.
 - [Operator guide](operator-guide.md) covers replies, alerts, teammates and settings.
 - [What's new](https://dinghy.chat/changelog/) lists the updates you can also read in the operator app's sidebar.
 

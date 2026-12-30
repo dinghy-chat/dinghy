@@ -4,6 +4,7 @@ import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
 import {
   attachment,
+  helpImage,
   importedFile,
   invite,
   subscription,
@@ -88,7 +89,11 @@ export async function storedBytes(tx: Transaction, workspaceId: string): Promise
     .select({ bytes: sum(importedFile.byteSize) })
     .from(importedFile)
     .where(eq(importedFile.workspaceId, workspaceId));
-  return Number(chat?.bytes ?? 0) + Number(imported?.bytes ?? 0);
+  const [help] = await tx
+    .select({ bytes: sum(helpImage.byteSize) })
+    .from(helpImage)
+    .where(eq(helpImage.workspaceId, workspaceId));
+  return Number(chat?.bytes ?? 0) + Number(imported?.bytes ?? 0) + Number(help?.bytes ?? 0);
 }
 
 export function createLimits(

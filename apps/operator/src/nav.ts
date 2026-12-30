@@ -1,3 +1,5 @@
+import type { SettingsPage } from "./settings.tsx";
+
 /**
  * Moves between the app's screens without loading the page again, so the sky and the sea stay in
  * place while the card changes. The app listens for this event, loads the account again and then
@@ -77,3 +79,10 @@ addEventListener("popstate", (event) => {
     },
   );
 });
+
+/**
+ * The address of a page, or of the list alone, which is what a phone shows first. It names the
+ * workspace, so a copied link or a bookmark opens the same one.
+ */
+export const settingsAddress = (page: SettingsPage | null, workspaceId: string) =>
+  `${page === null ? "/settings" : `/settings/${page}`}?workspace=${workspaceId}`;
