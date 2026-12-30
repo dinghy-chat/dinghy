@@ -420,13 +420,7 @@ async function writeArticles(
       description: item.description.trim().slice(0, DESCRIPTION_MAX),
       body: movedBody(item.body, images, bases).trim(),
     })),
-  ).filter((row) => {
-    if (row.body.length > ARTICLE_BODY_MAX) skip(row.title, "too_long");
-    // An empty draft holds nothing to bring. A page that readers see is one to look at.
-    else if (row.body === "" && (row.isPublished || row.isForSome)) skip(row.title, "empty");
-    return row.body !== "" && row.body.length <= ARTICLE_BODY_MAX;
-  });
-  if (rows.length === 0) return [];
+  );
   const places = await placesOf(tx, article, scope, rows);
   const ids = [...places.values()].flatMap(({ id }) => id ?? []);
   const known = new Map(
@@ -460,11 +454,21 @@ async function writeArticles(
     if (now?.path != null && row.path !== null && now.path !== row.path && !place.isPathTaken) {
       forwards.push({ kind: "helpRedirect", path: row.path, target: now.path });
     }
+    if (row.body.length > ARTICLE_BODY_MAX) {
+      skip(row.title, "too_long");
+      return [];
+    }
+    if (row.body === "" && (row.isPublished || row.isForSome)) {
+      skip(row.title, "empty");
+      return [];
+    }
     if (!row.isPublished && now != null && now.publishedAt !== null) {
       // Its new words may be for some people only, and a draft would take a live page away.
       skip(row.title, "stays_public");
       return [];
     }
+    // An empty draft holds nothing to bring.
+    if (row.body === "") return [];
     if (row.isForSome) skip(row.title, "not_public");
     if (now === undefined) {
       if (room <= 0) {

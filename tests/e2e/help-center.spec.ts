@@ -221,7 +221,9 @@ test("several images go in side by side, and Save waits for them", async ({ brow
   await expect(text).toHaveValue(
     /^Look:\n\n!\[First\]\(image:[0-9a-f-]+\)\n\n!\[Press \[OK\]\]\(image:[0-9a-f-]+\) And more\.$/,
   );
-  // An upload that fails takes only its own mark away, also when the person broke the mark.
+  // An upload that fails takes only its own mark away, and no other text when the person broke it.
+  await text.press("ControlOrMeta+End");
+  await text.pressSequentially(" Use the [ key.");
   const before = await text.inputValue();
   let fail = () => {};
   const failing = new Promise<void>((resolve) => {
@@ -238,11 +240,11 @@ test("several images go in side by side, and Save waits for them", async ({ brow
   await text.evaluate((box: HTMLTextAreaElement) => {
     box.focus();
     const at = box.value.indexOf("![Uploading Third");
-    box.setSelectionRange(at, at + 1);
+    box.setSelectionRange(at, at + "![".length);
   });
   await text.press("Delete");
   fail();
-  await expect(text).toHaveValue(before);
+  await expect(text).toHaveValue(`${before}Uploading Third`);
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByRole("button", { name: "Edit Two pictures" })).toBeVisible();
 });

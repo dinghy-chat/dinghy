@@ -299,7 +299,12 @@ describe("a help center from Crisp", () => {
     expect(ended.counts.helpCenter).toBeUndefined();
     expect(ended.skipped).toEqual([{ name: "How to pay", reason: "edited_here" }]);
 
-    // A draft there does not take a live page away here.
+    // A draft there does not take a live page away here, and neither does an empty one.
+    routes.set(
+      `https://api.crisp.chat/v1/website/${id}/helpdesk/tree/metadata/en/articles/billing/pay.md`,
+      data({ title: "How to pay", state: { published: false } }),
+    );
+    change("en/articles/billing/pay.md", "");
     routes.set(
       `https://api.crisp.chat/v1/website/${id}/helpdesk/tree/metadata/en/articles/billing/refunds.md`,
       data({ title: "Get a refund", state: { published: false } }),
@@ -307,10 +312,10 @@ describe("a help center from Crisp", () => {
     change("en/articles/billing/refunds.md", "Not ready.");
     const { id: third } = await start(body(id));
     await runAll();
-    expect((await job(third)).skipped).toContainEqual({
-      name: "Get a refund",
-      reason: "stays_public",
-    });
+    expect((await job(third)).skipped).toEqual([
+      { name: "Get a refund", reason: "stays_public" },
+      { name: "How to pay", reason: "stays_public" },
+    ]);
     const [live] = await articlesOf(space.id);
     expect(live?.body).toBe("It takes 2 days.");
     expect(live?.publishedAt).not.toBeNull();
@@ -1060,6 +1065,27 @@ describe("a help center from Intercom", () => {
     },
   );
 
+  it("takes the address for a folder when another help center is at the top of the site", async () => {
+    const answers: ToolRoutes = new Map();
+    const api = "https://api.intercom.io";
+    const at = "https://www.acme.test";
+    const centers = [
+      { id: "9", url: `${at}/en`, locales: ["en", "fr"], default: true },
+      { id: "8", url: `${at}/fr`, locales: ["fr"] },
+    ];
+    answers.set(`${api}/help_center/help_centers`, { json: { data: centers } });
+    const other = { id: "16", help_center_id: 8, url: `${at}/fr/collections/16-facturation` };
+    answers.set(`${api}/help_center/collections?page=1&per_page=100`, { json: { data: [other] } });
+    answers.set(`${api}/articles?page=1&per_page=10`, { json: { data: [] } });
+    const { items } = await readAllPages(
+      intercomSource,
+      { workspaceId: "ws", token: "token" },
+      ["helpCenter"],
+      fakeTool(answers),
+    );
+    expect(items[0]).toMatchObject({ url: `${at}/en` });
+  });
+
   it("finds the address on a later page when the first articles are drafts without one", async () => {
     const answers: ToolRoutes = new Map();
     const api = "https://api.intercom.io";
@@ -1095,7 +1121,7 @@ describe("a help center from Intercom", () => {
       description: "Open your account",
       body: `<p>Sign in <a href="${files}/guide.pdf?expires=1&amp;signature=a">here</a>, or <a href="https://acme.intercom.help/en/articles/7-help">ask</a>.</p><img src="${files}/a.png?expires=1&amp;signature=a" alt="The form">`,
     };
-    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
+    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><p>The guide, the form.</p><a href="https://a.test/get?file=guide.pdf&amp;expires=1&amp;signature=a">File</a><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
     const isRestricted = async (article: Partial<typeof own>, page = shown) => {
       const answers: ToolRoutes = new Map();
       const api = "https://api.intercom.io";
@@ -1125,6 +1151,14 @@ describe("a help center from Intercom", () => {
       { body: own.body.replace("The form", "The staff form") },
       { body: own.body.replace("7-help", "8-staff") },
       { body: `${own.body}<iframe src="https://www.loom.com/embed/1"></iframe>` },
+      // The page says these words, and never as one address.
+      { body: `${own.body}<p>guide@form.here</p>` },
+      {
+        body: own.body.replace(
+          "https://acme.intercom.help/en/articles/7-help",
+          "https://a.test/get?file=staff.pdf&amp;expires=1&amp;signature=a",
+        ),
+      },
     ]) {
       expect(await isRestricted(changed)).toBe(true);
     }

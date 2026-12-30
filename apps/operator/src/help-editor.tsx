@@ -57,8 +57,8 @@ function replaceMark(area: HTMLTextAreaElement, id: number, next: (words: string
   const end = `](#upload-${id})`;
   const wordsEnd = area.value.indexOf(end);
   if (wordsEnd < 0) return;
-  // The description may hold pairs of brackets, so this looks back for the one that opens it. When
-  // the person deleted that, only the mark's end goes, and never the text before it.
+  // The description may hold pairs of brackets, so this looks back for the `![` that opens it. When
+  // the person changed that, only the mark's end goes, and never the text before it.
   let wordsStart = wordsEnd;
   let from = wordsEnd;
   let closed = 0;
@@ -66,8 +66,7 @@ function replaceMark(area: HTMLTextAreaElement, id: number, next: (words: string
     if (area.value[at] === "]") closed += 1;
     else if (area.value[at] === "[") {
       if (closed === 0) {
-        wordsStart = at + 1;
-        from = area.value[at - 1] === "!" ? at - 1 : at;
+        if (area.value[at - 1] === "!") [from, wordsStart] = [at - 1, at + 1];
         break;
       }
       closed -= 1;

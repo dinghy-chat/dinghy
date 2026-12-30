@@ -40,6 +40,14 @@ export function findElement(
 export const hasClass = (element: Element, name: string) =>
   (element.attribs.class ?? "").split(/\s+/).includes(name);
 
+/** Each run of text that a reader sees, between 2 tags. */
+export function* textsIn(node: ParentNode): Generator<string> {
+  for (const child of node.children) {
+    if (isText(child)) yield child.data;
+    else if (isTag(child) && !HIDDEN_TAGS.has(child.name)) yield* textsIn(child);
+  }
+}
+
 /** The words a reader sees, with a space between blocks. */
 export function textOf(node: ParentNode): string {
   let text = "";
