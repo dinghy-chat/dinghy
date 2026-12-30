@@ -27,7 +27,6 @@ import {
   stripeInvoices,
   stripeList,
   stripePrice,
-  stripeSubscriptionDetails,
   subscriptionObject,
   verifyStripeSignature,
   webhookEvent,
@@ -303,14 +302,7 @@ export function registerBillingRoutes(
   /** The price, the card and the newest invoices, read from Stripe on each view. */
   async function details(customerId: string | null, subscriptionId: string | null) {
     const [subscribed, invoices] = await Promise.all([
-      subscriptionId === null
-        ? null
-        : stripe(
-            "GET",
-            `/v1/subscriptions/${encodeURIComponent(subscriptionId)}` +
-              "?expand[]=default_payment_method" +
-              "&expand[]=customer.invoice_settings.default_payment_method",
-          ).then((found) => stripeSubscriptionDetails.parse(found)),
+      subscriptionId === null ? null : client.fetchPayment(subscriptionId),
       customerId === null
         ? []
         : stripe(
@@ -320,16 +312,14 @@ export function registerBillingRoutes(
     ]);
     // A subscriber pays the price of their subscription, which may differ from today's plan.
     const price =
-      subscribed?.items.data[0]?.price ??
+      subscribed?.price ??
       stripePrice.parse(await stripe("GET", `/v1/prices/${encodeURIComponent(billing.priceId)}`));
-    // The method Stripe charges, and only then its card: a bank debit has none to show.
-    const method =
-      subscribed?.default_payment_method ??
-      subscribed?.customer.invoice_settings?.default_payment_method;
+    // A bank debit has no card to show.
+    const method = subscribed?.method ?? null;
     const card = method?.card ?? null;
     return {
       price: flatPrice(price),
-      hasPaymentMethod: method != null,
+      hasPaymentMethod: method !== null,
       card:
         card === null
           ? null

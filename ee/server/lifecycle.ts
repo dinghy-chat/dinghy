@@ -51,7 +51,7 @@ export const FIRST_DELETION_WARNING_DAYS = 30;
 export const DELETION_WARNING_DAYS = 7;
 /** How many days after a failed payment the owners get a reminder. The last day gets one too. */
 export const PAYMENT_REMINDER_DAYS = 3;
-/** How long before a canceled plan ends the owners hear about it again. */
+/** How long before a canceled plan or a free trial ends the owners hear about it. */
 export const ENDING_SOON_DAYS = 3;
 /** The onboarding emails, by days after the workspace turned on. */
 export { ONBOARDING_DAYS };
@@ -225,6 +225,10 @@ export function billingEmails(
     emails.push({ kind: "undo", occurrenceAt: after.currentPeriodEnd, dueAt: at });
   } else if (before.paymentFailedAt !== null) {
     emails.push({ kind: "payment_recovered", occurrenceAt: before.paymentFailedAt, dueAt: at });
+  }
+  // One for both: a trial that is canceled, or not anymore, ends on the same day.
+  if (after.status === "trialing" && before?.firstPaidAt == null && after.currentPeriodEnd) {
+    emails.push(on("ending_soon", after.currentPeriodEnd, -ENDING_SOON_DAYS));
   }
   return [...emails, ...cancellationEmails(before, after, at)];
 }
@@ -572,7 +576,7 @@ function stillHolds(email: ClaimedEmail, state: EmailState): boolean {
       return (
         (paid || failing) &&
         live &&
-        state.cancelAtPeriodEnd &&
+        (state.cancelAtPeriodEnd || (state.status === "trialing" && state.firstPaidAt === null)) &&
         same(state.currentPeriodEnd, email.occurrenceAt)
       );
     case "payment_failed":
@@ -871,6 +875,13 @@ async function sendLifecycleEmails({
         case "cancellation":
         case "ending_soon": {
           const end = state.currentPeriodEnd;
+          if (kind === "ending_soon" && !state.cancelAtPeriodEnd) {
+            // A trial. With a payment method, Stripe charges it and the chat stays on.
+            if (!end || end <= now || !found.subscriptionId) return drop(email);
+            if ((await billing.fetchPayment(found.subscriptionId)).method) return drop(email);
+            message = "trial_ending";
+            break;
+          }
           const deadline = state.paymentFailedAt && addDays(state.paymentFailedAt, GRACE_DAYS);
           if ((state.cancelAtPeriodEnd && (!end || end <= now)) || (deadline && deadline <= now))
             return drop(email);

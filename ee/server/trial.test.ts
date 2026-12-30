@@ -318,6 +318,59 @@ test("the worker finds the first payment after the trial, with no webhook at all
   expect(mails).toHaveLength(1);
 });
 
+test("owners with no card get 1 reminder, 3 days before the trial ends", async () => {
+  const account = await newAccount();
+  const { id, name } = await newWorkspace(account);
+  const started = stripe.startTrial((await checkout(id, account)).id, clock);
+  expect((await deliver(app, stripe.completed(id, started.id))).status).toBe(200);
+  const reminders = () =>
+    mailsTo(account.email).filter((mail) => mail.subject.startsWith("Your free trial"));
+  later((TRIAL_DAYS - 3) * DAY_MS - HOUR_MS);
+  await work();
+  expect(reminders()).toEqual([]);
+  later(HOUR_MS);
+  await work();
+  expect(reminders().map((mail) => mail.subject)).toEqual([
+    `Your free trial of ${name} ends on March 15, 2027`,
+  ]);
+  expect(reminders()[0]?.text).toContain("add a payment method");
+  expect(reminders()[0]?.text).toContain("If you don't, we charge nothing.");
+
+  // Later news about the trial sends no second one.
+  await stripeSays({ ...account, id, name, stripeSubscription: started }, "trialing");
+  later(DAY_MS);
+  await work();
+  expect(reminders()).toHaveLength(1);
+});
+
+test("an owner who added a card gets no reminder of the trial's end", async () => {
+  const trial = await trialWorkspace();
+  await stripeSays(trial, "trialing");
+  mails.length = 0;
+  later((TRIAL_DAYS - 3) * DAY_MS);
+  stripe.paymentMethods.subscription = { id: "pm_trial" };
+  try {
+    await work();
+  } finally {
+    stripe.paymentMethods.subscription = null;
+  }
+  expect(mails).toEqual([]);
+});
+
+test("a canceled trial gets the reminder of a canceled plan, and only that one", async () => {
+  const trial = await trialWorkspace();
+  await stripeSays(trial, "trialing");
+  trial.stripeSubscription.cancel_at_period_end = true;
+  await stripeSays(trial, "trialing");
+  await work();
+  mails.length = 0;
+  later((TRIAL_DAYS - 3) * DAY_MS);
+  await work();
+  expect(mailsTo(trial.email).map((mail) => mail.subject)).toEqual([
+    `${trial.name} ends on March 15, 2027`,
+  ]);
+});
+
 test("a trial that ends without a card closes the workspace, and says the trial ended", async () => {
   const trial = await trialWorkspace();
   mails.length = 0;

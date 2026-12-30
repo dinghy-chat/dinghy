@@ -24,6 +24,7 @@ import {
   stripeList,
   stripePrice,
   stripeSubscription,
+  stripeSubscriptionDetails,
 } from "./stripe.ts";
 
 export interface BillingKeys {
@@ -138,6 +139,28 @@ export function createBilling(
     return stripeSubscription.parse(
       await stripe("GET", `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`),
     );
+  }
+
+  /**
+   * A subscription's price and the payment method Stripe charges for it: its own first, then the
+   * customer's default. Null when there is none, as in a trial that asked for no card.
+   */
+  async function fetchPayment(subscriptionId: string) {
+    const found = stripeSubscriptionDetails.parse(
+      await stripe(
+        "GET",
+        `/v1/subscriptions/${encodeURIComponent(subscriptionId)}` +
+          "?expand[]=default_payment_method" +
+          "&expand[]=customer.invoice_settings.default_payment_method",
+      ),
+    );
+    return {
+      price: found.items.data[0]?.price,
+      method:
+        found.default_payment_method ??
+        found.customer.invoice_settings?.default_payment_method ??
+        null,
+    };
   }
 
   /** Cancels at once, with no refund. The key makes a retried cancel the same request. */
@@ -675,6 +698,7 @@ export function createBilling(
     hasPayment,
     planNotice,
     fetchSubscription,
+    fetchPayment,
     now,
     expireCheckout,
     expireOpen,

@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
-- Each new Dinghy Cloud account gets one free trial of 14 days, on any plan. No credit card is required. An owner who already pays for a workspace gets none. If you add a payment method in **Settings > Billing**, the first payment is on the day the trial ends. In the last 3 days, a banner above the inbox reminds the owners who have not added one. If you add none, Stripe charges nothing and the workspace becomes read-only for 90 days. Until the first payment, the workspace has 1 GB for files, 100 emails to visitors a day and 10 invite emails a day, and campaigns and outbound messages send no email. API: a send or a campaign with email answers 403 `first_payment_required` during the trial. Self-hosted servers have no trial and none of these limits.
+- Each new Dinghy Cloud account gets one free trial of 14 days, on any plan. No credit card is required. An owner who already pays for a workspace gets none. If you add a payment method in **Settings > Billing**, the first payment is on the day the trial ends. 3 days before the trial ends, the owners get an email if there is no payment method yet, and a banner above the inbox reminds them until they add one. If you add none, Stripe charges nothing and the workspace becomes read-only for 90 days. Until the first payment, the workspace has 1 GB for files, 100 emails to visitors a day and 10 invite emails a day, and campaigns and outbound messages send no email. API: a send or a campaign with email answers 403 `first_payment_required` during the trial. Self-hosted servers have no trial and none of these limits.
 - The private Dinghy Cloud dashboard counts free trials apart from customers.
 
 ### Fixed

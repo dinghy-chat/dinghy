@@ -142,6 +142,19 @@ const text = {
     `If you're done with it, no problem. You can still download an export for ${c.readOnlyDays} ` +
       "days after that.",
   ],
+  trialEndingSubject: (name: string, endsOn: Date | null) =>
+    `Your free trial of ${name} ends on ${date(endsOn)}`,
+  trialEndingBody: (c: MailContext): Paragraph[] => [
+    `Your free trial of ${c.name} ends on ${date(c.unpaidTrialEndsOn)}.`,
+    [
+      "To keep the chat on your site, ",
+      link("add a payment method", c.settingsUrl("billing")),
+      " before then. Your first payment is on the day the trial ends.",
+    ],
+    "If you don't, we charge nothing. The chat goes off, and the workspace stays read-only for " +
+      `${c.readOnlyDays} days, so your team can still read conversations and download an export.`,
+    "If something is missing or not working for you, just reply. I read every answer myself.",
+  ],
   paymentFailedSubject: (name: string) => `The payment for ${name} didn't go through`,
   paymentFailedBody: (c: MailContext): Paragraph[] => [
     `The last payment for ${c.name} didn't go through. It happens, often because a card expired.`,
@@ -258,6 +271,11 @@ const MAILS = {
   ending_soon: (c) => ({
     subject: text.endingSoonSubject(c.name, c.endsOn),
     body: text.endingSoonBody(c),
+  }),
+  /** Before a free trial ends, for owners with no payment method. */
+  trial_ending: (c) => ({
+    subject: text.trialEndingSubject(c.name, c.unpaidTrialEndsOn),
+    body: text.trialEndingBody(c),
   }),
   payment_failed: (c) => ({
     subject: text.paymentFailedSubject(c.name),
