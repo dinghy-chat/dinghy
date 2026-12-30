@@ -210,7 +210,17 @@ export function createCloud(
         if (found !== undefined) await client.settleSubscriptions(found.customerId, "cancel_all");
       }),
     registerRoutes(app, setup) {
-      if (settings?.adminId) registerAdmin(app, db, setup, settings.adminId, welcome?.workspaceId);
+      if (settings?.adminId) {
+        const { adminId } = settings;
+        registerAdmin(app, {
+          db,
+          logger,
+          setup,
+          adminId,
+          supportId: welcome?.workspaceId,
+          billing,
+        });
+      }
       if (billing !== undefined && client !== undefined) {
         registerBillingRoutes(app, { auth, billing, client, db, rateLimit });
         registerOnboardingStop(app, { db, secret: auth.options.secret, rateLimit });

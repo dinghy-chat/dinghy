@@ -3,7 +3,7 @@
 import { z } from "@hono/zod-openapi";
 import type { cloudDay } from "../../apps/server/src/db/schema.ts";
 import { SOURCES } from "../discovery.ts";
-import { PLAN_IDS } from "../plans.ts";
+import { PLAN_IDS, type Plan } from "../plans.ts";
 import type { BillingStateName } from "./billing-states.ts";
 
 const timestamp = z.coerce.date().nullable();
@@ -77,8 +77,11 @@ export interface Customer extends z.infer<typeof CustomerRow> {
   /** In GB. */
   storage: number;
   issues: Issue[];
-  /** The plan's price a month in dollars, before discounts. Zero when not paying. */
-  price: number;
+  /**
+   * Dollars a month. The dashboard has what Stripe collects after discounts, or null when Stripe did
+   * not answer. The hourly totals have the plan's list price.
+   */
+  price: number | null;
 }
 
 export type Day = typeof cloudDay.$inferSelect;
@@ -90,6 +93,31 @@ export interface Alerts {
   first_sent_p95_seconds: number | null;
 }
 
+/** A customer's monthly revenue that started, stopped, or moved to another plan or discount. */
+export interface RevenueChange {
+  /** In UTC, as "2026-11-08". */
+  day: string;
+  /** The Stripe customer. */
+  customer: string;
+  /** The plan from now on, or the one that stopped. */
+  plan: Plan;
+  /** The dollars a month that each plan gained, or lost when below zero. */
+  plans: Partial<Record<Plan, number>>;
+}
+
+/** Money that a customer paid, or got back when below zero, in dollars. */
+export interface Payment {
+  /** In UTC, as "2026-11-08". */
+  day: string;
+  usd: number;
+}
+
+export interface StripeRevenue {
+  /** Oldest first. */
+  changes: RevenueChange[];
+  payments: Payment[];
+}
+
 /** What the app's Dinghy Cloud page shows. */
 export interface CloudReport {
   at: Date;
@@ -97,6 +125,8 @@ export interface CloudReport {
   /** One sample a day, oldest first. */
   days: Day[];
   now: Day;
+  /** Null when Stripe did not answer. */
+  revenue: StripeRevenue | null;
   worker: "ok" | "stale" | "none" | "unknown";
   alerts: Alerts | null;
 }

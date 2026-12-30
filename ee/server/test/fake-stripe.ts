@@ -1,6 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { createHmac } from "node:crypto";
 import http from "node:http";
+import type { listedSubscription, paidInvoice, refundOf } from "./fake-account.ts";
 
 export const STRIPE_SECRET_KEY = "sk_test_fake_key_for_tests";
 export const STRIPE_WEBHOOK_SECRET = "whsec_fake_secret_for_tests";
@@ -83,6 +84,19 @@ export async function startFakeStripe() {
     amount_paid: number;
     discounts: FakeDiscount[];
   }[] = [];
+  /** What the lists of the whole account answer, oldest first. Tests add to them. */
+  const account: {
+    invoices: ReturnType<typeof paidInvoice>[];
+    subscriptions: ReturnType<typeof listedSubscription>[];
+    refunds: ReturnType<typeof refundOf>[];
+  } = { invoices: [], subscriptions: [], refunds: [] };
+  /** A page of a list, newest first, after the row that `starting_after` names. */
+  const pageOf = (rows: { id: string }[], params: URLSearchParams) => {
+    const newest = [...rows].reverse();
+    const from = newest.findIndex(({ id }) => id === params.get("starting_after")) + 1;
+    const to = from + Number(params.get("limit") ?? 10);
+    return { data: newest.slice(from, to), has_more: to < newest.length };
+  };
   const discounts: { next: FakeDiscount[] } = { next: [] };
   /** Billing portal sessions, by ID, with the customer and return URL they were made for. */
   const portals = new Map<string, URLSearchParams>();
@@ -146,6 +160,20 @@ export async function startFakeStripe() {
     // Assume the worst for a deleted customer: Stripe refuses lists filtered by it.
     if (method === "GET" && deletedCustomers.has(params.get("customer") ?? "")) {
       return [404, { error: { type: "invalid_request_error" } }];
+    }
+    if (method === "GET" && !params.has("customer") && !params.has("subscription")) {
+      if (path === "/v1/subscriptions") return [200, pageOf(account.subscriptions, params)];
+      if (path === "/v1/refunds") return [200, pageOf(account.refunds, params)];
+      if (path === "/v1/invoices") {
+        const since = Number(params.get("created[gte]") ?? 0);
+        return [
+          200,
+          pageOf(
+            account.invoices.filter(({ created }) => created >= since),
+            params,
+          ),
+        ];
+      }
     }
     if (method === "GET" && path === "/v1/subscriptions") {
       const customer = params.get("customer");
@@ -344,6 +372,7 @@ export async function startFakeStripe() {
       priceId: STRIPE_PRICE_ID,
       apiBase: origin,
     },
+    account,
     customers,
     sessions,
     subscriptions,

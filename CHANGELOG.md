@@ -4,6 +4,27 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-30
+
+### Added
+
+- **Revenue** in the private Dinghy Cloud dashboard shows the money received in the last 7, 30 or 90 days, after refunds and before tax and Stripe fees.
+
+### Fixed
+
+- The monthly revenue chart in the private Dinghy Cloud dashboard is 1 line through every day, with the days at $0. It drew a separate box for each stretch with revenue. A month that was refunded in full no longer counts.
+- The keyboard focus ring of a tab shows whole, inside the tab. A tab row that scrolls cut it off.
+
+## [0.104.0] - 2026-12-30
+
+### Changed
+
+- The private Dinghy Cloud dashboard opens from **Admin** in your account menu, for the one operator who has access. The main menu has no item for it, and the app opens on the Inbox.
+
+### Fixed
+
+- Monthly revenue in the Dinghy Cloud dashboard comes from the invoices paid in Stripe, after discounts and before tax. It counted each customer at the list price, so a customer with a full discount added $9 a month. Plan changes and deleted workspaces now count too.
+
 ## [0.103.0] - 2026-12-29
 
 ### Changed
@@ -1623,7 +1644,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.105.0...HEAD
+[0.105.0]: https://github.com/dinghy-chat/dinghy/compare/v0.104.0...v0.105.0
+[0.104.0]: https://github.com/dinghy-chat/dinghy/compare/v0.103.0...v0.104.0
 [0.103.0]: https://github.com/dinghy-chat/dinghy/compare/v0.102.0...v0.103.0
 [0.102.0]: https://github.com/dinghy-chat/dinghy/compare/v0.101.0...v0.102.0
 [0.101.0]: https://github.com/dinghy-chat/dinghy/compare/v0.100.0...v0.101.0

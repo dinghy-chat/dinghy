@@ -11,7 +11,8 @@ import { plural, type TextId, t } from "../../apps/operator/src/text.ts";
 import { Choices, Loading, type Option, Page } from "../../apps/operator/src/ui.tsx";
 import { type CustomerFilter, CustomerRows, Customers } from "./cloud-customers.tsx";
 import { type CloudDay, type CloudReport, NumberTable, usd } from "./cloud-parts.tsx";
-import { Growth, Revenue, Service, Support } from "./cloud-reports.tsx";
+import { FreeNote, Growth, Revenue, Service, Support } from "./cloud-reports.tsx";
+import { type RevenueDay, revenueDays, totalUsd } from "./cloud-revenue.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -35,16 +36,16 @@ const TABS: readonly Option<Tab>[] = [
 const count = (value: number) => value.toLocaleString();
 
 /** The change since the period's first day, and the days as a line. Nothing until there are 2 days. */
-function Trend({
+function Trend<Day extends { day: string }>({
   days,
   now,
   value,
   show = count,
   isMoreBetter = true,
 }: {
-  days: CloudDay[];
-  now: CloudDay;
-  value(day: CloudDay): number;
+  days: Day[];
+  now: Day;
+  value(day: Day): number;
   show?(value: number): string;
   isMoreBetter?: boolean;
 }) {
@@ -72,10 +73,7 @@ function Trend({
   );
 }
 
-const DAILY: [TextId, (day: CloudDay) => string | number][] = [
-  ["cloudMonthly", (day) => usd(day.listUsd)],
-  ["cloudIssuePayment", (day) => usd(day.atRiskUsd)],
-  ["cloudIssueEnding", (day) => usd(day.endingUsd)],
+const DAILY: [TextId, (day: CloudDay) => number][] = [
   ["cloudPaying", (day) => day.subscriptions],
   ["cloudInstalled", (day) => day.installed],
   ["cloudChatting", (day) => day.chatting],
@@ -87,11 +85,14 @@ const DAILY: [TextId, (day: CloudDay) => string | number][] = [
 
 function Overview({
   report: { teams, days: allDays, now },
+  revenue,
   me,
   period,
   onCustomers,
 }: {
   report: CloudReport;
+  /** The period's days, or null when Stripe did not answer. */
+  revenue: RevenueDay[] | null;
   me: Me;
   period: Period;
   onCustomers(filter: CustomerFilter): void;
@@ -99,6 +100,8 @@ function Overview({
   const from = Date.parse(now.day) - Number(period) * DAY_MS;
   const days = allDays.filter((day) => Date.parse(day.day) > from);
   const trend = { days, now };
+  const today = revenue?.at(-1);
+  const monthlyOn = new Map(revenue?.map(({ day, plans }) => [day, usd(totalUsd(plans))]));
   const unpaid = teams.filter((team) => team.paidAt === null).length;
   const link = (filter: CustomerFilter, text: string) => (
     <p className="stat-note">
@@ -111,15 +114,18 @@ function Overview({
     <>
       <div className="stats">
         <Stat title="cloudMonthly">
-          <p className="stat-value">{usd(now.listUsd)}</p>
-          <p className="stat-note">{t("cloudBeforeDiscounts")}</p>
-          <Trend {...trend} value={(day) => day.listUsd} show={usd} />
+          <p className="stat-value">{today === undefined ? "—" : usd(totalUsd(today.plans))}</p>
+          <p className="stat-note">{t(revenue === null ? "cloudNoStripe" : "cloudFromStripe")}</p>
+          {revenue !== null && today !== undefined && (
+            <Trend days={revenue} now={today} value={(day) => totalUsd(day.plans)} show={usd} />
+          )}
           {now.atRiskUsd > 0 && link("failed", t("cloudAtRisk", { amount: usd(now.atRiskUsd) }))}
           {now.endingUsd > 0 &&
             link("ending", t("cloudEndingSoon", { amount: usd(now.endingUsd) }))}
         </Stat>
         <Stat title="cloudPaying">
           <p className="stat-value">{count(now.subscriptions)}</p>
+          <FreeNote teams={teams} />
           <Trend {...trend} value={(day) => day.subscriptions} />
           {unpaid > 0 && link("unpaid", plural(unpaid, "cloudUnpaidOne", "cloudUnpaidMany"))}
         </Stat>
@@ -147,10 +153,14 @@ function Overview({
           <summary>{t("reportDaily")}</summary>
           <NumberTable
             label={t("cloudDaily")}
-            head={[t("resultDay"), ...DAILY.map(([label]) => t(label))]}
+            head={[t("resultDay"), t("cloudMonthly"), ...DAILY.map(([label]) => t(label))]}
             rows={[...days].reverse().map((day) => ({
               key: day.day,
-              cells: [dayName(day.day), ...DAILY.map(([, cell]) => cell(day))],
+              cells: [
+                dayName(day.day),
+                monthlyOn.get(day.day) ?? "—",
+                ...DAILY.map(([, value]) => value(day)),
+              ],
             }))}
           />
         </details>
@@ -195,6 +205,10 @@ export function CloudPage({
   const [period, setPeriod] = useState<Period>("90");
   const [filter, setFilter] = useState<CustomerFilter>("all");
   const { data: report, failure, setData, reload } = useLoad(loadReport, []);
+  const revenue =
+    report === null || report.revenue === null
+      ? null
+      : revenueDays(report.revenue.changes, report.now.day, Number(period));
   const open = (next: Tab) => onTab(next === "overview" ? null : next);
   return (
     <div className="cloud-page private">
@@ -242,6 +256,7 @@ export function CloudPage({
             {tab === "overview" && (
               <Overview
                 report={report}
+                revenue={revenue}
                 me={me}
                 period={period}
                 onCustomers={(next) => {
@@ -254,7 +269,7 @@ export function CloudPage({
               <Customers teams={report.teams} me={me} filter={filter} onFilter={setFilter} />
             )}
             {tab === "growth" && <Growth report={report} />}
-            {tab === "revenue" && <Revenue report={report} period={Number(period)} />}
+            {tab === "revenue" && <Revenue report={report} days={revenue} />}
             {tab === "support" && <Support report={report} />}
             {tab === "service" && <Service report={report} />}
           </Tipped>

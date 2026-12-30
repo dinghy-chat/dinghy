@@ -57,16 +57,10 @@ const PAGES = ["contacts", "visitors", "analytics", "campaigns"] as const;
 /** The views that show one item at `/<view>/<id>`: a contact, a campaign, or a Dinghy Cloud tab. */
 const ITEM_PAGES: ReadonlySet<View> = new Set(["contacts", "campaigns", "cloud"]);
 
-/**
- * The view in the address, and the item for `/contacts/<id>`. Settings reads its own page. The bare
- * address opens Dinghy Cloud for the operator who runs it, and the Inbox for everyone else.
- */
+/** The view in the address, and the item for `/contacts/<id>`. Settings reads its own page. */
 function viewInAddress(isCloudAdmin: boolean): { view: View; itemId: string | null } {
   const [first, second, ...rest] = location.pathname.split("/").filter((part) => part !== "");
   if (first === "settings") return { view: "settings", itemId: null };
-  if (isCloudAdmin && first === undefined && location.search === "") {
-    return { view: "cloud", itemId: null };
-  }
   const page = isCloudAdmin && first === "cloud" ? first : PAGES.find((one) => one === first);
   if (page === undefined) return { view: "inbox", itemId: null };
   const item = ITEM_PAGES.has(page) && rest.length === 0 ? (second ?? null) : null;

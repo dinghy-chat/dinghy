@@ -28,6 +28,8 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.
 import { addOperator, signIn } from "../../apps/server/test/operators.ts";
 import { customers, sampleCloud, totals } from "./admin-data.ts";
 import type { CloudSettings } from "./index.ts";
+import { invoiceLine, listedSubscription, paidInvoice } from "./test/fake-account.ts";
+import { LARGER_PRICES, startFakeStripe } from "./test/fake-stripe.ts";
 
 let database: TestDatabase;
 let db: Database;
@@ -75,7 +77,18 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
   const admin = await addOperator({ owner });
   const other = await addOperator({ owner, workspaceId, role: "owner" });
   const workspaceAdmin = await addOperator({ owner, workspaceId, role: "admin" });
-  const cloud = app({ signup: "early", adminId: admin.id });
+  const stripe = await startFakeStripe();
+  onTestFinished(() => stripe.stop());
+  // The customer pays $14.25 of the $19 list price.
+  stripe.account.invoices.push(
+    paidInvoice("sub_one", new Date(), invoiceLine(LARGER_PRICES.plus, 1900, { discount: 475 })),
+  );
+  stripe.account.subscriptions.push(listedSubscription("sub_one"));
+  const cloud = app({
+    signup: "early",
+    adminId: admin.id,
+    billing: { ...stripe.billing, planChanges: { prices: LARGER_PRICES, portalId: "bpc" } },
+  });
   const cookie = await signIn(cloud, auth, admin.email);
   const get = (cookie: string, url = path) => cloud.request(url, { headers: { cookie } });
   expect((await cloud.request(path)).status).toBe(401);
@@ -104,11 +117,15 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
         signupSource: "pricing",
         reportedSource: "ai",
         sourceDetail: "Claude",
-        price: 19,
+        price: 14.25,
         issues: [],
       },
     ],
-    now: { subscriptions: 1, listUsd: 19 },
+    now: { subscriptions: 1 },
+    revenue: {
+      changes: [{ customer: "cus_one", plan: "plus", plans: { plus: 14.25 } }],
+      payments: [{ usd: 14.25 }],
+    },
   });
   expect(text).not.toContain(other.email);
   await owner
@@ -117,7 +134,14 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
     .where(eq(subscription.workspaceId, workspaceId));
   expect(await (await get(cookie)).json()).toMatchObject({
     teams: [{ billing: { state: "ending" }, issues: ["ending"] }],
-    now: { endingUsd: 19 },
+    now: { endingUsd: 14.25 },
+  });
+  // Without Stripe, the rest of the report still answers, and no price stands in for the revenue.
+  await stripe.stop();
+  expect(await (await get(cookie)).json()).toMatchObject({
+    teams: [{ id: workspaceId, price: null }],
+    now: { subscriptions: 1 },
+    revenue: null,
   });
   expect(
     (await cloud.request(path, { headers: { cookie, authorization: "Bearer bogus" } })).ok,
