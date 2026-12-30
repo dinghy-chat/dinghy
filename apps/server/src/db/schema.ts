@@ -1652,6 +1652,10 @@ export const subscription = pgTable(
     // The first invoice that Stripe settled, after the trial if there was one. The trial's limits
     // hold until then.
     firstPaidAt: timestamp("first_paid_at", { withTimezone: true }),
+    // The trial's emails to visitors since the day began, and when the next day begins. Kept here,
+    // because deleting a conversation deletes its deliveries.
+    trialEmailsSent: integer("trial_emails_sent").notNull().default(0),
+    trialEmailsResetAt: timestamp("trial_emails_reset_at", { withTimezone: true }),
     // The trial sent its emails of the day, and replies by email wait until then.
     trialEmailsWaitUntil: timestamp("trial_emails_wait_until", { withTimezone: true }),
     // The first failed payment of a run of failures. A repeat keeps it, and a payment clears it.

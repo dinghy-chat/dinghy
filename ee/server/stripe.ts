@@ -39,6 +39,7 @@ export const stripeList = z.object({
         id: z.string(),
         status: z.string().optional(),
         pause_collection: pause,
+        trial_end: z.number().nullish(),
         url: z.string().nullish(),
         metadata: z.record(z.string(), z.string()).nullish(),
       })

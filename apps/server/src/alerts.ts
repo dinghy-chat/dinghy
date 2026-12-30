@@ -77,7 +77,7 @@ import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
-import { readTrial, TRIAL_VISITOR_EMAILS_PER_DAY, visitorWrote } from "./trial.ts";
+import { countTrialEmail, readTrial, visitorWrote } from "./trial.ts";
 import {
   emailRoom,
   emailStopped,
@@ -92,7 +92,6 @@ import {
   visitorAuthorName,
   visitorLetterHtml,
   visitorLetterText,
-  WORKSPACE_EMAILS_PER_DAY,
 } from "./visitor-email.ts";
 import { type VisitorWords, visitorWords } from "./visitor-words.ts";
 import { waitAlertTime } from "./wait-time.ts";
@@ -787,21 +786,21 @@ export function planDelivery(
       if (row.channel === "email" && target?.delay === 0) return null;
       if (target === undefined || target.email === null) return null;
       const recipientHash = emailAddressHash(target.email);
-      const perDay = isFromTrial ? TRIAL_VISITOR_EMAILS_PER_DAY : WORKSPACE_EMAILS_PER_DAY;
-      const room = await emailRoom(tx, workspaceId, recipientHash, perDay);
+      const room = await emailRoom(tx, workspaceId, recipientHash);
       // The chat has a reply that is skipped, unless the visitor has only email.
       const canSkip = row.channel === "transcript" || !target.isEmailOnly;
       if (room?.isAddressFull && canSkip) return null;
-      if (room !== null) {
-        const isTrialFull = isFromTrial && !room.isAddressFull;
-        return { channel: "later", until: room.until, isTrialFull };
-      }
+      if (room !== null) return { channel: "later", until: room.until };
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
           ? await transcriptPlan(tx, row, row.visitorId, from, options, isFromTrial)
           : await replyEmailPlan(tx, row, row.visitorId, from, options, isFromTrial);
       if (plan?.channel !== "email") return plan;
+      const trialFullUntil = isFromTrial ? await countTrialEmail(tx, workspaceId) : null;
+      if (trialFullUntil !== null) {
+        return { channel: "later", until: trialFullUntil, isTrialFull: true };
+      }
       if (plan.carries !== undefined) {
         await recordCoverage(tx, row, plan.carries, recipientHash);
       }

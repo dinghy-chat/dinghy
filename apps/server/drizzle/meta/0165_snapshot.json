@@ -7212,6 +7212,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "trial_emails_sent": {
+          "name": "trial_emails_sent",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "trial_emails_reset_at": {
+          "name": "trial_emails_reset_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "trial_emails_wait_until": {
           "name": "trial_emails_wait_until",
           "type": "timestamp with time zone",

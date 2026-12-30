@@ -368,6 +368,18 @@ test("subscribing again with a coupon that takes the whole price is no first pay
   expect(await rowOf(trial.id)).toMatchObject({ status: "active", firstPaidAt: null });
 });
 
+test("a trial whose events never came still counts when a coupon pays for the next plan", async () => {
+  const account = await newAccount();
+  const { id } = await newWorkspace(account);
+  stripe.startTrial((await checkout(id, account)).id, clock).status = "canceled";
+  const again = await checkout(id, account);
+  expect(again.isTrial).toBe(false);
+  stripe.discounts.next = [{ promotion_code: null, source: { coupon: { id: "free" } } }];
+  expect((await deliver(app, stripe.completed(id, stripe.pay(again.id).id))).status).toBe(200);
+  expect(await rowOf(id)).toMatchObject({ status: "active", firstPaidAt: null });
+  expect((await meOf(account)).workspaces[0]?.trial).toBeDefined();
+});
+
 test("the storage warning names the trial's limit, not the plan's", async () => {
   const trial = await trialWorkspace("business");
   mails.length = 0;

@@ -4,6 +4,8 @@ ALTER TABLE "operator" ADD COLUMN "trial_moved_from" uuid;--> statement-breakpoi
 ALTER TABLE "operator" ADD COLUMN "trial_closed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "subscription" ADD COLUMN "trial_ends_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "subscription" ADD COLUMN "first_paid_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "subscription" ADD COLUMN "trial_emails_sent" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "subscription" ADD COLUMN "trial_emails_reset_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "subscription" ADD COLUMN "trial_emails_wait_until" timestamp with time zone;--> statement-breakpoint
 -- Every workspace that is on already paid, as there was no trial.
 UPDATE subscription SET first_paid_at = paid_at WHERE paid_at IS NOT NULL;

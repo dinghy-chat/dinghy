@@ -254,7 +254,12 @@ export function createBilling(
         logger.warn({ workspaceId }, "a Stripe subscription names another workspace");
         return;
       }
-      const trialEnd = current.trial_end ?? null;
+      // A trial's own events may be late, so before a first payment Stripe's list says if there was one.
+      const mayHideTrial =
+        PAID.has(current.status) && current.trial_end == null && !seen.hasPaid && !seen.hadTrial;
+      const trialEnd = mayHideTrial
+        ? await pastTrialEnd(current.customer)
+        : (current.trial_end ?? null);
       // The account used its trial, even if this event comes after the trial or the workspace ended.
       if (trialEnd !== null) {
         await closeTrial(
@@ -471,6 +476,22 @@ export function createBilling(
       .where(and(isNull(operator.trialClosedAt), which));
   }
 
+  /** A customer's subscriptions, with the canceled ones. */
+  async function everySubscription(customerId: string) {
+    return stripeList.parse(
+      await stripe(
+        "GET",
+        `/v1/subscriptions?customer=${encodeURIComponent(customerId)}&status=all&limit=100`,
+      ),
+    ).data;
+  }
+
+  /** When a trial of the customer ended, or null when it never had one. */
+  async function pastTrialEnd(customerId: string): Promise<number | null> {
+    const subscriptions = await everySubscription(customerId);
+    return subscriptions.find((one) => one.trial_end != null)?.trial_end ?? null;
+  }
+
   /**
    * Whether Stripe ever turned on a subscription for the workspace, canceled ones included, because
    * the webhook that says so may be late. `leaves` first closes its open Checkouts.
@@ -484,13 +505,9 @@ export function createBilling(
     );
     if (row === undefined || (await customerGone(row.customerId))) return false;
     if (leaves) await expireOpen(row.customerId);
-    const { data } = stripeList.parse(
-      await stripe(
-        "GET",
-        `/v1/subscriptions?customer=${encodeURIComponent(row.customerId)}&status=all&limit=100`,
-      ),
+    return (await everySubscription(row.customerId)).some(
+      (one) => one.status !== "incomplete" && one.status !== "incomplete_expired",
     );
-    return data.some((one) => one.status !== "incomplete" && one.status !== "incomplete_expired");
   }
 
   /**

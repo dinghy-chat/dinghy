@@ -84,6 +84,31 @@ export async function visitorWrote(tx: Transaction, workspaceId: string, visitor
 }
 
 /**
+ * Counts an email that a trial is about to send to a visitor. Null when it may go, or when the next
+ * day begins if the day's number is reached. A retry counts again.
+ */
+export async function countTrialEmail(tx: Transaction, workspaceId: string): Promise<Date | null> {
+  const one = eq(subscription.workspaceId, workspaceId);
+  const [row] = await tx
+    .select({ sent: subscription.trialEmailsSent, resetAt: subscription.trialEmailsResetAt })
+    .from(subscription)
+    .where(one)
+    .for("update");
+  const now = Date.now();
+  const isNewDay = row?.resetAt == null || row.resetAt.getTime() <= now;
+  if (!isNewDay && row.sent >= TRIAL_VISITOR_EMAILS_PER_DAY) return row.resetAt;
+  await tx
+    .update(subscription)
+    .set(
+      isNewDay
+        ? { trialEmailsSent: 1, trialEmailsResetAt: new Date(now + DAY_MS) }
+        : { trialEmailsSent: row.sent + 1 },
+    )
+    .where(one);
+  return null;
+}
+
+/**
  * The trial sent its emails of the day, so the rest wait and the inbox says until when. True for the
  * first email that waits, which the caller tells the cloud's admins about.
  */

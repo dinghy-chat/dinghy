@@ -26,6 +26,7 @@ import {
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import type { Mailer } from "./mailer.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
+import { deleteConversations } from "./moderation.ts";
 import { materializeOutbound } from "./outbound-delivery.ts";
 import { DAY_MS } from "./time.ts";
 import { queueTranscript } from "./transcripts.ts";
@@ -250,18 +251,27 @@ test("a trial sends no email to a contact who never wrote, and the first payment
 
 test("a trial's emails past the day's number wait, and the inbox hears until when", async () => {
   await startTrial();
+  // The day's emails, but one. The deleted chat of an email still counts.
+  await owner
+    .update(subscription)
+    .set({
+      trialEmailsSent: TRIAL_VISITOR_EMAILS_PER_DAY - 1,
+      trialEmailsResetAt: new Date(Date.now() + 23 * 3_600_000),
+    })
+    .where(eq(subscription.workspaceId, space.id));
+  const ben = await addVisitor("ben@example.com");
+  const last = (await visitorWrites(ben)).message.conversationId;
+  await teamAnswers(last, "Yes");
+  await sendEmails();
+  expect(mails.map((mail) => mail.to)).toEqual(["ben@example.com"]);
+  await withWorkspace(db, space.id, (tx) =>
+    deleteConversations(tx, space.id, [{ id: last, visitorId: ben }]),
+  );
+  expect(await outcomes()).toEqual([]);
+  mails.length = 0;
   const ada = await addVisitor("ada@example.com");
   const { conversationId } = (await visitorWrites(ada)).message;
   await teamAnswers(conversationId, "Yes");
-  // The day's emails, sent to someone else an hour ago.
-  const ben = await addVisitor("ben@example.com");
-  await owner.execute(sql`
-    insert into alert_delivery (workspace_id, conversation_id, message_id, visitor_id, event_seq,
-      channel, recipient_hash, outcome, finished_at)
-    select workspace_id, conversation_id, id, ${ben}, -n, 'email', 'hash-' || n, 'sent',
-      now() - interval '1 hour'
-    from message, generate_series(1, ${TRIAL_VISITOR_EMAILS_PER_DAY}::int) as n
-    where conversation_id = ${conversationId} and author_visitor_id is not null`);
   const lastEvent = () =>
     owner.$count(
       event,
@@ -270,7 +280,7 @@ test("a trial's emails past the day's number wait, and the inbox hears until whe
   const before = await lastEvent();
   await sendEmails();
   expect(mails).toEqual([]);
-  expect((await outcomes()).filter((outcome) => outcome === null)).toHaveLength(1);
+  expect(await outcomes()).toEqual([null]);
   const [row] = await owner
     .select({ until: subscription.trialEmailsWaitUntil })
     .from(subscription)
