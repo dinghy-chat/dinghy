@@ -1,8 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import type { Document } from "domhandler";
-import { isToolHost } from "../help/addresses.ts";
-import { elementsIn, linesIn, markdownOf, readHtml } from "../help/html.ts";
-import { unsigned } from "./help-writer.ts";
+import { isToolHost, unsigned } from "../help/addresses.ts";
+import { elementsIn, markdownOf, readHtml, textOf } from "../help/html.ts";
 import { fromSeconds } from "./read.ts";
 import { type Imported, type ImportHttp, SourceError, type SourcePage } from "./source.ts";
 
@@ -113,11 +112,10 @@ function addressesIn(root: Document, url: string): Set<string> {
   return addresses;
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 /** The descriptions of images and videos. A page may show its own only to search engines. */
 const descriptionsIn = (root: Document) =>
   [...elementsIn(root)].flatMap(({ attribs }) =>
-    [attribs.alt, attribs.title, attribs.content].map((words) => oneLine(words ?? "")),
+    [attribs.alt, attribs.title, attribs.content].map((words) => words ?? ""),
   );
 
 /**
@@ -136,17 +134,15 @@ async function isReadByAll(
   // Once the domain is Dinghy's, the page is the copy here, which says nothing about the old one.
   if (page.text.includes("/_/site.js?v=")) return false;
   const [body, shown] = [readHtml(article.body), readHtml(page.text)];
-  // Whole lines, because a page may hold the words of one, or $100 for its $10.
-  const said = new Set([...linesIn(shown), ...descriptionsIn(shown)]);
+  // Between spaces, so $10 is not found in $100.
+  const apart = (text: string) => ` ${text.replace(/\s+/g, " ").trim()} `;
+  const said = [textOf(shown), ...descriptionsIn(shown)].map(apart).join("\n");
   const addresses = addressesIn(shown, page.url);
   return (
-    [
-      oneLine(article.title),
-      oneLine(article.description),
-      ...linesIn(body),
-      ...descriptionsIn(body),
-    ].every((line) => line === "" || said.has(line)) &&
-    [...addressesIn(body, article.url)].every((address) => addresses.has(address))
+    // The text in one piece, because the page may say the same words of something else.
+    [article.title, article.description, textOf(body), ...descriptionsIn(body)].every(
+      (text) => text.trim() === "" || said.includes(apart(text)),
+    ) && [...addressesIn(body, article.url)].every((address) => addresses.has(address))
   );
 }
 
@@ -162,14 +158,6 @@ async function helpCenterOf(read: Read) {
   const at = baseOf(own.url, own.locales ?? ["en"]);
   const whole = own.url.replace(/\/$/, "");
   if (at.isToolAddress || at.url === whole) return { ...own, ...at };
-  // Two help centers cannot share an address, so this one may be in a folder of the other one's.
-  const isTaken = data.some(
-    (one) =>
-      one !== own &&
-      one.url &&
-      URL.canParse(one.url) &&
-      baseOf(one.url, one.locales ?? ["en"]).url === at.url,
-  );
   // The last name may be the language or a folder with a language's name, such as acme.com/en. Only
   // the address of a page inside tells, so this reads on until it finds one. With none, it counts as
   // a folder: a DNS record for a site's own host would move the whole site.
@@ -185,8 +173,6 @@ async function helpCenterOf(read: Read) {
   let url = baseIn(
     collections.filter((one) => one.help_center_id == null || one.help_center_id === own.id),
   );
-  // An article does not say whose it is.
-  if (isTaken) url ??= whole;
   for (let page = 1, pages = 1; url === undefined && page <= pages; page += 1) {
     const list = await read(articlesPath(page), Articles);
     pages = list.pages?.total_pages ?? 1;

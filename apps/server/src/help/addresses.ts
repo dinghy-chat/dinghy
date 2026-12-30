@@ -188,3 +188,20 @@ export const directionOf = (locale: string) =>
 /** A host that belongs to a help desk tool, and not to the team. */
 export const isToolHost = (hostname: string): boolean =>
   /(?:^|\.)(?:crisp\.help|intercom\.help|zendesk\.com)$/i.test(hostname);
+
+/** Where Intercom keeps files. The path names the file, and the rest changes with each read. */
+const FILE_HOST = /(?:^|\.)intercomcdn\.(?:com|eu)$/;
+const SIGNATURE = /^(?:x-amz-)?signature$/i;
+/** The parts that come with a signature. The others may name the file. */
+const SIGNED_PART = /^(?:expires|signature|policy|key-pair-id|awsaccesskeyid|x-amz-.*)$/i;
+/** The address of a file without its signature, which changes with each read. */
+export function unsigned(url: string): string {
+  if (!URL.canParse(url)) return url;
+  const address = new URL(url);
+  if (FILE_HOST.test(address.hostname)) address.search = "";
+  const names = [...address.searchParams.keys()];
+  if (names.some((name) => SIGNATURE.test(name))) {
+    for (const name of names) if (SIGNED_PART.test(name)) address.searchParams.delete(name);
+  }
+  return address.href;
+}

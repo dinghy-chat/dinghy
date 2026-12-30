@@ -415,16 +415,17 @@ async function storeHelpImages(
       skipped.push(skippedEntry(name, checked === null ? "file_unavailable" : "file_not_allowed"));
       continue;
     }
-    const kept = await keepImage(
-      runner.db,
-      store,
-      runner.limits,
-      job.workspaceId,
-      checked,
-      imageSource(url),
-    );
-    if (kept === null) skipped.push(skippedEntry(name, "storage_full"));
-    else images.set(url, kept.id);
+    const source = imageSource(url);
+    const kept = await keepImage(runner.db, store, runner.limits, job.workspaceId, checked, source);
+    if (kept === null) {
+      skipped.push(skippedEntry(name, "storage_full"));
+      continue;
+    }
+    images.set(url, kept.id);
+    // Another article or language may show the same image, with a signature of its own.
+    for (const other of urls) {
+      if (source !== null && imageSource(other) === source) images.set(other, kept.id);
+    }
   }
   return { images, skipped };
 }

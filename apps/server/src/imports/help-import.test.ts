@@ -194,6 +194,28 @@ const checkAll = async () => {
 };
 
 describe("a help center from Crisp", () => {
+  it("stores an image once when 2 articles show it with signatures of their own", async () => {
+    const id = randomUUID();
+    crispHelp(id);
+    const folder = `https://api.crisp.chat/v1/website/${id}/helpdesk/tree/content/en/articles/billing`;
+    // As many as the import has attempts, because each attempt stores one.
+    for (const file of ["pay", "plan"]) {
+      const urls = [1, 2, 3].map((image) => `https://files.test/${image}.png?signature=${file}`);
+      for (const url of urls) routes.set(url, { bytes: png });
+      routes.set(
+        `${folder}/${file}.md`,
+        data({ content: urls.map((url) => `![Card](${url})`).join("\n") }),
+      );
+    }
+    const { space, start, job } = await team();
+    const { id: jobId } = await start(body(id));
+    await runAll();
+    expect(await job(jobId)).toMatchObject({ status: "done", error: null });
+    const [, pay, plan] = await articlesOf(space.id);
+    expect(pay?.body.match(/\(image:[0-9a-f-]{36}/g)).toHaveLength(3);
+    expect(plan?.body).toBe(pay?.body);
+  });
+
   it("keeps every address, category, language, image and draft", async () => {
     const id = randomUUID();
     crispHelp(id);
@@ -1066,7 +1088,7 @@ describe("a help center from Intercom", () => {
     },
   );
 
-  it("takes the address for a folder when another help center is at the top of the site", async () => {
+  it("reads its address from its own collections, and not from those of another help center", async () => {
     const answers: ToolRoutes = new Map();
     const api = "https://api.intercom.io";
     const at = "https://www.acme.test";
@@ -1108,6 +1130,8 @@ describe("a help center from Intercom", () => {
       "https://downloads.intercomcdn.com/i/o/1.png",
     ],
     ["https://a.test/1.png?version=2", "https://a.test/1.png?version=2"],
+    // Nothing signs it, so this part names the image.
+    ["https://a.test/1.png?policy=gold", "https://a.test/1.png?policy=gold"],
   ])("knows an image again by the parts that name it, at %s", (url, source) => {
     expect(imageSource(url)).toBe(source);
   });
@@ -1147,7 +1171,7 @@ describe("a help center from Intercom", () => {
       description: "Open your account",
       body: `<p>Sign in <a href="${files}/guide.pdf?expires=1&amp;signature=a">here</a>, or <a href="https://acme.intercom.help/en/articles/7-help">ask</a>.</p><img src="${files}/a.png?expires=1&amp;signature=a" alt="The form">`,
     };
-    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><p>The guide, the form.</p><p>Price per seat: <b>$100</b></p><a href="https://a.test/get?file=guide.pdf&amp;expires=1&amp;signature=a">File</a><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
+    const shown = `<html><head><meta name="description" content="Open your account"></head><h1>Sign in</h1><p>Sign in <a href="${files}/guide.pdf?expires=2&amp;signature=b">here</a>, or <a href="${at}/en/articles/7-get-help">ask</a>.</p><p>The guide, the form.</p><p>Price per seat: <b>$100</b></p><a href="https://a.test/get?file=guide.pdf&amp;expires=1&amp;signature=a">File</a><table><tr><td>Standard</td><td>$10</td></tr><tr><td>Enterprise</td><td>Ask us</td></tr></table><a href="https://a.test/terms?policy=public">Terms</a><img src="${files}/a.png?expires=2&amp;signature=b" alt="The form"></html>`;
     const isRestricted = async (article: Partial<typeof own>, page = shown) => {
       const answers: ToolRoutes = new Map();
       const api = "https://api.intercom.io";
@@ -1181,6 +1205,9 @@ describe("a help center from Intercom", () => {
       { body: `${own.body}<p>guide@form.here</p>` },
       // The page says $100.
       { body: `${own.body}<p>Price per seat: <b>$10</b></p>` },
+      // The page says it of another plan.
+      { body: `${own.body}<table><tr><td>Enterprise</td><td>$10</td></tr></table>` },
+      { body: `${own.body}<a href="https://a.test/terms?policy=staff">Terms</a>` },
       { body: own.body.replace("7-help", "7-help?utm_campaign=staff") },
       {
         body: own.body.replace(
