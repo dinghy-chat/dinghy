@@ -221,6 +221,8 @@ export interface UploadText {
   remove: TextId;
   preview: TextId;
   tooLarge: TextId;
+  /** The formats and the size it takes, where they differ from a logo's. */
+  rule?: TextId;
 }
 
 /**
@@ -315,7 +317,7 @@ export function ImageUpload({
           <button type="button" className="pill small" disabled={busy} onClick={pick}>
             {t(url === null ? text.upload : text.replace)}
           </button>
-          <small className="image-rule">{t("imageRule")}</small>
+          <small className="image-rule">{t(text.rule ?? "imageRule")}</small>
         </div>
       </div>
       <ErrorNote text={error} />

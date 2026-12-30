@@ -112,7 +112,9 @@ An article gets its path when it first becomes public, and the path never change
 
 Every write to the articles, the categories and the settings of a help center first takes `lockHelpCenter`, 1 lock for each workspace, before any other lock. A publish then never misses its path when the help center goes public at the same moment.
 
-An image goes 7 days after it came or left its last article, so one in an editor that stays open for days is safe.
+An image goes 7 days after it came or left its last article, so one in an editor that stays open for days is safe. The photo of the header stays while the design has it.
+
+`help_center.design` holds what a team changed in its design, as JSON. The server draws the 3 templates from the same data, and turns the team's color into CSS variables with enough contrast for text. The **Design** tab frames `GET .../help-center/preview`, the same pages with the unsaved changes and no script.
 
 A domain needs a proof before it shows anything: a TXT record with the workspace's token, or a CNAME to the server. Until then the default address keeps the pages out of search engines, because the old help center may still show the same articles. It does the same while an imported help center waits for its folder. Caddy asks `/v1/help/tls-check` before it gets a certificate.
 

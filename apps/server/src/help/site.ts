@@ -1,16 +1,7 @@
-import { readFileSync } from "node:fs";
 import { z } from "@hono/zod-openapi";
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { contentHash } from "../../../../packages/widget/content-hash.ts";
-import {
-  type ArticleNode,
-  articleExcerpt,
-  articleHeadings,
-  articleHtml,
-  parseArticle,
-  VIDEO_ORIGINS,
-} from "../../../../packages/widget/src/article-markdown.ts";
 import type { App } from "../app.ts";
 import { listArticles } from "../articles.ts";
 import { article } from "../db/schema.ts";
@@ -21,46 +12,39 @@ import type { RateLimit } from "../rate-limit.ts";
 import { VERSIONED_CACHE } from "../static-files.ts";
 import { homeNamedBy, homePath, Locale, normalPath, pathInside } from "./addresses.ts";
 import {
-  baseOf,
   type HelpCenter,
   type HelpDns,
   type HelpHosts,
   helpCenterAt,
-  isSearchable,
   mayHaveCertificate,
   slugInHost,
 } from "./center.ts";
 import {
-  type ArticlePage,
   addVote,
   allArticles,
-  articlesIn,
   type Frame,
   findPage,
   imagesOf,
-  looseArticles,
   noteMiss,
   readArticlePage,
   readFrame,
   type ShownCollection,
   shownCollections,
-  translations,
 } from "./content.ts";
-import { articleMarkdown, articleOptions } from "./markdown.ts";
+import { readDesign } from "./design.ts";
+import { articleMarkdown } from "./markdown.ts";
 import { registerHelpMcp } from "./mcp.ts";
+import { closedPage, pageHtml, pagePolicy, type Shell, type Site } from "./page-html.ts";
+import { searchMain } from "./page-main.ts";
 import {
-  articleMain,
-  type Crumb,
-  closedPage,
-  collectionMain,
-  homeMain,
-  missingMain,
-  pageHtml,
-  pagePolicy,
-  type Shell,
-  type Site,
-  searchMain,
-} from "./page-html.ts";
+  articleShell,
+  collectionShell,
+  homeShell,
+  missingShell,
+  PAGE_FILES,
+  sideOf,
+  siteOf,
+} from "./pages.ts";
 import { siteText } from "./text.ts";
 
 /** A page a minute old is fresh enough, and a crawler then costs few reads. */
@@ -73,25 +57,22 @@ const CERTIFICATES_PER_MINUTE = 10;
 const QUERY_MAX = 200;
 /** Search results on one page. */
 const FOUND_MAX = 20;
-const HOME_ARTICLES_MAX = 200;
-const COLLECTION_ARTICLES_MAX = 500;
-/** Other articles of the category under an article. */
-const MORE_MAX = 5;
-/** What search engines show of a description. */
-const DESCRIPTION_MAX = 155;
 const HTML_TYPE = "text/html; charset=utf-8";
 const MARKDOWN_TYPE = "text/markdown; charset=utf-8";
 const TEXT_TYPE = "text/plain; charset=utf-8";
 
-const asset = (name: string, type: string) => {
-  const contents = readFileSync(new URL(name, import.meta.url), "utf8");
-  return { contents, type, hash: contentHash(new TextEncoder().encode(contents)) };
-};
-const ASSETS = {
-  "/_/site.css": asset("site.css", "text/css; charset=utf-8"),
-  "/_/site.js": asset("site.js", "text/javascript; charset=utf-8"),
-};
-const VERSIONS = { css: ASSETS["/_/site.css"].hash, js: ASSETS["/_/site.js"].hash };
+const FONT_PATH = /\.woff2$/;
+/** One of the pages' own files, or null when there is none with this name. */
+function answerFile(c: Context, name: string): Response | null {
+  const known = PAGE_FILES.get(name);
+  if (known === undefined) return null;
+  const isForGood = FONT_PATH.test(name) || c.req.query("v") === known.hash;
+  return c.body(new Uint8Array(known.contents), 200, {
+    "content-type": known.type,
+    "cache-control": isForGood ? VERSIONED_CACHE : "public, max-age=300",
+    "x-content-type-options": "nosniff",
+  });
+}
 
 /** Answers the token of the help center that a domain shows, which its TXT record holds too. */
 const TOKEN_PATH = "/_/domain";
@@ -105,6 +86,9 @@ export const isLiveAt = (
     ({ url, text }) => new URL(url).hostname === hostname && text === hostnameToken,
     () => false,
   );
+
+/** Where the server's own address has the pages' files. No help center can have this name. */
+export const PREVIEW_FILES = "/help/_/";
 
 export interface HelpSiteOptions {
   db: Database;
@@ -140,18 +124,10 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
   ]);
   const mcp = registerHelpMcp({ db, hosts, urls });
 
-  const siteOf = (frame: Frame, { prefix }: Reached): Site => {
-    const base = baseOf(hosts, frame.center);
+  const siteAt = (frame: Frame, { prefix }: Reached): Site => {
     // A folder on the team's site shows these pages at its own address, so links name it in full.
     const before = frame.center.folderUrl ?? prefix;
-    return {
-      frame,
-      base,
-      publicOrigin: publicHost.origin,
-      isSearchable: isSearchable(frame.center),
-      logoUrl: urls.logo(frame.publicKey, frame.logoUpdatedAt),
-      link: (path) => before + path,
-    };
+    return siteOf(options, frame, readDesign(frame.center.design), (path) => before + path);
   };
 
   const show = async (
@@ -160,7 +136,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     shell: Shell,
     { status = 200, frames = [] as string[], cache = PAGE_CACHE } = {},
   ) => {
-    const body = String(await pageHtml(site, VERSIONS, shell));
+    const body = await pageHtml(site, shell);
     const etag = `"${contentHash(new TextEncoder().encode(body))}"`;
     const headers = {
       etag,
@@ -179,127 +155,6 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
   const forward = (c: Context, to: string) => {
     c.header("cache-control", "public, max-age=300");
     return c.redirect(to, 301);
-  };
-
-  /** The names above a page: the home page, the category and the section. */
-  const crumbsTo = (
-    site: Site,
-    locale: string,
-    collections: ShownCollection[],
-    collectionId: string | null,
-    last?: Crumb,
-  ): Crumb[] => {
-    const own = collections.find((one) => one.id === collectionId);
-    const parent = collections.find((one) => one.id === own?.parentId);
-    return [
-      { name: site.frame.center.name, path: homePath(locale) },
-      ...[parent, own].flatMap((one) => (one === undefined ? [] : [one])),
-      ...(last === undefined ? [] : [last]),
-    ];
-  };
-
-  const articleShell = async (
-    tx: Transaction,
-    site: Site,
-    page: ArticlePage,
-    hasVoted: boolean,
-  ) => {
-    const { workspaceId } = site.frame.center;
-    const { locale } = page;
-    const [images, collections, others, siblings] = [
-      await imagesOf(tx, workspaceId, page.body, (id) => urls.article(site.frame.publicKey, id)),
-      await shownCollections(tx, workspaceId, locale),
-      await translations(tx, workspaceId, { articleGroup: page.groupId }),
-      page.collectionId === null
-        ? []
-        : await articlesIn(tx, workspaceId, [page.collectionId], MORE_MAX + 1),
-    ];
-    const nodes: ArticleNode[] = parseArticle(page.body, {
-      ...articleOptions(site.link, images),
-      hasEmbeds: true,
-    });
-    const bodyHtml = articleHtml(nodes);
-    const collection = collections.find((one) => one.id === page.collectionId);
-    const rest = siblings.filter((one) => one.id !== page.id).slice(0, MORE_MAX);
-    const shell: Shell = {
-      locale,
-      title: page.title,
-      description: page.description || articleExcerpt(nodes, DESCRIPTION_MAX),
-      path: page.path,
-      type: "article",
-      translations: others,
-      crumbs: crumbsTo(site, locale, collections, page.collectionId, {
-        name: page.title,
-        path: page.path,
-      }),
-      markdownPath: `${page.path.replace(/\/$/, "")}.md`,
-      main: articleMain(site, {
-        locale,
-        articleId: page.id,
-        title: page.title,
-        description: page.description,
-        bodyHtml,
-        headings: articleHeadings(nodes),
-        updatedAt: page.updatedAt,
-        more:
-          collection === undefined || rest.length === 0
-            ? null
-            : { name: collection.name, articles: rest },
-        hasVoted,
-      }),
-    };
-    return { shell, frames: bodyHtml.includes("<iframe ") ? VIDEO_ORIGINS : [] };
-  };
-
-  const homeShell = async (tx: Transaction, site: Site, locale: string): Promise<Shell> => {
-    const { center, locales } = site.frame;
-    const collections = await shownCollections(tx, center.workspaceId, locale);
-    const loose = await looseArticles(tx, center.workspaceId, locale, HOME_ARTICLES_MAX);
-    return {
-      locale,
-      title: center.name,
-      description: collections
-        .filter((one) => one.parentId === null)
-        .map((one) => one.name)
-        .join(", ")
-        .slice(0, DESCRIPTION_MAX),
-      path: homePath(locale),
-      isHome: true,
-      translations: locales.map((one) => ({ locale: one, path: homePath(one) })),
-      main: homeMain(site, locale, collections, loose),
-    };
-  };
-
-  const collectionShell = async (
-    tx: Transaction,
-    site: Site,
-    found: { id: string; locale: string },
-  ): Promise<Shell | null> => {
-    const { workspaceId } = site.frame.center;
-    const collections = await shownCollections(tx, workspaceId, found.locale);
-    const collection = collections.find((one) => one.id === found.id);
-    if (collection === undefined) return null;
-    const sections = collections.filter((one) => one.parentId === collection.id);
-    const articles = await articlesIn(
-      tx,
-      workspaceId,
-      [collection.id, ...sections.map((one) => one.id)],
-      COLLECTION_ARTICLES_MAX,
-    );
-    return {
-      locale: found.locale,
-      title: collection.name,
-      description:
-        collection.description ||
-        articles
-          .map((one) => one.title)
-          .join(", ")
-          .slice(0, DESCRIPTION_MAX),
-      path: collection.path,
-      crumbs: crumbsTo(site, found.locale, collections, collection.id),
-      translations: await translations(tx, workspaceId, { collectionId: collection.id }),
-      main: collectionMain(site, collection, sections, articles),
-    };
   };
 
   const plain = (c: Context, body: string, type: string, link?: string) =>
@@ -387,7 +242,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       const page = await readArticlePage(tx, workspaceId, eq(article.id, articleId));
       if (page === null) return null;
       await addVote(tx, workspaceId, articleId, helped === "yes");
-      return siteOf(frame, reached).link(page.path);
+      return siteAt(frame, reached).link(page.path);
     });
     return to === null ? c.notFound() : c.redirect(`${to}?thanks=1#after`, 303);
   };
@@ -409,10 +264,11 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
               locale,
               max: FOUND_MAX,
             });
-      return { frame, rows };
+      const site = siteAt(frame, reached);
+      return { frame, rows, site, side: await sideOf(tx, site, locale) };
     });
     if (found === null) return c.notFound();
-    const site = siteOf(found.frame, reached);
+    const { site, side } = found;
     if (query === "") return c.redirect(site.link(homePath(locale)), 302);
     if (found.rows.length === 0 && found.frame.access === "active") {
       await withWorkspace(db, workspaceId, (tx) => noteMiss(tx, workspaceId, locale, query));
@@ -428,6 +284,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
         title: siteText(locale).search,
         path: null,
         query,
+        side,
         main: searchMain(site, locale, query, articles),
       },
       { cache: "no-store" },
@@ -438,14 +295,8 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
   const answer = async (c: Context, reached: Reached, rawPath: string): Promise<Response> => {
     const { workspaceId, folderUrl } = reached;
     const asked = pathInside(folderUrl, rawPath, (name) => Locale.safeParse(name).success);
-    const known = ASSETS[asked as keyof typeof ASSETS];
-    if (known !== undefined) {
-      return c.body(known.contents, 200, {
-        "content-type": known.type,
-        "cache-control": c.req.query("v") === known.hash ? VERSIONED_CACHE : "public, max-age=300",
-        "x-content-type-options": "nosniff",
-      });
-    }
+    const file = asked.startsWith("/_/") ? answerFile(c, asked.slice("/_/".length)) : null;
+    if (file !== null) return file;
     const { method } = c.req;
     if (asked === "/mcp" || asked === "/mcp/") {
       return (await limited(c, "help-mcp", PAGES_PER_MINUTE)) ?? mcp(c, workspaceId);
@@ -471,7 +322,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
           "cache-control": "no-store",
         });
       }
-      const site = siteOf(frame, reached);
+      const site = siteAt(frame, reached);
       const path = normalPath(pathInside(folderUrl, rawPath, (name) => locales.includes(name)));
       // Every page has one address: the team's own domain, once it has one.
       const hasOwnDomain = center.folderUrl === null && center.hostnameVerifiedAt !== null;
@@ -485,17 +336,10 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
         });
       }
       const missing = async (locale = center.defaultLocale) =>
-        show(
-          c,
-          site,
-          {
-            locale,
-            title: siteText(locale).notFound,
-            path: null,
-            main: missingMain(site, locale),
-          },
-          { status: 404, cache: "public, max-age=30" },
-        );
+        show(c, site, await missingShell(tx, site, locale), {
+          status: 404,
+          cache: "public, max-age=30",
+        });
       if (path === null) return missing();
       if (path === "/") return forward(c, site.link(homePath(center.defaultLocale)));
       if (path === "/robots.txt") {
@@ -525,7 +369,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       const home = homeNamedBy(path);
       if (home !== null && locales.includes(home)) {
         return isHere(homePath(home))
-          ? show(c, site, await homeShell(tx, site, home))
+          ? show(c, site, await homeShell(tx, site, urls, home))
           : forward(c, site.link(homePath(home)));
       }
       const languageIn = path.split("/").find((part) => locales.includes(part.toLowerCase()));
@@ -570,6 +414,7 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
       const { shell, frames } = await articleShell(
         tx,
         site,
+        urls,
         found.article,
         c.req.query("thanks") === "1",
       );
@@ -593,6 +438,9 @@ export function registerHelpSite(app: App, options: HelpSiteOptions): void {
     if (hosts.domain !== undefined && isPublicName) return c.text("Not found", 404);
     return next();
   });
+
+  // The pages' files for the preview of a design, which the operator app shows.
+  app.get(`${PREVIEW_FILES}:name`, (c) => answerFile(c, c.req.param("name")) ?? c.notFound());
 
   // The address every help center has without a domain.
   app.all("/help/:slug{[a-z0-9-]+}", (c) => c.redirect(`/help/${c.req.param("slug")}/`, 301));

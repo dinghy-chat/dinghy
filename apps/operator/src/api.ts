@@ -3,6 +3,7 @@ import type { CloudReport } from "../../../ee/operator/cloud-parts.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
 import type { Discovery } from "../../../ee/operator/signup.tsx";
 import { uploadBody } from "../../../packages/widget/src/compose.ts";
+import type { HelpDesign } from "../../../packages/widget/src/help-design.ts";
 import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
   BusinessHours,
@@ -768,12 +769,16 @@ export interface HelpCenterSettings {
   folderUrl: string | null;
   /** The old tool's own address for the help center, such as https://acme.crisp.help. */
   formerOrigin: string | null;
+  design: HelpDesign;
+  /** The photo of the design's header. */
+  headerImageUrl: string | null;
 }
 
 export interface HelpCenterOverview {
   /** Null before the first save. */
   center: HelpCenterSettings | null;
-  suggested: { slug: string; name: string; url: string };
+  /** What the first save gives it, unless the save has its own. */
+  suggested: { slug: string; name: string; url: string; defaultLocale: string };
   categories: HelpCategory[];
   /** How many addresses of an old help center it has. */
   oldPages: number;
@@ -784,8 +789,10 @@ type HelpCenterChange = Partial<
   Pick<
     HelpCenterSettings,
     "name" | "slug" | "isPublic" | "isIndexed" | "defaultLocale" | "folderUrl"
-  > & { hostname: string | null }
+  > & { hostname: string | null; design: Partial<HelpDesign> }
 >;
+
+export type HelpPreviewPage = "home" | "article";
 
 /** An image of an article, which its Markdown names as `image:<id>`. */
 export interface HelpImage {
@@ -1568,6 +1575,14 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${base}/articles/${id}`, { method: "DELETE" }),
     helpCenter: () => call<HelpCenterOverview>(help),
     changeHelpCenter: (change: HelpCenterChange) => patch<HelpCenterOverview>(help, change),
+    /** A page of the help center with these changes to its design, for a frame. */
+    helpPreviewPath: (page: HelpPreviewPage, locale: string, design: Partial<HelpDesign>) =>
+      `${help}/preview?${new URLSearchParams({ page, locale, design: JSON.stringify(design) })}`,
+    /** Why a frame shows no preview. A frame cannot tell. */
+    helpPreviewFailure: (path: string): Promise<unknown> =>
+      fetch(path)
+        .then((response) => (response.ok ? null : failed(response)))
+        .catch((error: unknown) => error),
     checkHelpDomain: () =>
       post<{ cname: boolean; txt: boolean; isVerified: boolean; isLive: boolean }>(
         `${help}/domain/check`,

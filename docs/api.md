@@ -262,7 +262,8 @@ These routes are under `/v1/operator/workspaces/{workspaceId}/help-center` and n
 | Route | What it does |
 |---|---|
 | `GET /` | The settings, the categories, and how many addresses of an old help center it holds. `center` is null before the first save |
-| `PATCH /` | Changes `name`, `slug`, `isPublic`, `isIndexed`, `defaultLocale`, `hostname` or `folderUrl`. A domain removes the folder, and a folder removes the domain. A `slug` in use answers 409 `help_name_taken` |
+| `PATCH /` | Changes `name`, `slug`, `isPublic`, `isIndexed`, `defaultLocale`, `hostname`, `folderUrl` or the parts of `design` it names. A domain removes the folder, and a folder removes the domain. A `slug` in use answers 409 `help_name_taken` |
+| `GET /preview` | The home page, or an article with `?page=article`, as HTML. `?design=` takes changes to the design as JSON, which it shows without saving them |
 | `POST /domain/check` | Looks for the domain's DNS records now, and connects the domain when one is there. `isLive` says whether the domain opens this help center over HTTPS |
 | `POST /categories`, `PATCH /categories/{categoryId}`, `DELETE /categories/{categoryId}` | Adds, renames or deletes a category or a section. The 501st answers 409 `category_limit` |
 | `PUT /order` | Sets the order of a list of categories or articles |

@@ -304,3 +304,74 @@ test("a good reply becomes a draft, and a reply links to an article", async ({ b
     /\/en\/article\/how-to-get-a-refund-/,
   );
 });
+
+test("an owner designs the help center beside its real pages, then publishes the design", async ({
+  browser,
+}) => {
+  await server.owner.update(helpCenter).set({ hostname: null, formerOrigin: null, isPublic: true });
+  await server.owner.delete(helpOldPage);
+  const owner = await signedIn(browser, server, OWNER);
+  await openSettings(owner, "Help center");
+  const address = (await owner.locator(".help-status a").getAttribute("href")) ?? "";
+  await tab(owner, "Design").click();
+  const preview = owner.frameLocator("iframe[data-shown='true']");
+  await expect(preview.getByRole("heading", { name: "How can we help?" })).toBeAttached();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+
+  await owner.getByRole("radio", { name: "Guide" }).check();
+  await expect(preview.locator("html.guide")).toBeAttached();
+  await owner.getByRole("textbox", { name: "Headline" }).fill("Ask us anything");
+  await owner.getByRole("button", { name: "Add button" }).click();
+  await owner.getByRole("textbox", { name: "Header button: text 1" }).fill("My account");
+  const link = owner.getByRole("textbox", { name: "Header button: address 1" });
+  await link.fill("acme.test/account");
+  await link.blur();
+  await expect(link).toHaveValue("https://acme.test/account");
+  await owner.getByRole("button", { name: "Icon for Billing" }).click();
+  await owner.getByRole("button", { name: "credit card" }).click();
+  await owner.getByRole("button", { name: "Add article" }).click();
+  await owner.getByRole("textbox", { name: "Search articles by title" }).fill("refund");
+  await owner.getByRole("button", { name: "How to get a refund", exact: true }).click();
+  await expect(preview.getByText("Ask us anything")).toBeAttached();
+  await expect(preview.getByText("My account").first()).toBeAttached();
+  await picture(owner, "help-design", true);
+
+  // Nobody else sees it before the save, and a move to another tab asks first.
+  const reader = await (await browser.newContext()).newPage();
+  await reader.goto(address);
+  await expect(reader.getByRole("heading", { name: "How can we help?" })).toBeVisible();
+  await tab(owner, "Articles").click();
+  await owner.getByRole("button", { name: "Stay" }).click();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  await reader.reload();
+  await expect(reader.getByRole("heading", { name: "Ask us anything" })).toBeVisible();
+  await expect(reader.getByRole("link", { name: "My account" })).toHaveAttribute(
+    "href",
+    "https://acme.test/account",
+  );
+  const [saved] = await server.owner.select({ design: helpCenter.design }).from(helpCenter);
+  expect(saved?.design).toMatchObject({ template: "guide", popular: [expect.any(String)] });
+
+  // The preview scrolls, and keeps its place when the design changes.
+  await owner.getByRole("radio", { name: "Phone" }).check();
+  const frame = owner.locator("iframe[data-shown='true']");
+  await expect(frame).toBeVisible();
+  await owner.setViewportSize({ width: 1280, height: 600 });
+  await frame.hover();
+  await owner.mouse.wheel(0, 120);
+  const place = () =>
+    frame.evaluate((element: HTMLIFrameElement) => element.contentWindow?.scrollY ?? 0);
+  await expect.poll(place).toBeGreaterThan(0);
+  const before = await place();
+  await owner.getByRole("radio", { name: "Dark" }).check();
+  await expect(preview.locator("body")).toHaveCSS("color", "rgb(233, 239, 237)");
+  expect(await place()).toBe(before);
+
+  // A preview that cannot load says why, as in the public demo.
+  await owner.route("**/help-center/preview?*", (route) =>
+    route.fulfill({ status: 403, json: { error: { code: "off_in_demo" } } }),
+  );
+  await owner.getByRole("radio", { name: "Article", exact: true }).check();
+  await expect(owner.getByText("This is turned off in the demo.")).toBeVisible();
+});

@@ -1,4 +1,5 @@
 // What the public demo's settings show: a workspace that uses each feature.
+import { DEFAULT_HELP_DESIGN } from "../../../packages/widget/src/help-design.ts";
 import { WIDGET_DEFAULTS } from "../../../packages/widget/src/shared.ts";
 import { DAY_MS } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
@@ -105,11 +106,17 @@ export const helpCenter: HelpCenterOverview = {
     },
     folderUrl: null,
     formerOrigin: null,
+    design: {
+      ...DEFAULT_HELP_DESIGN,
+      icons: { [orders.groupId]: "truck", [coffee.groupId]: "coffee" },
+    },
+    headerImageUrl: null,
   },
   suggested: {
     slug: "harbor-house",
     name: harbor.WORKSPACE_NAME,
     url: "https://harbor-house.dinghy.help",
+    defaultLocale: "en",
   },
   categories: [orders, coffee],
   oldPages: 0,

@@ -52,6 +52,7 @@ import {
   type HelpDns,
   type HelpHosts,
   lockHelpCenter,
+  newCenter,
   newHostnameToken,
   proveDomain,
   readCenter,
@@ -59,9 +60,12 @@ import {
   suggestedSlug,
   txtName,
 } from "./center.ts";
-import { givePaths, imagesOf, noteDeleted } from "./content.ts";
-import { checkImage, keepImage } from "./images.ts";
-import { isLiveAt } from "./site.ts";
+import { exampleArticle, frameOf, givePaths, imagesOf, noteDeleted } from "./content.ts";
+import { changedDesign, Design, DesignChange, readDesign } from "./design.ts";
+import { checkImage, keepImage, renewImages } from "./images.ts";
+import { pageHtml, pagePolicy } from "./page-html.ts";
+import { articleShell, homeShell, siteOf } from "./pages.ts";
+import { isLiveAt, PREVIEW_FILES } from "./site.ts";
 
 const PREFIX = `${WORKSPACE_PREFIX}/{workspaceId}/help-center`;
 const NAME_MAX = 100;
@@ -72,6 +76,8 @@ const MISSES_SHOWN = 100;
 /** The old addresses with a problem that one answer holds. */
 const PROBLEMS_SHOWN = 500;
 const CHECKS_PER_MINUTE = 20;
+/** The most that fits in an address, which servers cut at 16 KB. */
+const PREVIEW_DESIGN_MAX = 12_000;
 /** A domain that takes longer to answer is not live yet. The first request also makes its certificate. */
 const LIVE_CHECK_MS = 10_000;
 
@@ -105,6 +111,10 @@ const Center = z
     formerOrigin: z.string().nullable().openapi({
       description: "The old tool's own address for this help center",
     }),
+    design: Design,
+    headerImageUrl: z.string().nullable().openapi({
+      description: "The address of the photo that `design.headerImageId` names",
+    }),
   })
   .openapi("HelpCenter");
 
@@ -131,7 +141,9 @@ const OldPage = z
 
 const Overview = z.object({
   center: Center.nullable().openapi({ description: "Null before the first save" }),
-  suggested: z.object({ slug: z.string(), name: z.string(), url: z.string() }),
+  suggested: z
+    .object({ slug: z.string(), name: z.string(), url: z.string(), defaultLocale: z.string() })
+    .openapi({ description: "What the first save gives it, unless the save has its own" }),
   categories: z.array(Category),
   oldPages: z.number().openapi({ description: "How many addresses of an old help center it has" }),
 });
@@ -178,6 +190,7 @@ const Change = z
         description:
           "A folder of the team's own site, such as https://acme.com/help. It removes the domain",
       }),
+    design: DesignChange.optional().openapi({ description: "The parts of the design to change" }),
   })
   .refine((change) => Object.keys(change).length > 0, { message: "Change at least one field" })
   .refine((change) => !(change.hostname && change.folderUrl), {
@@ -217,6 +230,33 @@ const checkDomainRoute = createRoute({
     ),
     ...ROLE_WRITE_ERRORS,
     429: errorAnswer("too_many_requests: over the rate limit. Retry after `retry-after`"),
+  },
+});
+
+const previewRoute = createRoute({
+  method: "get",
+  path: `${PREFIX}/preview`,
+  security: SESSION,
+  summary: "Get a page of the help center with a design that nobody saved yet, for the app to show",
+  request: {
+    params: workspaceParams,
+    query: z.object({
+      page: z.enum(["home", "article"]).default("home"),
+      locale: Locale.optional(),
+      design: z
+        .string()
+        .max(PREVIEW_DESIGN_MAX)
+        .default("{}")
+        .openapi({ description: "The parts of the design that changed, as JSON" }),
+    }),
+  },
+  responses: {
+    ...INVALID,
+    200: {
+      description: "The page. It runs no script, and its links do nothing",
+      content: { "text/html": { schema: z.string() } },
+    },
+    ...MEMBER_ERRORS,
   },
 });
 
@@ -415,8 +455,9 @@ const categoryColumns = {
   path: helpCollection.path,
 };
 
-function centerView(hosts: HelpHosts, center: HelpCenter) {
+function centerView(hosts: HelpHosts, center: HelpCenter, photoAt: (imageId: string) => string) {
   const { hostname, hostnameToken: token } = center;
+  const design = readDesign(center.design);
   return {
     name: center.name,
     slug: center.slug,
@@ -438,8 +479,18 @@ function centerView(hosts: HelpHosts, center: HelpCenter) {
           },
     folderUrl: center.folderUrl,
     formerOrigin: center.formerOrigin,
+    design,
+    headerImageUrl: design.headerImageId === null ? null : photoAt(design.headerImageId),
   };
 }
+
+const parsedJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 
 /** Has the worker compare every old address again, also the ones that it opens now. */
 const checkAgain = (tx: Transaction, workspaceId: string) =>
@@ -490,7 +541,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
 
   const freshCenter = async (tx: Transaction, workspaceId: string) => {
     const [row] = await tx
-      .select({ name: workspace.name })
+      .select({ name: workspace.name, publicKey: workspace.publicKey })
       .from(workspace)
       .where(eq(workspace.id, workspaceId));
     const [spoken] = await tx
@@ -498,15 +549,18 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
       .from(article)
       .where(eq(article.workspaceId, workspaceId))
       .groupBy(article.locale)
-      .orderBy(desc(sql`count(*)`))
+      .orderBy(desc(sql`count(*)`), article.locale)
       .limit(1);
     const name = (row?.name ?? "").slice(0, NAME_MAX);
-    return { slug: suggestedSlug(name), name, defaultLocale: spoken?.locale ?? "en" };
+    return {
+      publicKey: row?.publicKey ?? "",
+      fresh: { slug: suggestedSlug(name), name, defaultLocale: spoken?.locale ?? "en" },
+    };
   };
 
   const overview = async (tx: Transaction, workspaceId: string) => {
     const center = await readCenter(tx, workspaceId);
-    const fresh = await freshCenter(tx, workspaceId);
+    const { fresh, publicKey } = await freshCenter(tx, workspaceId);
     const base = center?.isPublic ? baseOf(hosts, center) : null;
     const rows = await tx
       .select(categoryColumns)
@@ -514,8 +568,11 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
       .where(eq(helpCollection.workspaceId, workspaceId))
       .orderBy(asc(helpCollection.position), asc(sql`lower(${helpCollection.name})`));
     return {
-      center: center === null ? null : centerView(hosts, center),
-      suggested: { slug: fresh.slug, name: fresh.name, url: defaultBase(hosts, fresh.slug) },
+      center:
+        center === null
+          ? null
+          : centerView(hosts, center, (imageId) => urls.article(publicKey, imageId)),
+      suggested: { ...fresh, url: defaultBase(hosts, fresh.slug) },
       categories: rows.map(({ path, ...row }) => ({
         ...row,
         url: base === null || path === null ? null : base + path,
@@ -532,7 +589,7 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
   app.openapi(changeRoute, async (c) => {
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const id = c.get("memberWorkspaceId");
-    const { hostname, folderUrl, ...rest } = c.req.valid("json");
+    const { hostname, folderUrl, design: change, ...rest } = c.req.valid("json");
     const isOwn =
       hostname != null &&
       (hostname === new URL(hosts.publicUrl).hostname ||
@@ -541,7 +598,12 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
     if (isOwn) return c.json(BAD_DOMAIN, 400);
     if (rest.slug !== undefined && RESERVED_SLUGS.has(rest.slug)) return c.json(NAME_TAKEN, 409);
     const outcome = await write(id, async (tx) => {
-      const center = await ensureCenter(tx, id, await freshCenter(tx, id));
+      const center = await ensureCenter(tx, id, (await freshCenter(tx, id)).fresh);
+      const before = readDesign(center.design);
+      const design = change === undefined ? before : changedDesign(before, change);
+      const photo = before.headerImageId;
+      // The worker deletes a photo that nothing shows, 7 days from now.
+      if (photo !== null && photo !== design.headerImageId) await renewImages(tx, id, [photo]);
       const moves =
         hostname !== undefined && hostname !== center.hostname
           ? {
@@ -572,7 +634,13 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
       }
       await tx
         .update(helpCenter)
-        .set({ ...rest, ...moves, ...folder, updatedAt: sql`now()` })
+        .set({
+          ...rest,
+          ...moves,
+          ...folder,
+          ...(change !== undefined && { design }),
+          updatedAt: sql`now()`,
+        })
         .where(eq(helpCenter.workspaceId, id));
       // What the old addresses forward to is checked again for the new domain.
       if ("hostname" in moves || "hostname" in folder) await checkAgain(tx, id);
@@ -580,6 +648,37 @@ export function registerHelpRoutes(app: App, options: HelpRoutesOptions): void {
       return overview(tx, id);
     });
     return "error" in outcome ? c.json(outcome, 409) : c.json(outcome, 200);
+  });
+
+  app.openapi(previewRoute, async (c) => {
+    const id = c.get("memberWorkspaceId");
+    const { page, locale: asked, design: json } = c.req.valid("query");
+    const change = DesignChange.safeParse(parsedJson(json));
+    if (!change.success) {
+      return c.json(failure("invalid_request", z.prettifyError(change.error)), 400);
+    }
+    const shown = await withWorkspace(db, id, async (tx) => {
+      const { fresh } = await freshCenter(tx, id);
+      const saved = await readCenter(tx, id);
+      const frame = await frameOf(tx, saved ?? newCenter(id, fresh));
+      if (frame === null) return null;
+      const design = changedDesign(readDesign(frame.center.design), change.data);
+      const site = siteOf({ hosts, urls }, frame, design, (path) => path, PREVIEW_FILES);
+      const locale = asked ?? frame.center.defaultLocale;
+      const first =
+        page === "home" ? null : await exampleArticle(tx, id, locale, design.popular[0] ?? null);
+      const shell =
+        first === null
+          ? await homeShell(tx, site, urls, locale)
+          : (await articleShell(tx, site, urls, first, false)).shell;
+      return { site, shell };
+    });
+    if (shown === null) return c.json(NOT_FOUND, 404);
+    return c.html(await pageHtml(shown.site, shown.shell), 200, {
+      "content-security-policy": pagePolicy(shown.site, [], undefined),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
   });
 
   app.openapi(checkDomainRoute, async (c) => {

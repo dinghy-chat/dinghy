@@ -775,6 +775,7 @@ const HELP_ATTACKS: Record<string, Attack> = {
   [`GET ${HELP_CENTER}`]: helpListAttack("/help-center"),
   [`GET ${HELP_CENTER}/searches`]: helpListAttack("/help-center/searches"),
   [`GET ${HELP_CENTER}/old-pages`]: helpListAttack("/help-center/old-pages"),
+  [`GET ${HELP_CENTER}/preview`]: helpListAttack("/help-center/preview"),
   [`GET ${HELP_CENTER}/articles/:articleId/images`]: async (world) => {
     const { articleB } = world;
     await refusedInBoth(world, "GET", `/help-center/articles/${articleB.id}/images`, () =>

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { ShownImage } from "../../../../packages/widget/src/article-markdown.ts";
 import {
   article,
@@ -26,17 +26,22 @@ export interface Frame {
   locales: string[];
 }
 
-/** An article that anyone may read, at an address of its own. */
+/**
+ * An article that the help center shows. `givePaths` gives each one its address when the help center
+ * is public. Before that, only the team sees it, in the preview of the design, where no link works.
+ */
 const isShown = (workspaceId: string) =>
-  and(
-    eq(article.workspaceId, workspaceId),
-    isNotNull(article.publishedAt),
-    isNotNull(article.path),
-  );
+  and(eq(article.workspaceId, workspaceId), isNotNull(article.publishedAt));
+const NO_PATH = "";
 
+/** What every page of a public help center needs, or null while it is not public. */
 export async function readFrame(tx: Transaction, workspaceId: string): Promise<Frame | null> {
   const center = await readCenter(tx, workspaceId);
-  if (center === null || !center.isPublic) return null;
+  return center === null || !center.isPublic ? null : frameOf(tx, center);
+}
+
+export async function frameOf(tx: Transaction, center: HelpCenter): Promise<Frame | null> {
+  const { workspaceId } = center;
   const access = await workspaceAccess(tx, workspaceId);
   const [look] = await tx
     .select({
@@ -62,6 +67,8 @@ export async function localesOf(tx: Transaction, center: HelpCenter): Promise<st
 
 export interface ShownCollection {
   id: string;
+  /** The same in each translation. */
+  groupId: string;
   parentId: string | null;
   name: string;
   description: string;
@@ -89,6 +96,7 @@ export async function shownCollections(
   const rows = await tx
     .select({
       id: helpCollection.id,
+      groupId: helpCollection.groupId,
       parentId: helpCollection.parentId,
       name: helpCollection.name,
       description: helpCollection.description,
@@ -103,9 +111,9 @@ export async function shownCollections(
   const filled = new Set(
     rows.filter((row) => row.articles > 0).flatMap((row) => [row.id, row.parentId]),
   );
-  return rows.flatMap(({ path, ...row }) =>
-    path === null || !filled.has(row.id) ? [] : [{ ...row, path }],
-  );
+  return rows
+    .filter((row) => filled.has(row.id))
+    .map((row) => ({ ...row, path: row.path ?? NO_PATH }));
 }
 
 const summary = {
@@ -136,7 +144,7 @@ async function shownArticles(
     .where(and(isShown(workspaceId), which))
     .orderBy(...inOrder)
     .limit(max);
-  return rows.flatMap(({ path, ...row }) => (path === null ? [] : [{ ...row, path }]));
+  return rows.map((row) => ({ ...row, path: row.path ?? NO_PATH }));
 }
 
 /** The published articles of these collections. */
@@ -158,6 +166,73 @@ export const looseArticles = (tx: Transaction, workspaceId: string, locale: stri
     and(eq(article.locale, locale), sql`${article.collectionId} is null`),
     max,
   );
+
+/**
+ * The first articles of each category, its own and then those of its sections, by the category's ID.
+ */
+export async function firstArticles(
+  tx: Transaction,
+  workspaceId: string,
+  locale: string,
+  each: number,
+): Promise<Map<string, ShownArticle[]>> {
+  const top = sql<string>`coalesce(${helpCollection.parentId}, ${helpCollection.id})`;
+  const ranked = tx
+    .select({
+      ...summary,
+      top: top.as("top"),
+      rank: sql<number>`row_number() over (partition by ${top} order by ${helpCollection.parentId} is not null, ${helpCollection.position}, ${article.position}, lower(${article.title}))::int`.as(
+        "rank",
+      ),
+    })
+    .from(article)
+    .innerJoin(
+      helpCollection,
+      and(
+        eq(helpCollection.workspaceId, article.workspaceId),
+        eq(helpCollection.id, article.collectionId),
+      ),
+    )
+    .where(and(isShown(workspaceId), eq(article.locale, locale)))
+    .as("ranked");
+  const rows = await tx
+    .select()
+    .from(ranked)
+    .where(sql`${ranked.rank} <= ${each}`)
+    .orderBy(ranked.rank);
+  const found = new Map<string, ShownArticle[]>();
+  for (const { top: id, rank: _rank, path, ...row } of rows) {
+    found.set(id, [...(found.get(id) ?? []), { ...row, path: path ?? NO_PATH }]);
+  }
+  return found;
+}
+
+/** An article that the team put on the home page, with the first image it shows. */
+export interface PopularArticle extends ShownArticle {
+  imageId: string | null;
+}
+
+/** The published ones of these articles in a language, in the order the team gave. */
+export async function popularArticles(
+  tx: Transaction,
+  workspaceId: string,
+  locale: string,
+  groupIds: string[],
+): Promise<PopularArticle[]> {
+  if (groupIds.length === 0) return [];
+  const rows = await tx
+    .select({ ...summary, groupId: article.groupId, body: article.body })
+    .from(article)
+    .where(
+      and(isShown(workspaceId), eq(article.locale, locale), inArray(article.groupId, groupIds)),
+    );
+  return groupIds.flatMap((groupId) => {
+    const row = rows.find((one) => one.groupId === groupId);
+    if (row === undefined) return [];
+    const { groupId: _group, body, path, ...shown } = row;
+    return [{ ...shown, path: path ?? NO_PATH, imageId: imageIdsIn(body)[0] ?? null }];
+  });
+}
 
 const page = {
   id: article.id,
@@ -241,7 +316,26 @@ export async function readArticlePage(
     .select(page)
     .from(article)
     .where(and(isShown(workspaceId), which));
-  return row === undefined || row.path === null ? null : { ...row, path: row.path };
+  return row === undefined ? null : { ...row, path: row.path ?? NO_PATH };
+}
+
+/** The article that shows what a design does: the first popular one, or else the longest. */
+export async function exampleArticle(
+  tx: Transaction,
+  workspaceId: string,
+  locale: string,
+  popularId: string | null,
+): Promise<ArticlePage | null> {
+  const [row] = await tx
+    .select(page)
+    .from(article)
+    .where(and(isShown(workspaceId), eq(article.locale, locale)))
+    .orderBy(
+      desc(sql`${article.groupId} is not distinct from ${popularId}::uuid`),
+      desc(sql`length(${article.body})`),
+    )
+    .limit(1);
+  return row === undefined ? null : { ...row, path: row.path ?? NO_PATH };
 }
 
 /** The addresses of a page in its other languages, and its own. */
@@ -290,7 +384,7 @@ export async function allArticles(
     .from(article)
     .where(and(isShown(workspaceId), locale === undefined ? undefined : eq(article.locale, locale)))
     .orderBy(asc(article.locale), ...inOrder);
-  return rows.flatMap(({ path, ...row }) => (path === null ? [] : [{ ...row, path }]));
+  return rows.map((row) => ({ ...row, path: row.path ?? NO_PATH }));
 }
 
 const IMAGE_ID = /image:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/g;

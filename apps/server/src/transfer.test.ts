@@ -1689,7 +1689,14 @@ test("the help center comes with its addresses and images, and proves its domain
   ).json()) as { markdown: string };
   const money = (await (
     await write("POST", "/help-center/categories", { name: "Money", locale: "en" })
-  ).json()) as { id: string };
+  ).json()) as { id: string; groupId: string };
+  const design = {
+    template: "cover",
+    header: "image",
+    headerImageId: image.markdown.replace("image:", ""),
+    icons: { [money.groupId]: "wallet" },
+  };
+  await write("PATCH", "/help-center", { design });
   const refunds = (await (
     await write("POST", "/articles", {
       title: "Refunds",
@@ -1767,10 +1774,14 @@ test("the help center comes with its addresses and images, and proves its domain
     isPublic: true,
     hostname: "help.acme.test",
     hostnameVerifiedAt: null,
+    design,
   });
   expect(center?.hostnameToken).not.toBe(before?.hostnameToken);
   const page = await target.app.request(`/help/acme${kept.articles[0]?.path}`);
   const src = /<img[^>]* src="([^"]+)"/.exec(await page.text())?.[1] ?? "";
   expect(src).toContain("/article-images/");
   expect((await target.app.request(new URL(src).pathname)).status).toBe(200);
+  const home = await (await target.app.request("/help/acme/en/")).text();
+  const photo = /<img[^>]* class="photo"[^>]*>/.exec(home)?.[0] ?? "";
+  expect(photo).toContain(design.headerImageId);
 });

@@ -478,6 +478,167 @@ describe("a team's own domain", () => {
   });
 });
 
+describe("the design", () => {
+  const EMPTY = { headline: "", suggestions: [], headerLinks: [], button: null, footerLinks: [] };
+  const photoOf = async ({ base, boss }: Awaited<ReturnType<typeof team>>) => {
+    const answer = await app.request(`${base}/help-center/images`, {
+      method: "POST",
+      headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "image/png" },
+      body: await png(4, 3),
+    });
+    return ((await answer.json()) as { markdown: string }).markdown.replace("image:", "");
+  };
+  const preview = (mine: Awaited<ReturnType<typeof team>>, design: unknown, more = {}) =>
+    mine.ask(
+      "GET",
+      `help-center/preview?${new URLSearchParams({ design: JSON.stringify(design), ...more })}`,
+    );
+
+  test.each(["spotlight", "guide", "cover"])(
+    "the %s template shows every page",
+    async (template) => {
+      const { add, open, page, done } = await team();
+      const category = await done<{ id: string; groupId: string }>(
+        "POST",
+        "help-center/categories",
+        { name: "Billing", locale: "en" },
+      );
+      const { url, groupId } = await add("Get a refund", "## When\n\nText\n\n## How\n\nText", {
+        categoryId: category.id,
+      });
+      expect(url).toBeNull();
+      const { center, categories } = await open({
+        design: { template, popular: [groupId], icons: { [category.groupId]: "wallet" } },
+      });
+      const home = await (await page("/en/")).text();
+      expect(home).toMatch(new RegExp(`<html[^>]* class="[^"]*\\b${template}\\b`));
+      for (const text of ["How can we help?", "Billing", "Get a refund"])
+        expect(home).toContain(text);
+      const list = await done<{ articles: Written[] }>("GET", "articles");
+      const paths = [list.articles[0]?.url ?? null, categories[0]?.url ?? null];
+      for (const path of paths) {
+        const answer = await page(pathOf(path, center?.url ?? ""));
+        expect(answer.status).toBe(200);
+        expect((await answer.text()).match(/<h1/g)).toHaveLength(1);
+      }
+      expect(await (await page("/en/search/?q=refund")).text()).toContain("Get a refund");
+      expect((await page("/en/nothing/")).status).toBe(404);
+    },
+  );
+
+  test("a save changes the parts it names, and a language keeps its words", async () => {
+    const { open, page, add } = await team();
+    const { id } = await add("Refunds", "Text");
+    await add("Remboursements", "Texte", { locale: "fr", translationOf: id });
+    await add("Hilfe", "Text", { locale: "de" });
+    const shop = { label: "Shop", url: "https://acme.test/shop" };
+    await open({
+      defaultLocale: "en",
+      design: { font: "serif", texts: { en: { ...EMPTY, headerLinks: [shop] } } },
+    });
+    await open({ design: { texts: { fr: { ...EMPTY, headline: "Une question ?" } } } });
+    const french = await (await page("/fr/")).text();
+    expect(french).toContain("Une question ?");
+    // It has no links of its own, so it shows those of the main language.
+    expect(french).toContain(`<a href="${shop.url}">Shop</a>`);
+    expect(french).toContain("newsreader-latin.woff2");
+    expect(await (await page("/de/")).text()).toContain("Wie können wir Ihnen helfen?");
+  });
+
+  test("a link, a color or an icon that a page must not have is refused", async () => {
+    const { ask } = await team();
+    const link = (url: string) => ({
+      texts: { en: { ...EMPTY, footerLinks: [{ label: "Click", url }] } },
+    });
+    for (const design of [
+      link("javascript:alert(1)"),
+      link("acme.test"),
+      { color: "red;}body{display:none" },
+      { icons: { [randomUUID()]: "skull" } },
+      { template: "neon" },
+    ]) {
+      expect((await ask("PATCH", "help-center", { design })).status).toBe(400);
+    }
+    expect(
+      (await ask("PATCH", "help-center", { design: link("mailto:hi@acme.test") })).status,
+    ).toBe(200);
+  });
+
+  test("the team's words never become markup", async () => {
+    const { open, page } = await team();
+    const text = "<script>alert(1)</script>";
+    await open({
+      design: {
+        texts: {
+          en: {
+            headline: text,
+            suggestions: [text],
+            headerLinks: [{ label: text, url: 'https://acme.test/"><script>' }],
+            button: { label: text, url: "https://acme.test" },
+            footerLinks: [],
+          },
+        },
+      },
+    });
+    const html = await (await page("/en/")).text();
+    expect(html).not.toContain("<script>alert");
+    expect(html).not.toContain('"><script>');
+  });
+
+  test("the preview shows a design that nobody saved, before the help center is public", async () => {
+    const mine = await team();
+    await mine.add("Get a refund", "Open **Billing**.");
+    const home = await preview(mine, { template: "guide", color: "#b3261e" });
+    expect(home.status).toBe(200);
+    const html = await home.text();
+    expect(html).toContain("--brand:#b3261e");
+    expect(html).toContain("Get a refund");
+    // The app can frame it. It has no script, and no link or form of it works.
+    expect(html).toMatch(/<body[^>]* inert/);
+    expect(html).not.toContain("<script");
+    const policy = home.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(policy).not.toContain("script-src");
+    expect(await (await preview(mine, {}, { page: "article" })).text()).toContain(
+      "<strong>Billing</strong>",
+    );
+    // Its style and fonts load from the server's own address.
+    const style = /<link rel="stylesheet" href="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect((await app.request(style)).status).toBe(200);
+    expect(await mine.done("GET", "help-center")).toMatchObject({ center: null });
+  });
+
+  test("a preview of a design that cannot be is refused", async () => {
+    const mine = await team();
+    expect((await preview(mine, { color: "red" })).status).toBe(400);
+    expect((await mine.ask("GET", "help-center/preview?design=%7B")).status).toBe(400);
+  });
+
+  test("the header's photo stays while the design has it, and goes 7 days after", async () => {
+    const mine = await team();
+    const id = await photoOf(mine);
+    const { center } = await mine.done<{ center: { headerImageUrl: string } }>(
+      "PATCH",
+      "help-center",
+      { slug: mine.slug, isPublic: true, design: { header: "image", headerImageId: id } },
+    );
+    expect(await (await mine.page("/en/")).text()).toContain(center.headerImageUrl);
+    expect((await app.request(new URL(center.headerImageUrl).pathname)).status).toBe(200);
+    const [finder, db] = [database.connect("worker").db, database.connect("app").db];
+    const weekLater = async () => {
+      await owner
+        .update(helpImage)
+        .set({ createdAt: new Date(Date.now() - 8 * 86_400_000) })
+        .where(eq(helpImage.id, id));
+      await dropAbandonedImages(finder, db);
+      return owner.select({ id: helpImage.id }).from(helpImage).where(eq(helpImage.id, id));
+    };
+    expect(await weekLater()).toHaveLength(1);
+    await mine.done("PATCH", "help-center", { design: { headerImageId: null } });
+    expect(await weekLater()).toHaveLength(0);
+  });
+});
+
 describe("search engines and agents", () => {
   test("the sitemap, robots.txt, llms.txt and the Markdown copies list what is published", async () => {
     const { add, open, page } = await team();
@@ -700,7 +861,9 @@ describe("who may do what", () => {
     const ask = (method: string, path: string, body?: unknown) =>
       asOperator(app, member.cookie, method, `${base}/help-center${path}`, body);
     expect((await ask("GET", "")).status).toBe(200);
+    expect((await ask("GET", "/preview")).status).toBe(200);
     expect((await ask("PATCH", "", { isPublic: true })).status).toBe(403);
+    expect((await ask("PATCH", "", { design: { template: "guide" } })).status).toBe(403);
     expect((await ask("POST", "/categories", { name: "A", locale: "en" })).status).toBe(403);
     expect((await ask("POST", "/domain/check")).status).toBe(403);
     expect((await ask("POST", "/old-pages/check")).status).toBe(403);

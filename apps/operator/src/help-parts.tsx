@@ -12,8 +12,6 @@ const COMMON_LOCALES =
     " ",
   );
 
-export const DEFAULT_LOCALE = "en";
-
 export function localeLabel(locale: string): string {
   try {
     return languageName(locale);

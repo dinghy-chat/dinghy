@@ -319,3 +319,169 @@
     min-height: 300px;
   }
 }
+
+/* The design: the form, and the real pages beside it, which stay in view. In the markup the preview
+   comes first, so on a narrow screen it sits above the form. */
+.page:has(> .page-body > .help-design) {
+  container-type: size;
+}
+.help-design {
+  display: grid;
+  grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  padding-top: 20px;
+}
+.help-design .preview-body {
+  height: clamp(380px, 100cqh - 40px, 1000px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.help-design .preview-stage {
+  grid-template-rows: minmax(0, 1fr);
+  justify-items: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-dim);
+}
+.help-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+.help-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  transform-origin: 0 0;
+}
+.help-stage iframe[data-shown="false"] {
+  visibility: hidden;
+}
+.help-views {
+  display: flex;
+}
+.help-art {
+  width: 100%;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.help-art .main {
+  fill: var(--navy);
+}
+.help-art .paper {
+  fill: var(--surface);
+  stroke: var(--line);
+}
+.help-art .line {
+  fill: var(--field-line);
+}
+.help-art .glow {
+  fill: var(--surface);
+  opacity: 0.22;
+}
+.help-design .option-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.help-design .option-card {
+  padding: 8px 8px 10px;
+}
+.help-design .setting-stacked > * {
+  min-width: 0;
+}
+.help-design .setting-stacked > .choices.full {
+  justify-self: stretch;
+}
+.help-rows {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.help-rows > .chosen-members,
+.help-row {
+  width: 100%;
+}
+.help-rows > .chosen-members {
+  grid-template-columns: minmax(0, 1fr);
+}
+.help-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.help-row > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.help-icon-list {
+  display: grid;
+  gap: 8px;
+}
+.help-icon-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.help-icon-button,
+.help-icon-grid button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--navy);
+}
+.help-icon-button {
+  background: var(--soft);
+}
+.help-icon-button:hover,
+.help-icon-grid button:hover {
+  background: var(--soft-hover);
+}
+.help-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  justify-items: center;
+  /* Half a row shows that there are more. */
+  max-height: 242px;
+  overflow-y: auto;
+}
+.help-icon-grid button[aria-pressed="true"] {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1.5px var(--navy);
+}
+.help-found {
+  max-height: 260px;
+  overflow-y: auto;
+}
+.help-found button {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--navy);
+  font-size: 14.5px;
+  text-align: left;
+}
+.help-found button:hover {
+  background: var(--soft);
+}
+@container (max-width: 860px) {
+  .help-design {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-design :is(.widget-preview, .widget-form) {
+    position: static;
+    grid-row: auto;
+    grid-column: 1;
+  }
+  .help-design .preview-body {
+    height: 480px;
+  }
+}
+@media (min-width: 761px) {
+  .help-design .preview-bar {
+    display: none;
+  }
+}
