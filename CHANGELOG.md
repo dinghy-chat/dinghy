@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.111.0] - 2026-12-31
+
 ### Added
 
 - The widget's tag takes `data-sound="false"`, and `Dinghy.configure({ sound: false })` does the same. A page that plays its own sound for a reply can turn off the widget's.
@@ -1744,7 +1746,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.110.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.111.0...HEAD
+[0.111.0]: https://github.com/dinghy-chat/dinghy/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/dinghy-chat/dinghy/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...v0.108.0
