@@ -3,7 +3,7 @@ title: Live chat for agencies and freelancers | Dinghy
 nav: Agencies
 description: Live chat for client sites: one Dinghy workspace per client, one login for all of them. From $9 a month per client on Dinghy Cloud.
 date: 2026-11-09
-updated: 2026-12-30
+updated: 2026-12-31
 order: 4
 card: Manage client sites with separate inboxes and plan the handoff.
 share: Live chat for agencies
@@ -55,7 +55,7 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 - You want one bill for all your clients. On Dinghy Cloud, each workspace is its own subscription.
 - You want to resell chat under your own brand to many clients from one self-hosted server. The self-hosted version can't create extra workspaces from the app.
-- A client wants a full email inbox, WhatsApp and social messages next to the chat. With Dinghy, they can forward support email to the inbox, but replies come from the Dinghy server's address. [Front](/compare/front) puts email, SMS and social in one inbox.
+- A client wants a full email inbox, WhatsApp and social messages next to the chat. With Dinghy, they can forward support email to the inbox, and [replies can come from the client's own domain](/docs/operator-guide#sender-address). Dinghy has no WhatsApp or social messages. [Front](/compare/front) puts email, SMS and social in one inbox.
 - A client wants a ready-made AI agent trained on their help center. Dinghy has no AI of its own, but the client's own bot can answer through MCP or the API. See [Live chat for AI agents](/for/ai-agents).
 
 ## Get started

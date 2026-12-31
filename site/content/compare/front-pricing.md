@@ -3,7 +3,7 @@ title: Front pricing in 2026: every plan and what 5 seats pay
 nav: Front pricing
 description: Front costs $25 to $105 per seat a month on annual billing, plus AI add-ons. Every plan, the limits, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-12-27
+updated: 2026-12-31
 priceChecked: 2026-12-27
 order: 43
 card: Starter, Professional and Enterprise, and the AI add-ons
@@ -62,7 +62,7 @@ Front is worth it when your team lives in email and works it together. Think sal
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It doesn't handle SMS or social channels. You can forward support email to Dinghy. Replies come from your Dinghy server's address. If a visitor gave their email and left before reading your reply, Dinghy can email it to them, and their answer comes back into the chat. Some teams keep Front for email and use Dinghy for chat. See [Dinghy vs Front](/compare/front).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It doesn't handle SMS or social channels. You can forward support email to Dinghy, and [replies can come from your own domain](/docs/operator-guide#sender-address). If a visitor gave their email and left before reading your reply, Dinghy can email it to them, and their answer comes back into the chat. Some teams keep Front for email and use Dinghy for chat. See [Dinghy vs Front](/compare/front).
 
 ## FAQ
 
