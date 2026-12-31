@@ -2,6 +2,7 @@ import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "../../operator/src/text.ts";
 import { ApiError, ConnectionError } from "./api";
+import { DraftCards } from "./draft-cards";
 import { TextEditor } from "./edit-composer";
 import { SaveArticleSheet } from "./save-article-sheet";
 import { SavedReplyList } from "./saved-reply-list";
@@ -76,6 +77,17 @@ const palette = {};
 
 beforeEach(() => vi.mocked(Alert.alert).mockClear());
 afterEach(resetHooks);
+
+test("a teammate can also make a suggestion stale, so the fold never names the visitor", () => {
+  const cards = render(() =>
+    DraftCards({
+      palette,
+      replies: { drafts: [{ status: "stale" }] },
+      visitorName: "Liam",
+    } as never),
+  );
+  expect(text(cards)).toContain("A newer message arrived.");
+});
 
 test("an outdated edit asks first: Keep editing keeps the text, Send anyway sends it", async () => {
   const onSave = vi.fn(async () => null);

@@ -40,6 +40,13 @@ export const UPDATES: Update[] = [
     docs: "operator-guide#answer-from-your-phone",
   },
   {
+    id: "older-suggestion-sender",
+    date: "2026-12-31",
+    kind: "fix",
+    title: "See when a suggestion is out of date",
+    text: "If a teammate replies after a suggestion arrives, the inbox no longer says the visitor sent the new message.",
+  },
+  {
     id: "mobile-reply-warnings",
     date: "2026-12-31",
     kind: "fix",

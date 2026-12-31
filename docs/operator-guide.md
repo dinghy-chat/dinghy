@@ -245,7 +245,7 @@ Dinghy Chat shows new messages, what a visitor is typing and your teammates' cha
 - **Several conversations at once.** Press and hold a conversation in the inbox, then tap others. The bar at the bottom closes, assigns, labels, deletes or marks them read. **Closed** at the top lists closed conversations.
 - **Visitors.** Select **Waiting** to see who is still on your site and waiting for an answer.
 - **Contacts.** Open a contact and choose **Send a message** in the menu to write to someone outside a chat. Select **Imported, not visited yet** to search imported profiles. Their earlier chats open on the web.
-- **Analytics.** Tap an outcome to see the conversations it counts. Select **Your site** to see visits, page views and how often a visit led to a chat.
+- **Analytics.** Tap an outcome to see the conversations it counts. Select **Your site** to see visits, page views and chats per visit.
 - **Team.** Owners and admins can send or cancel invitations in **Settings > Team**.
 - **Preferences.** Cloud owners can change **Extra Dinghy tips** under **Notifications** in Settings. On a self-hosted server, owners of the first workspace can preview or change **Usage reports** in **Settings > Workspace**.
 - **Web tools.** Select **Settings > More on the web** to open workspace tools in your browser. On Cloud, **Settings > Chat with us** opens support there too. You may need to sign in again.

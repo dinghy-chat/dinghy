@@ -287,7 +287,7 @@ function DraftCard({
  */
 export function DraftCards(props: CardProps) {
   const [isOpen, setOpen] = useState(false);
-  const { palette, visitorName } = props;
+  const { palette } = props;
   const { drafts } = props.replies;
   const stale = drafts.filter((draft) => draft.status === "stale");
   const waiting = drafts.filter((draft) => draft.status !== "stale");
@@ -306,9 +306,7 @@ export function DraftCards(props: CardProps) {
             <Text style={[s.author, { color: palette.ink }]}>
               {plural(stale.length, "draftsOlderOne", "draftsOlder")}
             </Text>
-            <Text style={[s.small, { color: palette.sub }]}>
-              {t("draftsOlderWhy", { name: visitorName })}
-            </Text>
+            <Text style={[s.small, { color: palette.sub }]}>{t("draftsOlderWhy")}</Text>
           </View>
           <Icon color={palette.sub} name={isOpen ? "up" : "down"} size={16} />
         </Pressable>

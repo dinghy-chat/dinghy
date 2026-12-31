@@ -2630,7 +2630,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   draftKeepEditing: "Keep editing",
   draftsOlderOne: "1 older suggestion",
   draftsOlder: "{count} older suggestions",
-  draftsOlderWhy: "{name} sent a new message.",
+  draftsOlderWhy: "A newer message arrived.",
   draftShowAll: "Show the whole suggestion",
   draftSendAnyway: "Send anyway",
   draftSend: "Send",
