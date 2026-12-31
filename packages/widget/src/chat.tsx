@@ -571,7 +571,13 @@ function Chat({
         } else if (fresh && !message.fromVisitor && !message.deleted) {
           setBotTyping(null);
           // Only a reply that arrives now, as history replays before ready.
-          if (replayed.current && wantsChime.current) chime();
+          // configure() may change the page's own value at any time, so read it now.
+          if (
+            replayed.current &&
+            wantsChime.current &&
+            String(context.attribute("sound")) !== "false"
+          )
+            chime();
 
           // A waiting message that went in the conversation was announced when it showed.
           if (message.outboundId === null || !outbound.announced(message.outboundId)) {

@@ -34,6 +34,8 @@ export interface Appearance {
   zIndex?: number;
   /** A language the widget speaks, such as `fr`, over the saved one. Set it before the chat opens. */
   locale?: string;
+  /** `false` keeps the chime quiet, whatever the saved setting says. */
+  sound?: boolean;
 }
 
 /** What an owner saves in the operator app's Widget tab. Null texts and colors mean the widget's own. */

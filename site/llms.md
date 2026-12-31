@@ -42,7 +42,7 @@ Settings > Appearance in the operator app sets the colors, side, theme, launcher
 - `identify(token)`: signs in a user. `token` is an HS256 JWT that your server signs with the workspace's signing secret, with `sub`, `aud` (the public key), `iat`, `exp` at most 24 hours later, and optional `name`, `email` and `attributes`. Pass a function that returns a promise of a token so it can renew. Never put the secret in the browser.
 - `reset()`: call at sign-out.
 - `setContext({ key: value })`: unsigned facts for operators, up to 20 keys. Values are strings up to 200 characters, numbers, booleans or null. Sent only for a visitor who has chatted.
-- `configure({ primary, accent, position, offsetX, offsetY, zIndex })`.
+- `configure({ primary, accent, position, offsetX, offsetY, zIndex, sound })`.
 - `on(event, callback)` returns an unsubscribe function. See [Browser events](https://dinghy.chat/docs/add-to-your-site#listen-to-events) for payloads, including outbound messages.
 - `state`: includes `ready`, `open`, `unread`, `visitorId` and `nudging`.
 - Before the script loads, queue calls: `window.Dinghy = { q: [["open"], ["on", "unread", fn]] }`.

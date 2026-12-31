@@ -145,13 +145,16 @@ export async function startCloudE2EServer({
         .innerJoin(conversation, eq(conversation.visitorId, visitor.id))
         .where(and(eq(visitor.workspaceId, founder.workspaceId), eq(conversation.welcome, false)));
     },
-    /** The founder answers the newest chat that started in Dinghy's own widget. */
-    async answerSupport(body: string) {
+    /** The founder answers the newest chat that started in Dinghy's own widget, or welcome chat. */
+    async answerSupport(body: string, { welcome: isWelcome = false } = {}) {
       const [chat] = await owner
         .select({ id: conversation.id, visitorId: conversation.visitorId })
         .from(conversation)
         .where(
-          and(eq(conversation.workspaceId, founder.workspaceId), eq(conversation.welcome, false)),
+          and(
+            eq(conversation.workspaceId, founder.workspaceId),
+            eq(conversation.welcome, isWelcome),
+          ),
         )
         .orderBy(desc(conversation.createdAt))
         .limit(1);

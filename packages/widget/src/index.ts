@@ -130,6 +130,7 @@ export function init(options: InitOptions): DinghyApi {
     ["mascot", options.mascot],
     ["launcher", options.launcher === false ? "hidden" : undefined],
     ["locale", options.locale],
+    ["sound", options.sound],
   ];
   for (const [name, value] of attributes) {
     if (value !== undefined) script.setAttribute(`data-${name}`, String(value));
