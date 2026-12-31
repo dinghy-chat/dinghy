@@ -370,15 +370,6 @@ export function CopyIcon({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function CopyId({ value, label }: { value: string; label: TextId }) {
-  return (
-    <p className="copy-id">
-      <code title={value}>{value}</code>
-      <CopyIcon value={value} label={t("copyValue", { name: t(label) })} />
-    </p>
-  );
-}
-
 export function CopyButton({
   value,
   text = t("copy"),

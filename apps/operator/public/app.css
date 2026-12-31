@@ -3011,6 +3011,14 @@ img.ws-tile {
     transform: translateX(100%);
   }
 }
+/* The head and who answers stay in view over the folds, unless the window is too short for both. */
+@media (min-height: 700px) {
+  .panel-folds {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
 /* The panel's head: who the visitor is, and their place as tiles, on a soft blue. */
 .panel-head {
   display: grid;
@@ -3187,25 +3195,6 @@ img.ws-tile {
   min-height: 36px;
   padding: 0 14px;
 }
-/* An ID to copy: monospace, cut to its line. */
-.copy-id {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.copy-id code {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--mute);
-  font:
-    12.5px / 18px ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .copy-icon {
   flex: none;
   width: 26px;
@@ -3273,13 +3262,14 @@ details[open] > :not(summary) {
 }
 .context {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   align-items: baseline;
   gap: 6px 14px;
   font-size: 13.5px;
 }
 .context dt {
   color: var(--mute);
+  overflow-wrap: anywhere;
 }
 .context dd {
   display: flex;
@@ -3288,10 +3278,26 @@ details[open] > :not(summary) {
   min-width: 0;
   color: var(--navy);
 }
+/* The button is taller than the text, and its row keeps the height of the others. */
+.context .copy-icon {
+  margin-block: -4px;
+}
 .detail-value {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.detail-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.details-more {
+  justify-self: start;
+  min-height: 28px;
+  padding: 0;
 }
 /* What the page sent, which nobody verified. */
 .context dd.unsigned {

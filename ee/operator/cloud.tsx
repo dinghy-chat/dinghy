@@ -9,7 +9,7 @@ import { AnalyticsSkeleton } from "../../apps/operator/src/skeleton.tsx";
 import { Change, Sparkline, Stat, Tipped } from "../../apps/operator/src/stat.tsx";
 import { plural, type TextId, t } from "../../apps/operator/src/text.ts";
 import { Choices, Loading, type Option, Page } from "../../apps/operator/src/ui.tsx";
-import { type CustomerFilter, CustomerRows, Customers } from "./cloud-customers.tsx";
+import { type CustomerFilter, CustomerRows, Customers, isPersonId } from "./cloud-customers.tsx";
 import { type CloudDay, type CloudReport, NumberTable, usd } from "./cloud-parts.tsx";
 import { FreeNote, Growth, Revenue, Service, Support } from "./cloud-reports.tsx";
 import { type RevenueDay, revenueDays, totalUsd } from "./cloud-revenue.ts";
@@ -199,11 +199,16 @@ export function CloudPage({
   onTab,
 }: {
   me: Me;
-  /** The tab in the address, or null for the first one. */
+  /** The tab or the person's ID in the address, or null for the first tab. */
   tab: string | null;
   onTab(tab: string | null): void;
 }) {
-  const tab = TABS.find(({ value }) => value === asked)?.value ?? "overview";
+  // The link in PostHog has a person's ID in place of a tab.
+  const personId = asked !== null && isPersonId(asked) ? asked : null;
+  const tab =
+    personId === null
+      ? (TABS.find(({ value }) => value === asked)?.value ?? "overview")
+      : "customers";
   const [period, setPeriod] = useState<Period>("90");
   const [filter, setFilter] = useState<CustomerFilter>("all");
   const { data: report, failure, setData, reload } = useLoad(loadReport, []);
@@ -268,7 +273,13 @@ export function CloudPage({
               />
             )}
             {tab === "customers" && (
-              <Customers teams={report.teams} me={me} filter={filter} onFilter={setFilter} />
+              <Customers
+                teams={report.teams}
+                me={me}
+                personId={personId}
+                filter={filter}
+                onFilter={setFilter}
+              />
             )}
             {tab === "growth" && <Growth report={report} />}
             {tab === "revenue" && <Revenue report={report} days={revenue} />}

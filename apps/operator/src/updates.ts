@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "contact-details-first",
+    date: "2026-12-31",
+    kind: "improvement",
+    title: "Read a contact with many details faster",
+    text: "In the panel beside a conversation and on the contact page, Details are sorted from A to Z and show the first 8. Select Show all for the rest, and your browser remembers it. Longer text now takes 2 lines.",
+    docs: "operator-guide#read-visitor-details",
+  },
+  {
     id: "edit-read-replies",
     date: "2026-12-31",
     kind: "improvement",

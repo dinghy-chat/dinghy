@@ -1,11 +1,19 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 /** @jsxImportSource react */
 import { useState } from "react";
-import type { Me } from "../../apps/operator/src/api.ts";
-import { shortDate } from "../../apps/operator/src/format.ts";
+import { getCloudPerson, type Me } from "../../apps/operator/src/api.ts";
+import { mailtoHref, shortDate } from "../../apps/operator/src/format.ts";
 import { Icon } from "../../apps/operator/src/icons.tsx";
+import { useLoad } from "../../apps/operator/src/load.ts";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
-import { AppLink, Avatar, Choices } from "../../apps/operator/src/ui.tsx";
+import {
+  AppLink,
+  Avatar,
+  Choices,
+  CopyIcon,
+  Loading,
+  StatusNote,
+} from "../../apps/operator/src/ui.tsx";
 import { SOURCE_NAMES } from "../discovery.ts";
 import { PLANS, TRIAL_STORAGE_GB } from "../plans.ts";
 import { type Customer, usd, words } from "./cloud-parts.tsx";
@@ -243,18 +251,55 @@ export function CustomerRows({ teams, me, empty }: { teams: Customer[]; me: Me; 
   );
 }
 
+const PERSON_ID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+export const isPersonId = (text: string) => PERSON_ID.test(text);
+
+/** The person behind an ID from PostHog, with their email and their teams. */
+function PersonFound({ id, teams, me }: { id: string; teams: Customer[]; me: Me }) {
+  const { data, failure } = useLoad(() => getCloudPerson(id), [id]);
+  if (data === null) {
+    return (
+      <Loading failure={failure}>
+        <StatusNote text="loading" />
+      </Loading>
+    );
+  }
+  const { person } = data;
+  if (person === null) return <p className="note">{t("cloudNoPerson")}</p>;
+  return (
+    <>
+      <section className="cloud-person" aria-label={person.name}>
+        <Avatar name={person.name} />
+        <span className="who-lines">
+          <strong>{person.name}</strong>
+          <a href={mailtoHref(person.email)}>{person.email}</a>
+        </span>
+        <CopyIcon value={person.email} label={t("copyValue", { name: t("emailLabel") })} />
+      </section>
+      <CustomerRows
+        teams={teams.filter((team) => person.workspaceIds.includes(team.id))}
+        me={me}
+        empty="cloudPersonNoTeam"
+      />
+    </>
+  );
+}
+
 export function Customers({
   teams,
   me,
+  personId,
   filter,
   onFilter,
 }: {
   teams: Customer[];
   me: Me;
+  /** The person the address asks for, or null. */
+  personId: string | null;
   filter: CustomerFilter;
   onFilter(filter: CustomerFilter): void;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(personId ?? "");
   const wanted = query.trim().toLowerCase();
   const options = FILTERS.map(({ value, label, holds }) => ({
     value,
@@ -269,23 +314,29 @@ export function Customers({
         <input
           type="search"
           aria-label={t("cloudFind")}
-          placeholder={t("cloudFind")}
+          placeholder={t("cloudFindHint")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
-      <Choices<CustomerFilter>
-        label={t("cloudFilter")}
-        variant="pills"
-        value={filter}
-        options={options}
-        onChange={onFilter}
-      />
-      <CustomerRows
-        teams={teams.filter((team) => holds(team) && team.name.toLowerCase().includes(wanted))}
-        me={me}
-        empty={teams.length === 0 ? "cloudNoSignups" : "cloudNoMatch"}
-      />
+      {isPersonId(wanted) ? (
+        <PersonFound key={wanted} id={wanted} teams={teams} me={me} />
+      ) : (
+        <>
+          <Choices<CustomerFilter>
+            label={t("cloudFilter")}
+            variant="pills"
+            value={filter}
+            options={options}
+            onChange={onFilter}
+          />
+          <CustomerRows
+            teams={teams.filter((team) => holds(team) && team.name.toLowerCase().includes(wanted))}
+            me={me}
+            empty={teams.length === 0 ? "cloudNoSignups" : "cloudNoMatch"}
+          />
+        </>
+      )}
     </>
   );
 }

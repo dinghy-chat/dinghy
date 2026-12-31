@@ -14,6 +14,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - On the web and on phones, you can edit your own text replies after the visitor reads them in chat. The menu still says **Already read**. The limits for email delivery and replies at least 30 days old still apply.
 - In the web inbox, the copy icon beside **Contact** has a transparent background.
+- On Dinghy Cloud, PostHog gets a link to the Admin page for each operator, where the person who runs Dinghy Cloud sees the name, email and workspaces behind a session replay. PostHog still gets no name or email.
+- In the web app, a contact's **Details** are sorted from A to Z and show the first 8, with **Show all** for the rest. The browser remembers the choice. Long text takes 2 lines before it is cut. In a window at least 700 pixels tall, the top of the conversation's side panel stays in view while you scroll.
 
 ### Fixed
 

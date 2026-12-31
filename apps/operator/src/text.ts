@@ -1165,6 +1165,9 @@ const en = {
   cloudInstalled: "Widget installed",
   cloudChatting: "Teams with new chats",
   cloudFind: "Find a customer",
+  cloudFindHint: "Customer name, or a person ID from PostHog",
+  cloudNoPerson: "No account has this ID. It may be deleted.",
+  cloudPersonNoTeam: "This person is in no customer workspace.",
   cloudFilter: "Show",
   cloudAll: "All",
   cloudNoSignups: "No signups yet.",
@@ -1529,7 +1532,6 @@ const en = {
   closedPlain: "Conversation closed",
   reopenedPlain: "Conversation reopened",
   copyValue: "Copy the {name}",
-  userIdLabel: "user ID",
   userIdTitle: "User ID",
   originsTitle: "Allowed sites",
   originsHelp:

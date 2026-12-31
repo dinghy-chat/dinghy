@@ -124,6 +124,13 @@ export interface StripeRevenue {
   payments: Payment[];
 }
 
+/** Who an operator ID belongs to, to write to them. */
+export interface CloudPerson {
+  name: string;
+  email: string;
+  workspaceIds: string[];
+}
+
 /** What the app's Dinghy Cloud page shows. */
 export interface CloudReport {
   at: Date;

@@ -281,6 +281,20 @@
 .cloud-page .stat-note .text-button {
   margin-left: -4px;
 }
+/* The person behind an ID from PostHog, over their teams. */
+.cloud-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 4px;
+}
+.cloud-person .who-lines {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cloud-person .who-lines > * {
+  display: block;
+}
 .customer {
   border-top: 1px solid var(--line);
 }
