@@ -3,7 +3,7 @@ title: A lightweight self-hosted Chatwoot alternative | Dinghy
 nav: Dinghy vs Chatwoot
 description: Compare Dinghy and Chatwoot for self-hosted website chat. See what each runs, which channels it supports, and how to try Dinghy.
 date: 2026-11-08
-updated: 2026-12-30
+updated: 2026-12-31
 priceChecked: 2026-12-27
 order: 6
 card: Website chat, self-hosting and other support channels
@@ -60,7 +60,7 @@ See [Chatwoot’s pricing page](https://www.chatwoot.com/pricing/) or [all price
 
 ## What Chatwoot does that Dinghy doesn't
 
-- Lots of channels in one inbox: WhatsApp, Facebook, Telegram, and email sent from your own address. Dinghy takes forwarded email and answers from its own address.
+- Lots of channels in one inbox: WhatsApp, Facebook, Telegram and email. Dinghy takes forwarded email, and [replies can come from your own domain](/docs/operator-guide#sender-address).
 - Custom automation rules. Dinghy can assign conversations in turn, label them by page and alert you about long waits.
 - Captain, a built-in AI assistant.
 

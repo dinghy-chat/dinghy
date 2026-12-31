@@ -3,7 +3,7 @@ title: Tidio alternative with no conversation cap: Dinghy vs Tidio
 nav: Dinghy vs Tidio
 description: Tidio plans have a conversation quota. Compare its human-only and Lyro plans with Dinghy Cloud from $9 a month, or free self-hosting.
 date: 2026-11-08
-updated: 2026-12-30
+updated: 2026-12-31
 priceChecked: 2026-12-27
 order: 4
 card: How Tidio counts chats and prices Lyro
@@ -60,7 +60,7 @@ Dinghy has no conversation quota for billing. On Dinghy Cloud a busy month costs
 - Lyro, a hosted AI agent that answers by itself.
 - Flows: a visual builder for automated messages and chatbots. Dinghy has [triggered chat campaigns](/blog/proactive-live-chat).
 - E-commerce tools and integrations, including store platforms. Dinghy has an API and webhooks instead.
-- Social messengers, and a full email inbox. You can forward support email to Dinghy. Replies come from your Dinghy server's address.
+- Social messengers, and a full email inbox. You can forward support email to Dinghy, and [replies can come from your own domain](/docs/operator-guide#sender-address).
 
 ## What Dinghy does differently
 
