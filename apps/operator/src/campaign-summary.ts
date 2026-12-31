@@ -168,6 +168,12 @@ function rulePhrase(rule: RuleDraft): { kind: "did" | "is"; words: string } {
     };
   }
   const fieldWords = field === "attribute" ? rule.key : t(FIELD_WORDS[field], { event: rule.key });
+  if (op === "older_than") {
+    return {
+      kind: "is",
+      words: t("summaryOlderThan", { field: fieldWords, duration: valueWords(rule) }),
+    };
+  }
   const words = `${fieldWords} ${opWords(rule)}`;
   return { kind: "is", words: takesValue(op) ? `${words} ${valueWords(rule)}` : words };
 }
@@ -180,7 +186,22 @@ function ruleWords(rule: RuleDraft): string {
 
 const JOINS: Record<"all" | "any", TextId> = { all: "summaryAnd", any: "summaryOr" };
 
+/** "None of" one age rule, which is how a campaign sets the end of a range: 2 to 7 days ago. */
+function notOlderWords(group: GroupDraft): string | null {
+  const [only, ...others] = group.items;
+  if (group.match !== "none" || only === undefined || others.length > 0) return null;
+  if (isGroup(only) || only.op !== "older_than") return null;
+  const { field, key } = only;
+  if (field === "attribute" || isBooleanField(field)) return null;
+  return t("summaryNotOlderThan", {
+    field: t(FIELD_WORDS[field], { event: key }),
+    duration: valueWords(only),
+  });
+}
+
 function groupWords(group: GroupDraft, nested: boolean): string {
+  const notOlder = notOlderWords(group);
+  if (notOlder !== null) return notOlder;
   const parts = group.items.map((item) =>
     isGroup(item) ? groupWords(item, true) : ruleWords(item),
   );
@@ -334,6 +355,26 @@ export function whoWords(audience: Condition | undefined): string {
 }
 
 /**
+ * Who gets it, for a dialog with room for a list: how many rules they match, then each rule as a
+ * line of its own. One rule is all in the first line.
+ */
+export function whoLines(audience: Condition | undefined): { who: string; rules: string[] } {
+  const group = groupOf(audience);
+  if (audience === undefined || onlyRule(group) !== null) {
+    return { who: audienceWords(audience), rules: [] };
+  }
+  const rules = plural(group.items.length, "summaryRulesOne", "summaryRulesMany");
+  return {
+    who: t(WHO_MATCH[group.match], { rules }),
+    rules: group.items.map((item) => {
+      if (isGroup(item)) return asLine(groupWords(item, false));
+      // An attribute goes by its key, whose capitals matter.
+      return item.field === "attribute" ? ruleWords(item) : asLine(ruleWords(item));
+    }),
+  };
+}
+
+/**
  * An event campaign whose audience counts the same event, said once: "After export.finished, once
  * they have done it 3 times", or null for any other campaign.
  */
@@ -371,8 +412,8 @@ export const peopleWords = ({ count, more }: { count: number; more: boolean }) =
     count: `${count.toLocaleString()}${more ? "+" : ""}`,
   });
 
-/** The rules folded: "Once per person · stops when Replied to this campaign · any time". */
-export function rulesWords(rules: Rules): string {
+/** The rules, each in words: "Once per person", "any time". */
+export function rulesParts(rules: Rules): string[] {
   const parts = [
     rules.frequency === "once"
       ? t("summaryOnce")
@@ -391,8 +432,11 @@ export function rulesWords(rules: Rules): string {
     });
     parts.push(t("summaryEnds", { date }));
   }
-  return parts.join(" · ");
+  return parts;
 }
+
+/** The rules folded: "Once per person · stops when Replied to this campaign · any time". */
+export const rulesWords = (rules: Rules) => rulesParts(rules).join(" · ");
 
 /** The goal folded: "domainVerified within 7 days", or no goal. */
 export function goalWords(goal: Rules["goal"]): string {
@@ -413,8 +457,8 @@ const IF_OPEN_WORDS: Record<Presentation["ifConversationOpen"], TextId> = {
   skip: "summaryIfOpenSkip",
 };
 
-/** Delivery folded: when the conversation starts, an open one, email, expiry and assignment. */
-export function deliveryWords({ presentation, delivery }: CampaignDefinition): string {
+/** Delivery in parts: when the conversation starts, an open one, email, expiry and assignment. */
+export function deliveryParts({ presentation, delivery }: CampaignDefinition): string[] {
   const parts = [
     t(START_WORDS[presentation.startConversation]),
     t(IF_OPEN_WORDS[presentation.ifConversationOpen]),
@@ -428,8 +472,12 @@ export function deliveryWords({ presentation, delivery }: CampaignDefinition): s
     parts.push(t("summaryExpires", { after: durationWords(delivery.expiresIn) }));
   }
   if (delivery.assignOnReply === false) parts.push(t("summaryNoAssign"));
-  return parts.join(" · ");
+  return parts;
 }
+
+/** Delivery folded, as one line. */
+export const deliveryWords = (definition: CampaignDefinition) =>
+  deliveryParts(definition).join(" · ");
 
 /**
  * What a schedule's sentence leaves out: when a repeat starts and stops, and the time zone of its

@@ -7,6 +7,23 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Added
 
 - Pin a contact's details, such as the plan, so the whole team sees them first for every contact, on the web and on phones. Any member can pin up to 20 per workspace. On a phone, the pins are in the contact's full list of details.
+
+### Changed
+
+- In the web app, a contact's **Details** are sorted from A to Z and show the first 8, with **Show all** for the rest. The browser remembers the choice. Long text takes 2 lines before it is cut. In a window at least 700 pixels tall, the top of the conversation's side panel stays in view while you scroll.
+- On iPhone and Android, a contact's details are sorted from A to Z. The sheet with a visitor's details shows the first 8 attributes, with **Show all** for the rest.
+- On Dinghy Cloud, PostHog gets a link to the Admin page for each operator, where the person who runs Dinghy Cloud sees the name, email and workspaces behind a session replay. PostHog still gets no name or email.
+
+## [0.112.0] - 2026-12-31
+
+### Changed
+
+- In Campaigns, **Go live** and **Apply live changes** list the sender, the audience, the timing, the rules and the delivery in labeled rows, with each audience rule on its own line. An age rule reads "First visit was more than 2 days ago".
+
+## [0.111.0] - 2026-12-31
+
+### Added
+
 - The widget's tag takes `data-sound="false"`, and `Dinghy.configure({ sound: false })` does the same. A page that plays its own sound for a reply can turn off the widget's.
 - On iPhone and Android, sort all open chats by longest wait, find waiting visitors and imported contacts, tap a quote to reach its message, and search public help articles while replying. Owners and admins can save a reply as an article draft and invite teammates.
 - Mobile Analytics shows ratings, site traffic and the chats behind each outcome. Settings opens more workspace tools on the web. Owners can manage Cloud email tips or self-hosted usage reports where available.
@@ -16,9 +33,6 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - On the web and on phones, you can edit your own text replies after the visitor reads them in chat. The menu still says **Already read**. The limits for email delivery and replies at least 30 days old still apply.
 - In the web inbox, the copy icon beside **Contact** has a transparent background.
-- On Dinghy Cloud, PostHog gets a link to the Admin page for each operator, where the person who runs Dinghy Cloud sees the name, email and workspaces behind a session replay. PostHog still gets no name or email.
-- In the web app, a contact's **Details** are sorted from A to Z and show the first 8, with **Show all** for the rest. The browser remembers the choice. Long text takes 2 lines before it is cut. In a window at least 700 pixels tall, the top of the conversation's side panel stays in view while you scroll.
-- On iPhone and Android, a contact's details are sorted from A to Z. The sheet with a visitor's details shows the first 8 attributes, with **Show all** for the rest.
 - On Dinghy Cloud, the chat behind **Chat with us** loads with the app for the workspace's first owner, so Dinghy's team can ask how it is going without a first click. The question shows in the chat, and when the owner answers, both messages show in the inbox. This chat makes no sound of its own, as the inbox has one. A teammate's own chat still loads after their first click.
 
 ### Fixed
@@ -1748,7 +1762,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.110.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/dinghy-chat/dinghy/compare/v0.111.0...v0.112.0
+[0.111.0]: https://github.com/dinghy-chat/dinghy/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/dinghy-chat/dinghy/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...v0.108.0
