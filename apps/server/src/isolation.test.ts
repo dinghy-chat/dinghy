@@ -552,6 +552,15 @@ const CAMPAIGN_ATTACKS: Record<string, Attack> = {
   ...byIdAndKey("DELETE", "", (world) =>
     campaignRefusedInBoth(world, "DELETE", "", () => campaignRow(world.campaignB.id)),
   ),
+  "PUT /v1/operator/workspaces/:workspaceId/pinned-details": async (world) => {
+    const { operator: as, anna, a, b } = world;
+    const theirs = async () =>
+      (await owner.select().from(workspace).where(eq(workspace.id, b.id)))[0]?.pinnedDetails;
+    const body = { name: "plan", pinned: true };
+    expect((await as(anna, "PUT", inWorkspace(b.id, "/pinned-details"), body)).status).toBe(404);
+    expect((await as(anna, "PUT", inWorkspace(a.id, "/pinned-details"), body)).status).toBe(200);
+    expect(await theirs()).toEqual([]);
+  },
   "GET /v1/operator/workspaces/:workspaceId/contact-fields": async (world) => {
     const { operator: as, anna, a, b, other } = world;
     const name = `theirs.${randomUUID()}`;

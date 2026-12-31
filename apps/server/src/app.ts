@@ -637,7 +637,7 @@ export function createApp({
     registerOperatorPresence(app, db, presence);
     registerModerationRoutes(app, db, live);
     registerContactRoutes(app, { db, live, visitorPresence, founderPicture });
-    registerContactFieldRoutes(app, { db });
+    registerContactFieldRoutes(app, { db, live });
     registerImportRoutes(app, {
       db,
       authSecret: auth.options.secret,

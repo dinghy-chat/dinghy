@@ -15,6 +15,7 @@ import {
   DEFAULT_REPLY_EMAIL_DELAY_MINUTES,
   LABEL_NAME_MAX,
   LOCALES,
+  PINNED_DETAILS_MAX,
   REPLY_EMAIL_DELAYS_MINUTES,
   SAVED_REPLY_BODY_MAX,
   SAVED_REPLY_SHORTCUT,
@@ -102,7 +103,7 @@ import { changedDesign, DesignChange, readDesign } from "./help/design.ts";
 import { checkImage } from "./help/images.ts";
 import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
-import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
+import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey, PINNED_NAME_MAX } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
   PAGE_TITLE_MAX,
@@ -211,6 +212,11 @@ const ExportFile = z.strictObject({
       .min(0)
       .max(CAMPAIGN_GAP_HOURS_MAX)
       .default(CAMPAIGN_GAP_HOURS_DEFAULT),
+    // A file from before pinned details has none.
+    pinnedDetails: z
+      .array(z.string().min(1).max(PINNED_NAME_MAX))
+      .max(PINNED_DETAILS_MAX)
+      .default([]),
     // In base64, or null with no logo. A file from a release before logos has no key at all.
     logo: z
       .base64()
@@ -978,6 +984,7 @@ async function writeWorkspace(
           campaignsPausedBy: space.campaignsPausedBy,
           replyEmailDelayMinutes: space.replyEmailDelayMinutes,
           campaignGapHours: space.campaignGapHours,
+          pinnedDetails: space.pinnedDetails,
           logo: logo === undefined ? null : Buffer.from(logo.data).toString("base64"),
           createdAt: iso(space.createdAt),
         },
@@ -1608,6 +1615,7 @@ async function insertWorkspace(
     campaignsPausedBy: data.workspace.campaignsPausedBy,
     replyEmailDelayMinutes: data.workspace.replyEmailDelayMinutes,
     campaignGapHours: data.workspace.campaignGapHours,
+    pinnedDetails: data.workspace.pinnedDetails,
     createdAt: new Date(data.workspace.createdAt),
   });
   await tx.insert(widgetSettings).values({

@@ -1198,6 +1198,13 @@
       "when": 1798668467429,
       "tag": "0170_sender_address_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798737056285,
+      "tag": "0171_pinned_details",
+      "breakpoints": true
     }
   ]
 }

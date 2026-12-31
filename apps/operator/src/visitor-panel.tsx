@@ -1,7 +1,16 @@
 /** @jsxImportSource react */
 // What the team knows about a visitor, in folds: the right panel of a conversation and the contact
 // page show the same sections.
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ContactDetail, Conversation, ImportedConversation, Member, PageView } from "./api.ts";
 import { MINUTE_MS, shortDate, shortTime } from "./format.ts";
 import { HandlerSelect } from "./handler.tsx";
@@ -231,6 +240,12 @@ interface DetailRow {
   source: "userId" | "attributes" | "pageContext";
 }
 
+/** The names of the details the team pinned, in order, and the change that pins one or unpins it. */
+export const PinnedDetails = createContext<{
+  names: string[];
+  onPin(name: string, pinned: boolean): void;
+}>({ names: [], onPin: () => {} });
+
 /** The user ID, then the signed attributes, then what the page sent. */
 function rowsOf({ userId, attributes, pageContext }: Details): DetailRow[] {
   const rows: DetailRow[] = [];
@@ -254,7 +269,14 @@ export const hasDetails = (details: Details) => rowsOf(details).length > 0;
  * unsigned values stay text, in italics. A link or an ID keeps to one line and has a copy button,
  * which copies what the row shows. Other text takes up to 2 lines.
  */
-function Detail({ name, value, link, source }: DetailRow) {
+function Detail({
+  name,
+  value,
+  link,
+  source,
+  isPinned,
+  onPin,
+}: DetailRow & { isPinned: boolean; onPin(name: string, pinned: boolean): void }) {
   const isSigned = source !== "pageContext";
   const shown = link === null || !isSigned ? value : linkText(link);
   const isCopied = source === "userId" || link !== null || ID_NAME.test(name);
@@ -270,6 +292,17 @@ function Detail({ name, value, link, source }: DetailRow) {
           </a>
         )}
         {isCopied && <CopyIcon value={shown} label={t("copyValue", { name })} />}
+        {source !== "userId" && (
+          <button
+            type="button"
+            className="pin-button"
+            aria-label={t(isPinned ? "detailUnpin" : "detailPin", { name })}
+            aria-pressed={isPinned}
+            onClick={() => onPin(name, !isPinned)}
+          >
+            <Icon name={isPinned ? "pinned" : "pin"} size={14} />
+          </button>
+        )}
       </dd>
     </>
   );
@@ -279,18 +312,31 @@ const DETAILS_FIRST = 8;
 const ALL_DETAILS_KEY = "dinghy.panel.details.all";
 
 /**
- * What the site told about the visitor: the first 8 details, and the rest on request, as this
- * device last left it. A note says that nobody verified the ones in italics.
+ * What the site told about the visitor: the user ID, the details the team pinned, then the others.
+ * The first 8 show, or every pinned one when there are more, and the rest on request, as this device
+ * last left it. A note says that nobody verified the ones in italics.
  */
 export function ContactDetails(details: Details) {
   const [all, setAll] = useState(() => readStored(ALL_DETAILS_KEY) !== null);
-  const rows = rowsOf(details);
-  const shown = all ? rows : rows.slice(0, DETAILS_FIRST);
+  const { names, onPin } = useContext(PinnedDetails);
+  const place = ({ name, source }: DetailRow) => {
+    if (source === "userId") return -1;
+    const at = names.indexOf(name);
+    return at === -1 ? names.length : at;
+  };
+  const rows = rowsOf(details).sort((a, b) => place(a) - place(b));
+  const first = Math.max(DETAILS_FIRST, rows.filter((row) => place(row) < names.length).length);
+  const shown = all ? rows : rows.slice(0, first);
   return (
     <>
       <dl className="context">
         {shown.map((row) => (
-          <Detail key={`${row.source} ${row.name}`} {...row} />
+          <Detail
+            key={`${row.source} ${row.name}`}
+            {...row}
+            isPinned={names.includes(row.name)}
+            onPin={onPin}
+          />
         ))}
       </dl>
       {shown.some((row) => row.source === "pageContext") && (
@@ -304,7 +350,7 @@ export function ContactDetails(details: Details) {
           />
         </div>
       )}
-      {rows.length > DETAILS_FIRST && (
+      {rows.length > first && (
         <button
           type="button"
           className="text-button details-more"

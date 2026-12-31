@@ -57,6 +57,7 @@ const BY_CODE: Record<string, TextId> = {
   sender_domain_invalid: "senderDomainInvalid",
   sender_unavailable: "senderUnavailable",
   label_limit: "labelLimit",
+  pin_limit: "pinLimit",
   label_name_taken: "labelNameTaken",
   // Only the public demo answers this. See demo-api.ts.
   off_in_demo: "offInDemo",

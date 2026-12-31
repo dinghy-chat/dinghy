@@ -3264,7 +3264,7 @@ details[open] > :not(summary) {
   display: grid;
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
   align-items: baseline;
-  gap: 6px 14px;
+  gap: 6px 12px;
   font-size: 13.5px;
 }
 .context dt {
@@ -3298,6 +3298,32 @@ details[open] > :not(summary) {
   justify-self: start;
   min-height: 28px;
   padding: 0;
+}
+/* At the right end of a row, on the value's first line and in line with the panel's other content. A
+   pinned one always shows, and with a pointer the others wait for their row. */
+.pin-button {
+  display: grid;
+  flex: none;
+  align-self: flex-start;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  margin: -4px -3px -4px auto;
+  border-radius: 8px;
+  color: var(--mute);
+}
+.pin-button:hover {
+  color: var(--navy);
+}
+@media (hover: hover) {
+  .pin-button[aria-pressed="false"] {
+    opacity: 0;
+  }
+  .context dd:hover > .pin-button,
+  .context dt:hover + dd > .pin-button,
+  .pin-button:focus-visible {
+    opacity: 1;
+  }
 }
 /* What the page sent, which nobody verified. */
 .context dd.unsigned {

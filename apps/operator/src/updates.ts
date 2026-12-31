@@ -36,7 +36,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-31",
     kind: "improvement",
     title: "Read a contact with many details faster",
-    text: "In the panel beside a conversation and on the contact page, Details are sorted from A to Z and show the first 8. Select Show all for the rest, and your browser remembers it. Longer text now takes 2 lines.",
+    text: "In the panel beside a conversation and on the contact page, Details are sorted from A to Z and show the first 8. Select Show all for the rest, and your browser remembers it. Select the pin beside a detail, such as the plan, to put it first for the whole team.",
     docs: "operator-guide#read-visitor-details",
   },
   {

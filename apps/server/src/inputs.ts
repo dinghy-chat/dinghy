@@ -85,6 +85,8 @@ const ATTRIBUTES_MAX_BYTES = 2048;
 /** What all the writes to one contact may add up to, as each write reads and stores them whole. */
 export const CONTACT_ATTRIBUTES_MAX_BYTES = 16 * 1024;
 export const CONTACT_ATTRIBUTES_MAX = 200;
+/** The longest name of a contact detail that a team can pin. */
+export const PINNED_NAME_MAX = 200;
 
 function hasNoNul(value: unknown): boolean {
   if (typeof value === "string") return !value.includes("\0");

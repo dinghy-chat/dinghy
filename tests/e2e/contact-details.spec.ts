@@ -68,6 +68,24 @@ test("a contact with many details shows the first ones, and all of them on reque
     await expect(names).toHaveCount(26);
     await details.getByRole("button", { name: "Show fewer" }).click();
     await expect(names).toHaveCount(8);
+
+    // A pinned detail follows the user ID for the whole team, and no longer needs Show all.
+    await details.getByRole("button", { name: "Show all 26" }).click();
+    await details.getByText("plan", { exact: true }).hover();
+    await details.getByRole("button", { name: "Pin plan for the team" }).click();
+    await expect(names.nth(1)).toHaveText("plan");
+    await details.getByRole("button", { name: "Show fewer" }).click();
+    await server.createOperator("teammate@example.com");
+    const teammate = await signedIn(browser, server, "teammate@example.com");
+    await teammate.setViewportSize({ width: 1400, height: 900 });
+    await teammate.getByRole("button", { name: /Maya message/ }).click();
+    const theirs = teammate.locator(".visitor-panel").getByRole("region", { name: "Details" });
+    await expect(theirs.locator("dt").nth(1)).toHaveText("plan");
+
+    // A teammate's change shows here without a reload.
+    await theirs.getByRole("button", { name: "Unpin plan for the team" }).click();
+    await expect(names.nth(1)).toHaveText("adminPage");
+    await teammate.context().close();
     await page.context().close();
   } finally {
     await server.stop();

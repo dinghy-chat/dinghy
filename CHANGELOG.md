@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
+- In the web app, pin a contact's details, such as the plan, so the whole team sees them first for every contact. Any member can pin up to 20 per workspace.
 - On iPhone and Android, sort all open chats by longest wait, find waiting visitors and imported contacts, tap a quote to reach its message, and search public help articles while replying. Owners and admins can save a reply as an article draft and invite teammates.
 - Mobile Analytics shows ratings, site traffic and the chats behind each outcome. Settings opens more workspace tools on the web. Owners can manage Cloud email tips or self-hosted usage reports where available.
 - Phones warn about a request to remove two-step sign-in and let you cancel it. The apps show paused bots, trial deadlines and delays to visitor emails. The account API includes the trial end date when available.

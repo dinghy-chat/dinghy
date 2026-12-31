@@ -105,6 +105,7 @@ export const ERROR_CODES = [
   "invite_invalid",
   "invite_other_email",
   "label_limit",
+  "pin_limit",
   "label_name_taken",
   "last_owner",
   "last_workspace",

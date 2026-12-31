@@ -8084,6 +8084,7 @@ export interface components {
           | "invite_invalid"
           | "invite_other_email"
           | "label_limit"
+          | "pin_limit"
           | "label_name_taken"
           | "last_owner"
           | "last_workspace"
@@ -8426,6 +8427,7 @@ export interface components {
         botsPaused: boolean;
         botsPausedBy: string | null;
         botsPausedAt: string | null;
+        pinnedDetails: string[];
         active: boolean;
         readOnly: boolean;
         waiting: boolean;
@@ -8460,6 +8462,7 @@ export interface components {
       botsPaused: boolean;
       botsPausedBy: string | null;
       botsPausedAt: string | null;
+      pinnedDetails: string[];
     };
     Conversation: {
       id: string;

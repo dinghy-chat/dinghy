@@ -389,6 +389,8 @@ const workspaceRoute = createRoute({
               botsPausedBy: z.string().nullable(),
               // When they were paused. Null when bots run.
               botsPausedAt: z.string().nullable(),
+              // The names of the contact details that show first, in order.
+              pinnedDetails: z.array(z.string()),
             })
             .openapi("InboxWorkspace"),
         },

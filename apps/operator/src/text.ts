@@ -2,6 +2,7 @@ import {
   ARTICLES_MAX,
   LABELS_MAX,
   PAGE_LABELS_MAX,
+  PINNED_DETAILS_MAX,
   SAVED_REPLIES_MAX,
 } from "../../../packages/widget/src/shared.ts";
 
@@ -2424,6 +2425,9 @@ Ask me before you change anything outside the install. Never ask for a secret or
     "If a visitor types “Can I return this?”, operators see the words as they appear, even if the visitor never sends them. Dinghy does not store the preview.",
   typingPreviewToggle: "Show what visitors type before they send",
   panelDetails: "Details",
+  detailPin: "Pin {name} for the team",
+  detailUnpin: "Unpin {name} for the team",
+  pinLimit: `A workspace can pin ${PINNED_DETAILS_MAX} details. Unpin one first.`,
   panelOtherConversations: "Other conversations",
   panelNote: "Contact note",
   notePlaceholder: "What your team should know about this person. Visitors never see it.",

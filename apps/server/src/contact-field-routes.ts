@@ -1,11 +1,23 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { sql } from "drizzle-orm";
-import { SESSION_OR_KEY } from "./api-security.ts";
+import { eq, sql } from "drizzle-orm";
+import { PINNED_DETAILS_MAX } from "../../../packages/widget/src/shared.ts";
+import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { contactEvent, visitor } from "./db/schema.ts";
-import { type Database, withWorkspace } from "./db/tenant.ts";
-import { jsonAnswer, KEY_LIMITED, MEMBER_ERRORS } from "./errors.ts";
+import { contactEvent, visitor, workspace } from "./db/schema.ts";
+import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import {
+  errorAnswer,
+  failure,
+  jsonAnswer,
+  jsonBody,
+  KEY_LIMITED,
+  MEMBER_ERRORS,
+  MEMBER_WRITE_ERRORS,
+} from "./errors.ts";
+import { PINNED_NAME_MAX } from "./inputs.ts";
+import type { Live } from "./live.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
+import { changeWorkspace, lockWorkspace } from "./messages.ts";
 
 // The attribute keys and event names that contacts have, for the Contacts page and the campaign
 // editor's suggestions. They come from the contacts seen last, so the read stays small in a
@@ -51,6 +63,51 @@ const fieldsRoute = createRoute({
   },
 });
 
+const PIN_LIMIT = failure(
+  "pin_limit",
+  `A workspace can pin ${PINNED_DETAILS_MAX} details. Unpin one first.`,
+);
+
+const pinRoute = createRoute({
+  method: "put",
+  path: `${WORKSPACE_PREFIX}/{workspaceId}/pinned-details`,
+  security: SESSION,
+  summary: `Pin a contact detail by its name, so the whole team sees it first, or unpin it. Any member can, up to ${PINNED_DETAILS_MAX} per workspace`,
+  request: {
+    params: workspaceParams,
+    body: jsonBody(
+      z
+        .object({ name: z.string().min(1).max(PINNED_NAME_MAX), pinned: z.boolean() })
+        .openapi({ example: { name: "plan", pinned: true } }),
+    ),
+  },
+  responses: {
+    200: jsonAnswer(
+      "The pinned names, in the order they show",
+      z.object({ pinnedDetails: z.array(z.string()) }),
+    ),
+    ...MEMBER_WRITE_ERRORS,
+    409: errorAnswer(`pin_limit: the workspace has ${PINNED_DETAILS_MAX} already`),
+  },
+});
+
+/** Changes one name under the workspace's lock, so 2 teammates who pin at once both keep theirs. */
+async function pinDetail(
+  tx: Transaction,
+  workspaceId: string,
+  { name, pinned }: { name: string; pinned: boolean },
+) {
+  await lockWorkspace(tx, workspaceId);
+  const one = eq(workspace.id, workspaceId);
+  const [row] = await tx.select({ names: workspace.pinnedDetails }).from(workspace).where(one);
+  const names = row?.names ?? [];
+  const others = names.filter((other) => other !== name);
+  const pinnedDetails = !pinned ? others : names.includes(name) ? names : [...names, name];
+  if (pinned && pinnedDetails.length > PINNED_DETAILS_MAX) return PIN_LIMIT;
+  await tx.update(workspace).set({ pinnedDetails }).where(one);
+  return { pinnedDetails };
+}
+
 type Row = {
   kind: "attribute" | "event";
   name: string;
@@ -91,8 +148,18 @@ async function contactFields(db: Database, workspaceId: string) {
   };
 }
 
-export function registerContactFieldRoutes(app: App, { db }: { db: Database }): void {
+export function registerContactFieldRoutes(
+  app: App,
+  { db, live }: { db: Database; live: Live },
+): void {
   app.openapi(fieldsRoute, async (c) =>
     c.json(await contactFields(db, c.get("memberWorkspaceId")), 200),
   );
+
+  app.openapi(pinRoute, async (c) => {
+    const id = c.get("memberWorkspaceId");
+    const change = c.req.valid("json");
+    const outcome = await changeWorkspace(db, live, id, (tx) => pinDetail(tx, id, change));
+    return "error" in outcome ? c.json(outcome, 409) : c.json(outcome, 200);
+  });
 }

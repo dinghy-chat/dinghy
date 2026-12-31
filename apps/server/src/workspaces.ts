@@ -137,8 +137,8 @@ export async function workspacesTable(admin: pg.ClientBase): Promise<string> {
 }
 
 /**
- * A workspace's name, its logo's address and whether bots are paused, and by whom, as the app's
- * workspace menu and the API show them.
+ * A workspace's name, its logo's address, whether bots are paused, and by whom, and the contact
+ * details the team pinned, as the app and the API show them.
  */
 export async function readWorkspaceFace(
   tx: Transaction,
@@ -152,6 +152,7 @@ export async function readWorkspaceFace(
       logoUpdatedAt: widgetSettings.logoUpdatedAt,
       botsPausedAt: workspace.botsPausedAt,
       botsPausedBy: operator.name,
+      pinnedDetails: workspace.pinnedDetails,
     })
     .from(workspace)
     .innerJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
@@ -164,5 +165,6 @@ export async function readWorkspaceFace(
     botsPaused: row.botsPausedAt !== null,
     botsPausedBy: row.botsPausedAt === null ? null : row.botsPausedBy,
     botsPausedAt: row.botsPausedAt?.toISOString() ?? null,
+    pinnedDetails: row.pinnedDetails,
   };
 }

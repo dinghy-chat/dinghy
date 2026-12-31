@@ -489,6 +489,8 @@ export const SAVED_REPLY_SHORTCUT = /* @__PURE__ */ (() =>
 export const SAVED_REPLIES_MAX = 200;
 export const SAVED_REPLY_BODY_MAX = 5000;
 export const LABELS_MAX = 100;
+/** The most contact details a workspace can pin, so the first ones stay a short list. */
+export const PINNED_DETAILS_MAX = 20;
 export const LABEL_NAME_MAX = 40;
 /** Across every language of the help center. */
 export const ARTICLES_MAX = 2000;

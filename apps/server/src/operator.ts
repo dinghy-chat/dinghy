@@ -87,6 +87,8 @@ const meRoute = createRoute({
               botsPausedBy: z.string().nullable(),
               // When they were paused. Null when bots run.
               botsPausedAt: z.string().nullable(),
+              // The names of the contact details that show first, in order.
+              pinnedDetails: z.array(z.string()),
               // False while a cloud signup waits for payment.
               active: z.boolean(),
               // True after a cloud subscription ended: operators can read and export only.
@@ -531,6 +533,7 @@ export function registerOperatorRoutes(
                 botsPaused: face?.botsPaused ?? false,
                 botsPausedBy: face?.botsPausedBy ?? null,
                 botsPausedAt: face?.botsPausedAt ?? null,
+                pinnedDetails: face?.pinnedDetails ?? [],
                 soleOwner,
                 heir,
                 ...(trial !== null && {

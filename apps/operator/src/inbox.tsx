@@ -32,6 +32,9 @@ import { useWaitingBadge } from "./tab-badge.ts";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
 import type { ThreadCache } from "./thread-lines.ts";
+import { toast } from "./toast.tsx";
+import { failureText } from "./ui.tsx";
+import { PinnedDetails } from "./visitor-panel.tsx";
 import { VisitorsPage } from "./visitors.tsx";
 
 const NO_FILES: StagedFile[] = [];
@@ -132,6 +135,13 @@ export function Inbox({
   // Only owners and admins pause or resume the bots.
   const setBotsPaused =
     role === "member" ? null : (paused: boolean) => void pauseBots(api, paused, onAccountChanged);
+  const pinnedDetails = {
+    names: membership?.pinnedDetails ?? [],
+    onPin: (name: string, pinned: boolean) =>
+      void api.pinDetail(name, pinned).then(onAccountChanged, (failure: unknown) => {
+        toast(failureText(failure, {}, "actionFailed"), false);
+      }),
+  };
   const billing = useBilling(api, me.billing && role === "owner", accountVersion);
   // The first steps, for the sidebar's Get started and for the empty Inbox's scene. Once they
   // settle, a change in the workspace no longer reads them, as each chat message would.
@@ -232,163 +242,165 @@ export function Inbox({
             onRemovalCancelled={onAccountChanged}
           />
           <main className="panel">
-            <DemoStrip />
-            {view === "settings" && (
-              <Settings
-                api={api}
-                me={me}
-                role={role}
-                members={members}
-                onMembersChanged={loadMembers}
-                workspaceName={name}
-                logoUrl={logoUrl}
-                billing={billing}
-                waiting={waitsForCloud}
-                botsPaused={botsPaused}
-                botsPausedBy={botsPausedBy}
-                onBotsPaused={setBotsPaused}
-                emailAvailable={emailAvailable}
-                page={settingsPage}
-                onPage={openSettings}
-                onLeft={() => navigate("/")}
-                onWorkspaceDeleted={onWorkspaceDeleted}
-                onProfileChanged={() => {
-                  // The name shows on assignments and in the dropdown too, which read the members.
-                  onAccountChanged();
-                  loadMembers();
-                }}
-                onAccountDeleted={onAccountDeleted}
-              />
-            )}
-            {view === "cloud" && <CloudPage me={me} tab={itemId} onTab={setItemId} />}
-            {view === "analytics" && (
-              <AnalyticsPage api={api} day={`${new Date().toDateString()} ${currentZone()}`} />
-            )}
-            {view === "visitors" && (
-              <VisitorsPage
-                members={members}
-                api={api}
-                onOpenConversation={(id) => openConversation(id, "open")}
-                onOpenContact={openContact}
-              />
-            )}
-            {view === "contacts" && (
-              <ContactsPage
-                api={api}
-                role={role}
-                contactId={itemId}
-                version={version}
-                onContact={(id) => (id === null ? setItemId(null) : openContact(id))}
-                onOpenConversation={openConversation}
-              />
-            )}
-            {view === "campaigns" && (
-              <CampaignsPage
-                api={api}
-                me={me}
-                role={role}
-                members={members}
-                workspace={{ id: workspaceId, name, pictureUrl: logoUrl }}
-                campaignId={itemId}
-                version={data.campaignVersion}
-                onCampaign={setItemId}
-                onOpenConversation={(id) => openConversation(id, "open")}
-              />
-            )}
-            <div className="split">
-              <InboxList
-                api={api}
-                inView={view === "inbox"}
-                storageKey={`dinghy.views.${me.id}.${workspaceId}`}
-                query={query}
-                setQuery={setQuery}
-                filter={shownFilter}
-                isTeam={data.isTeam}
-                openBy={data.openBy}
-                waiting={waiting}
-                conversations={data.conversations}
-                listed={data.listed}
-                listFailed={data.listFailed}
-                hasMore={data.hasMore}
-                members={members}
-                labels={labels}
-                isWritable={isWritable}
-                mayDelete={role !== "member" && isWritable}
-                selected={selected}
-                typing={data.typing}
-                drafts={drafts}
-                sendIssue={outbox.issue}
-                reads={data.reads}
-                replying={data.replying}
-                steps={steps.data}
-                maySetUp={role !== "member" && isWritable}
-                onFilter={showFilter}
-                onSelect={selectConversation}
-                loadingMore={data.loadingMore}
-                onMore={data.loadMore}
-                onChanged={reload}
-                onLook={setLook}
-              />
-              {selected === null ? (
-                <div className="thread">
-                  {data.conversations.some((row) => row.visitor.isTest) && setupHint}
-                  <GullPane
-                    onLongest={waiting > 0 && !query ? openLongest : null}
-                    look={look}
-                    rowCount={data.conversations.length}
-                    api={api}
-                  />
-                </div>
-              ) : (
-                <Thread
-                  setupHint={setupHint}
-                  key={selected}
-                  cache={threadCache}
+            <PinnedDetails value={pinnedDetails}>
+              <DemoStrip />
+              {view === "settings" && (
+                <Settings
                   api={api}
-                  meId={me.id}
-                  draft={drafts[selected] ?? NO_DRAFT}
-                  outbox={outbox.forConversation(selected)}
-                  setDraft={(draft) => setDraft(selected, draft)}
-                  staged={staged[selected] ?? NO_FILES}
-                  setStaged={(update) =>
-                    setStaged((current) => ({
-                      ...current,
-                      [selected]: update(current[selected] ?? NO_FILES),
-                    }))
-                  }
+                  me={me}
+                  role={role}
                   members={members}
-                  labels={labels}
-                  onLabelAdded={data.reloadLabels}
-                  replying={data.replying(selected)}
-                  isAdmin={role !== "member" && isWritable}
+                  onMembersChanged={loadMembers}
+                  workspaceName={name}
+                  logoUrl={logoUrl}
+                  billing={billing}
+                  waiting={waitsForCloud}
+                  botsPaused={botsPaused}
+                  botsPausedBy={botsPausedBy}
+                  onBotsPaused={setBotsPaused}
                   emailAvailable={emailAvailable}
-                  readOnly={readOnly}
-                  suspended={suspended}
-                  conversationId={selected}
-                  composer={composer}
-                  listedVisitorId={
-                    data.conversations.find((row) => row.id === selected)?.visitor.id ?? null
-                  }
-                  version={data.threadVersion(selected)}
-                  receiptsVersion={data.receiptsVersion}
-                  savedReplies={data.savedReplies}
-                  articles={data.articles}
-                  onOpenContact={openContact}
-                  onOpenConversation={openConversation}
-                  typingDraft={data.typing[selected] ?? null}
-                  botTyping={data.botTyping[selected] ?? null}
-                  draftsVersion={data.draftsVersion(selected)}
-                  onBack={() => setSelected(null)}
-                  nextAfterClose={nextAfterClose}
-                  onChanged={reload}
-                  inView={view === "inbox"}
-                  clicked={clicked === selected}
-                  find={found?.id === selected ? found : null}
-                  onRead={data.markedRead}
-                  onLoaded={onConversationLoaded}
+                  page={settingsPage}
+                  onPage={openSettings}
+                  onLeft={() => navigate("/")}
+                  onWorkspaceDeleted={onWorkspaceDeleted}
+                  onProfileChanged={() => {
+                    // The name shows on assignments and in the dropdown too, which read the members.
+                    onAccountChanged();
+                    loadMembers();
+                  }}
+                  onAccountDeleted={onAccountDeleted}
                 />
               )}
-            </div>
+              {view === "cloud" && <CloudPage me={me} tab={itemId} onTab={setItemId} />}
+              {view === "analytics" && (
+                <AnalyticsPage api={api} day={`${new Date().toDateString()} ${currentZone()}`} />
+              )}
+              {view === "visitors" && (
+                <VisitorsPage
+                  members={members}
+                  api={api}
+                  onOpenConversation={(id) => openConversation(id, "open")}
+                  onOpenContact={openContact}
+                />
+              )}
+              {view === "contacts" && (
+                <ContactsPage
+                  api={api}
+                  role={role}
+                  contactId={itemId}
+                  version={version}
+                  onContact={(id) => (id === null ? setItemId(null) : openContact(id))}
+                  onOpenConversation={openConversation}
+                />
+              )}
+              {view === "campaigns" && (
+                <CampaignsPage
+                  api={api}
+                  me={me}
+                  role={role}
+                  members={members}
+                  workspace={{ id: workspaceId, name, pictureUrl: logoUrl }}
+                  campaignId={itemId}
+                  version={data.campaignVersion}
+                  onCampaign={setItemId}
+                  onOpenConversation={(id) => openConversation(id, "open")}
+                />
+              )}
+              <div className="split">
+                <InboxList
+                  api={api}
+                  inView={view === "inbox"}
+                  storageKey={`dinghy.views.${me.id}.${workspaceId}`}
+                  query={query}
+                  setQuery={setQuery}
+                  filter={shownFilter}
+                  isTeam={data.isTeam}
+                  openBy={data.openBy}
+                  waiting={waiting}
+                  conversations={data.conversations}
+                  listed={data.listed}
+                  listFailed={data.listFailed}
+                  hasMore={data.hasMore}
+                  members={members}
+                  labels={labels}
+                  isWritable={isWritable}
+                  mayDelete={role !== "member" && isWritable}
+                  selected={selected}
+                  typing={data.typing}
+                  drafts={drafts}
+                  sendIssue={outbox.issue}
+                  reads={data.reads}
+                  replying={data.replying}
+                  steps={steps.data}
+                  maySetUp={role !== "member" && isWritable}
+                  onFilter={showFilter}
+                  onSelect={selectConversation}
+                  loadingMore={data.loadingMore}
+                  onMore={data.loadMore}
+                  onChanged={reload}
+                  onLook={setLook}
+                />
+                {selected === null ? (
+                  <div className="thread">
+                    {data.conversations.some((row) => row.visitor.isTest) && setupHint}
+                    <GullPane
+                      onLongest={waiting > 0 && !query ? openLongest : null}
+                      look={look}
+                      rowCount={data.conversations.length}
+                      api={api}
+                    />
+                  </div>
+                ) : (
+                  <Thread
+                    setupHint={setupHint}
+                    key={selected}
+                    cache={threadCache}
+                    api={api}
+                    meId={me.id}
+                    draft={drafts[selected] ?? NO_DRAFT}
+                    outbox={outbox.forConversation(selected)}
+                    setDraft={(draft) => setDraft(selected, draft)}
+                    staged={staged[selected] ?? NO_FILES}
+                    setStaged={(update) =>
+                      setStaged((current) => ({
+                        ...current,
+                        [selected]: update(current[selected] ?? NO_FILES),
+                      }))
+                    }
+                    members={members}
+                    labels={labels}
+                    onLabelAdded={data.reloadLabels}
+                    replying={data.replying(selected)}
+                    isAdmin={role !== "member" && isWritable}
+                    emailAvailable={emailAvailable}
+                    readOnly={readOnly}
+                    suspended={suspended}
+                    conversationId={selected}
+                    composer={composer}
+                    listedVisitorId={
+                      data.conversations.find((row) => row.id === selected)?.visitor.id ?? null
+                    }
+                    version={data.threadVersion(selected)}
+                    receiptsVersion={data.receiptsVersion}
+                    savedReplies={data.savedReplies}
+                    articles={data.articles}
+                    onOpenContact={openContact}
+                    onOpenConversation={openConversation}
+                    typingDraft={data.typing[selected] ?? null}
+                    botTyping={data.botTyping[selected] ?? null}
+                    draftsVersion={data.draftsVersion(selected)}
+                    onBack={() => setSelected(null)}
+                    nextAfterClose={nextAfterClose}
+                    onChanged={reload}
+                    inView={view === "inbox"}
+                    clicked={clicked === selected}
+                    find={found?.id === selected ? found : null}
+                    onRead={data.markedRead}
+                    onLoaded={onConversationLoaded}
+                  />
+                )}
+              </div>
+            </PinnedDetails>
           </main>
         </div>
       </div>
