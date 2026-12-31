@@ -1,5 +1,7 @@
+import { Alert } from "react-native";
 import { afterEach, expect, test, vi } from "vitest";
 import { t } from "../../operator/src/text.ts";
+import { Outcomes } from "./analytics-outcomes";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ContactMessageSheet } from "./contact-message";
 import { NoteEditor } from "./contact-view";
@@ -8,6 +10,7 @@ import { SavedRepliesSheet } from "./settings-screen";
 import { render, resetHooks } from "./test-hooks";
 import { InfoSheet } from "./thread-message";
 import { ThreadScreen } from "./thread-screen";
+import type { Message, Older } from "./types";
 
 vi.mock("react", async () => ({
   ...(await import("./test-hooks")).hooks,
@@ -15,6 +18,7 @@ vi.mock("react", async () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
+  Alert: { alert: vi.fn() },
   FlatList: "FlatList",
   KeyboardAvoidingView: "KeyboardAvoidingView",
   Pressable: "Pressable",
@@ -43,16 +47,17 @@ vi.mock("./common", () => ({
 }));
 vi.mock("./composer-tools", () => ({ ThreadComposer: "Composer" }));
 vi.mock("./contact-parts", () => ({}));
-vi.mock("./control-entrance", () => ({}));
+vi.mock("./control-entrance", () => ({ ControlEntrance: "ControlEntrance" }));
 vi.mock("./delete-account-sheet", () => ({}));
 vi.mock("./draft-cards", () => ({ DraftCards: "DraftCards" }));
-vi.mock("./edit-composer", () => ({}));
+vi.mock("./edit-composer", () => ({ TextEditor: "TextEditor" }));
 vi.mock("./fonts", () => ({ fonts: {} }));
 vi.mock("./haptics", () => ({ doneFeedback: vi.fn() }));
 vi.mock("./icon", () => ({ Icon: "Icon" }));
 vi.mock("./inbox-styles", () => ({ inboxStyles: {} }));
 vi.mock("./labels", () => ({ LabelsSheet: "Labels" }));
 vi.mock("./link-card", () => ({}));
+vi.mock("./list-menu", () => ({ ListMenu: "ListMenu" }));
 vi.mock("./message-icon", () => ({ MessageIcon: "MessageIcon" }));
 vi.mock("./message-markdown", () => ({}));
 vi.mock("./native-tab-bar", () => ({}));
@@ -60,6 +65,7 @@ vi.mock("./pinned-header", () => ({ usePinnedHeaderLayout: () => ({ hideScene: t
 vi.mock("./profile-sheet", () => ({}));
 vi.mock("./scene-header", () => ({}));
 vi.mock("./scene-motion", () => ({}));
+vi.mock("./save-article-sheet", () => ({ SaveArticleSheet: "SaveArticle" }));
 vi.mock("./sheet", () => ({ Sheet: "Sheet" }));
 vi.mock("./tab-bar-inset", () => ({ useTabBarInset: () => 0 }));
 vi.mock("./tab-pane", () => ({ useRefreshOnReturn: vi.fn() }));
@@ -74,7 +80,8 @@ vi.mock("./thread-notices", () => ({
   ThreadNotice: "Notice",
 }));
 vi.mock("./use-reduce-motion", () => ({ useReduceMotion: () => false }));
-vi.mock("./use-suggested-replies", () => ({ useSuggestedReplies: () => ({ drafts: [] }) }));
+const suggested = vi.hoisted(() => ({ drafts: [] as { id: string; status: string }[] }));
+vi.mock("./use-suggested-replies", () => ({ useSuggestedReplies: () => suggested }));
 vi.mock("./visitor-sheet", () => ({ VisitorDetails: "VisitorDetails" }));
 vi.mock("./workspace-choices", () => ({}));
 
@@ -85,6 +92,7 @@ type Element = {
     children: Element;
     onPress(): void;
     onChangeText(value: string): void;
+    onChange(value: string): void;
     disabled: boolean;
     editable: boolean;
     value: string;
@@ -105,7 +113,105 @@ const text = (root: Element) => all(root, "Text").map((item) => item.children);
 const palette = { green: "#00ff00" };
 afterEach(() => {
   resetHooks();
+  suggested.drafts = [];
+  vi.mocked(Alert.alert).mockClear();
   vi.useRealTimers();
+});
+
+test("the site tab loads only on demand and a late support report cannot replace it", async () => {
+  const old = Promise.withResolvers<unknown>();
+  const api = {
+    analytics: () => old.promise,
+    visitorStats: vi.fn().mockResolvedValue({ visits: 32 }),
+  };
+  const show = () => render(() => AnalyticsScreen({ api, palette } as never));
+  const tabs = all(show(), "Pressable");
+  expect(api.visitorStats).not.toHaveBeenCalled();
+  tabs[1].onPress();
+  show();
+  await Promise.resolve();
+  old.resolve({ started: 0 });
+  await Promise.resolve();
+  expect(api.visitorStats).toHaveBeenCalledWith(30, expect.any(String));
+  expect(all(show(), "ScrollView")[0].children.props.children.props).toMatchObject({
+    site: { visits: 32 },
+  });
+});
+
+test("ratings are visible without a tap and only current servers offer conversation lists", () => {
+  const numbers = {
+    started: 6,
+    answered: 5,
+    firstReply: { fast: 2 },
+    closed: 4,
+    withVisitor: 6,
+    noReplyClosed: 0,
+    asOf: "2026-11-18T12:00:00Z",
+    ratings: { good: 3, bad: 1 },
+  };
+  const show = () => render(() => Outcomes({ numbers, palette } as never));
+  expect(text(show())).toContain("3 good, 1 bad");
+  const rows = () => show().props.children[0].props.rows;
+  rows()[0].onOpen();
+  const sheet = all(show(), "Sheet")[0];
+  expect(sheet).toMatchObject({ visible: true, title: "Started" });
+  Reflect.deleteProperty(numbers, "ratings");
+  Reflect.deleteProperty(numbers, "asOf");
+  expect(text(show())).not.toContain("3 good, 1 bad");
+  expect(rows()[0].onOpen).toBeUndefined();
+});
+
+test("the outcome list pages through the original report, retries and opens the chosen chat", async () => {
+  const numbers = {
+    started: 4,
+    answered: 3,
+    firstReply: { fast: 2 },
+    closed: 3,
+    withVisitor: 4,
+    noReplyClosed: 0,
+    days: 7,
+    timeZone: "UTC",
+    asOf: "2026-10-28T15:00:00Z",
+  };
+  const chat = {
+    id: "one",
+    visitorId: "v1",
+    name: "Maria",
+    createdAt: numbers.asOf,
+    status: "closed",
+  };
+  const reportConversations = vi
+    .fn()
+    .mockResolvedValueOnce({ rows: [chat], more: true })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ rows: [{ ...chat, id: "two", name: "Ana" }], more: false });
+  const onOpenConversation = vi.fn();
+  const report = () =>
+    render(() =>
+      Outcomes({ api: { reportConversations }, numbers, palette, onOpenConversation } as never),
+    );
+  report().props.children[0].props.rows[0].onOpen();
+  const child = all(report(), "Sheet")[0].children;
+  resetHooks();
+  const page = () => render(() => child.type(child.props));
+  page();
+  await Promise.resolve();
+  expect(text(page())).toContain("Maria");
+  all(page(), "Pressable")[1].onPress();
+  page();
+  await Promise.resolve();
+  expect(text(page())).toContain("offline");
+  all(page(), "Pressable")[0].onPress();
+  page();
+  await Promise.resolve();
+  expect(reportConversations.mock.calls).toEqual([
+    [numbers, "started", 0],
+    [numbers, "started", 1],
+    [numbers, "started", 1],
+  ]);
+  expect(text(page())).toContain("Ana");
+  all(page(), "Pressable")[0].onPress();
+  expect(onOpenConversation).toHaveBeenCalledWith("two");
 });
 
 test("refreshing an empty report while offline shows the failure and offers a retry", async () => {
@@ -157,6 +263,29 @@ test("an older search cannot append contacts or move the new search cursor", asy
   expect(contacts).toHaveBeenLastCalledWith(
     expect.objectContaining({ q: "new", before: "new-page" }),
   );
+});
+
+test("Imported keeps its search and cursor when a visitor search finishes late", async () => {
+  vi.useFakeTimers();
+  const visitorSearch = Promise.withResolvers<unknown>();
+  const row = { id: "imported", source: "crisp" };
+  const api = {
+    contacts: () => visitorSearch.promise,
+    importedContacts: vi
+      .fn()
+      .mockResolvedValueOnce({ contacts: [row], next: "next-import" })
+      .mockResolvedValueOnce({ contacts: [], next: null }),
+  };
+  const show = () => render(() => ContactsList({ api, palette, query: "Ana" } as never));
+  all(show(), "ListMenu")[0].onChange("imported");
+  expect(all(show(), "ListMenu")).toHaveLength(1);
+  expect(api.importedContacts).toHaveBeenCalledWith("Ana", null);
+  visitorSearch.resolve({ contacts: [{ id: "visitor" }], next: "other-page" });
+  await vi.advanceTimersByTimeAsync(0);
+  const list = all(show(), "FlatList")[0];
+  expect(list.data).toEqual([row]);
+  all(list.ListFooterComponent, "Pressable")[0].onPress();
+  expect(api.importedContacts).toHaveBeenLastCalledWith("Ana", "next-import");
 });
 
 test("a refreshed contact follows the saved note until a local edit needs protection", () => {
@@ -301,3 +430,187 @@ test.each(["open", "closed"])(
     }
   },
 );
+
+const writable = { active: true, readOnly: false, suspended: false, role: "admin" };
+const line = (id: string, more: Partial<Message> = {}) =>
+  ({ id, seq: id.slice(1), kind: "text", createdAt: "2026-12-01T10:00:00Z", ...more }) as Message;
+
+function thread(more: Record<string, unknown> = {}) {
+  const onOlder = vi.fn();
+  const view = {
+    messages: [] as Message[],
+    older: "ready" as Older,
+    isOffline: false,
+    workspace: writable,
+    welcome: false as boolean | undefined,
+    ...more,
+  };
+  const show = () => {
+    const { messages, welcome, ...props } = view;
+    const conversation = {
+      id: "chat",
+      status: "open",
+      welcome,
+      visitor: { id: null },
+      labelIds: [],
+      snooze: null,
+    };
+    return render(() =>
+      ThreadScreen({
+        ...props,
+        palette,
+        isLoaded: true,
+        find: null,
+        members: [],
+        viewers: [],
+        pending: [],
+        labels: [],
+        bottomInset: 0,
+        thread: { conversation, messages, receipts: null },
+        conversation,
+        onOlder,
+        onEditingChange: vi.fn(),
+      } as never),
+    );
+  };
+  return { view, show, onOlder };
+}
+type Row = { props: { onOpenQuote(id: string): void; canReply: boolean; canWrite: boolean } };
+type List = {
+  data: Message[];
+  ref: { current: unknown };
+  renderItem(row: { item: Message; index: number }): Element;
+  ListHeaderComponent: Element;
+};
+const listOf = (root: Element) => all(root, "FlatList")[0] as unknown as List;
+/** The message component of the newest row. */
+const newestRow = (root: Element) => {
+  const list = listOf(root);
+  const children = list.renderItem({ item: list.data[0] as Message, index: 0 }).props.children;
+  return (children as unknown as Row[])[1] as Row;
+};
+
+test.each([
+  ["read-only", { ...writable, readOnly: true }, false, "readOnlyMember"],
+  [
+    "read-only, on a server that does not name the chat",
+    { ...writable, readOnly: true },
+    undefined,
+    "readOnlyMember",
+  ],
+  [
+    "expired trial, for the owner",
+    { ...writable, readOnly: true, role: "owner", trial: { emailsWaitUntil: null } },
+    false,
+    "mobileTrialEnded",
+  ],
+  ["suspended", { ...writable, suspended: true }, false, "suspendedHelp"],
+  ["suspended, in the support chat", { ...writable, suspended: true }, true, "suspendedHelp"],
+] as const)(
+  "%s: the reply box gives way to the reason and keeps its draft",
+  (_, workspace, welcome, reason) => {
+    const { view, show } = thread({ messages: [line("m1")], welcome });
+    expect(all(show(), "Composer")[0]).toMatchObject({ isOff: false, isTextOnly: false });
+    view.workspace = workspace;
+    const locked = show();
+    expect(text(locked)).toContain(t(reason));
+    // Still there, so an unsent reply or note is not lost.
+    expect(all(locked, "Composer")[0]).toMatchObject({ isOff: true });
+    expect(newestRow(locked).props).toMatchObject({ canReply: false, canWrite: false });
+    expect(listOf(locked).ListHeaderComponent).toBeTruthy();
+  },
+);
+
+test("the support chat takes text while the workspace is read-only, and nothing else", () => {
+  const { show } = thread({
+    messages: [line("m1")],
+    workspace: { ...writable, readOnly: true },
+    welcome: true,
+  });
+  const screen = show();
+  expect(text(screen)).not.toContain(t("readOnlyMember"));
+  expect(all(screen, "Composer")[0]).toMatchObject({ isOff: false, isTextOnly: true });
+  expect(newestRow(screen).props).toMatchObject({ canReply: true, canWrite: false });
+});
+
+/** Taps the newest message's quote of m1, with a list that records where it scrolls. */
+function tapQuote(view: ReturnType<typeof thread>) {
+  const screen = view.show();
+  const scrollToIndex = vi.fn();
+  listOf(screen).ref.current = { scrollToIndex };
+  newestRow(screen).props.onOpenQuote("m1");
+  return scrollToIndex;
+}
+
+test("a tapped quote reads older pages until its message shows, then stops", () => {
+  const chat = thread({ messages: [line("m30")] });
+  const scrollToIndex = tapQuote(chat);
+  expect(all(chat.show(), "Notice").length).toBeGreaterThan(0);
+  expect(chat.onOlder).toHaveBeenCalledOnce();
+  chat.view.older = "loading";
+  chat.show();
+  chat.view.older = "ready";
+  chat.view.messages = [line("m20"), line("m30")];
+  chat.show();
+  expect(chat.onOlder).toHaveBeenCalledTimes(2);
+  expect(scrollToIndex).not.toHaveBeenCalled();
+  chat.view.messages = [line("m1"), line("m20"), line("m30")];
+  chat.show();
+  expect(scrollToIndex).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ index: 2, animated: false }),
+  );
+  chat.view.messages = [...chat.view.messages, line("m31")];
+  chat.show();
+  expect(scrollToIndex).toHaveBeenCalledOnce();
+  expect(chat.onOlder).toHaveBeenCalledTimes(2);
+});
+
+test("a quote whose message is loaded scrolls at once", () => {
+  const chat = thread({ messages: [line("m1"), line("m30")] });
+  expect(tapQuote(chat)).toHaveBeenCalledWith(expect.objectContaining({ index: 1 }));
+  expect(chat.onOlder).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["the whole chat is loaded", { older: "done" }, "quoteMissing"],
+  ["the phone is offline", { isOffline: true }, "mobileThreadOffline"],
+] as const)("a quote that cannot be reached says why when %s", (_, more, reason) => {
+  const chat = thread({ messages: [line("m30")], ...more });
+  tapQuote(chat);
+  chat.show();
+  expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(t(reason));
+  expect(chat.onOlder).not.toHaveBeenCalled();
+});
+
+test("a failed page ends the search for a quote, and the next tap tries again", () => {
+  const chat = thread({ messages: [line("m30")] });
+  tapQuote(chat);
+  chat.show();
+  chat.view.older = "failed";
+  chat.show();
+  // A page the operator loads later must not move the log.
+  chat.view.older = "ready";
+  chat.show();
+  expect(chat.onOlder).toHaveBeenCalledOnce();
+  chat.view.older = "failed";
+  tapQuote(chat);
+  expect(chat.onOlder).toHaveBeenCalledTimes(2);
+});
+
+test("an edited suggestion knows when the chat went on, and when the workspace closed", () => {
+  const draft = { id: "draft", status: "open", body: "Hi", authorName: "Bot" };
+  suggested.drafts = [draft];
+  const chat = thread({ messages: [line("m1")] });
+  const cards = all(listOf(chat.show()).ListHeaderComponent, "DraftCards")[0] as unknown as {
+    onEdit(chosen: unknown): void;
+  };
+  cards.onEdit(draft);
+  const editor = () => all(chat.show(), "TextEditor")[0];
+  expect(editor()).toMatchObject({ isOutdated: false, conflict: "", initial: "Hi" });
+  chat.view.messages = [line("m1"), line("m2", { kind: "note" })];
+  expect(editor()).toMatchObject({ isOutdated: false });
+  chat.view.messages = [...chat.view.messages, line("m3")];
+  expect(editor()).toMatchObject({ isOutdated: true, conflict: "" });
+  chat.view.workspace = { ...writable, readOnly: true };
+  expect(editor()).toMatchObject({ conflict: t("readOnlyMember") });
+});

@@ -174,7 +174,7 @@ export type ComposerFormat = (typeof FORMATS)[number];
 
 export function ComposerToolbar({
   palette,
-  isNote,
+  hasUploads,
   isOffline,
   formatting,
   listOpen,
@@ -187,7 +187,8 @@ export function ComposerToolbar({
   toggleSavedReplies,
 }: {
   palette: Palette;
-  isNote: boolean;
+  /** Photos and files can go: a reply, in a workspace that takes them. */
+  hasUploads: boolean;
   isOffline: boolean;
   formatting: boolean;
   listOpen: boolean;
@@ -222,7 +223,7 @@ export function ComposerToolbar({
         </>
       ) : (
         <>
-          {!isNote && (
+          {hasUploads && (
             <>
               <ToolButton
                 disabled={isOffline}

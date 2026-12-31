@@ -1,9 +1,32 @@
 // What the Contacts and Visitors tabs show about pages and details. Plain string work, with no
 // URL object: React Native's URL does not implement every part on every engine.
 
+import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { countryName as localizedCountry } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
 import regionNames from "./region-names.json";
+
+type LiveVisitor = components["schemas"]["LiveVisitor"];
+export type VisitorFilter = "all" | "chatting" | "waiting" | "known";
+
+export function showsVisitor(visitor: LiveVisitor, show: VisitorFilter): boolean {
+  if (show === "chatting") return visitor.visitor?.conversationId != null;
+  if (show === "waiting") return visitor.visitor?.waitingSince != null;
+  if (show === "known") return visitor.visitor !== null;
+  return true;
+}
+
+/** Keep the site's order unless the operator asks who has waited longest. */
+export function shownVisitors(visitors: LiveVisitor[], show: VisitorFilter): LiveVisitor[] {
+  if (show === "all") return visitors;
+  const shown = visitors.filter((visitor) => showsVisitor(visitor, show));
+  if (show === "waiting") {
+    shown.sort((a, b) =>
+      (a.visitor?.waitingSince ?? "").localeCompare(b.visitor?.waitingSince ?? ""),
+    );
+  }
+  return shown;
+}
 
 /** Hermes can lack Intl.DisplayNames. Use the English region name in that case. */
 export function countryName(country: string): string {

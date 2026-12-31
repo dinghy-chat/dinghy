@@ -31,3 +31,14 @@ test("an offline inbox explains its partial list without offering a network requ
   expect(inboxPaging("", true, true)).toEqual({ notice: "mobileOfflineRows", more: false });
   expect(inboxPaging("", true, false)).toEqual({ notice: "mobileRecentConversations", more: true });
 });
+
+test("Longest wait explains why the first page is not the newest chats", () => {
+  expect(inboxPaging("", true, false, "wait")).toEqual({
+    notice: "mobileWaitConversations",
+    more: true,
+  });
+  expect(inboxPaging("Jo", true, false, "wait")).toEqual({
+    notice: "mobileSearchLoaded",
+    more: true,
+  });
+});

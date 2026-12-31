@@ -4,6 +4,18 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- On iPhone and Android, sort all open chats by longest wait, find waiting visitors and imported contacts, tap a quote to reach its message, and search public help articles while replying. Owners and admins can save a reply as an article draft and invite teammates.
+- Mobile Analytics shows ratings, site traffic and the chats behind each outcome. Settings opens more workspace tools on the web. Owners can manage Cloud email tips or self-hosted usage reports where available.
+- Phones warn about a request to remove two-step sign-in and let you cancel it. The apps show paused bots, trial deadlines and delays to visitor emails. The account API includes the trial end date when available.
+
+### Fixed
+
+- If an email reply comes from a different address, the phone shows who sent it. If a new message arrives while you edit a suggestion, the app asks before sending. Read-only and suspended workspaces explain why replies are off and keep unsent text.
+- On mobile and the web, the notice on older suggestions no longer says the visitor sent a message that came from a teammate.
+- On Android, a visitor’s alert offers **Reply** even while the app is in the background or closed. A note or account alert opens without a reply field.
+
 ## [0.110.0] - 2026-12-31
 
 ### Added

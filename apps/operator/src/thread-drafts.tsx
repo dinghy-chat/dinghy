@@ -368,7 +368,7 @@ export function OlderDrafts({ drafts, ...handlers }: DraftHandlers & { drafts: S
           <Icon name="robot" size={13} />
         </span>
         {plural(stale.length, "draftsOlderOne", "draftsOlder")}
-        <small className="sugg-why">{t("draftsOlderWhy", { name: handlers.visitor })}</small>
+        <small className="sugg-why">{t("draftsOlderWhy")}</small>
         <span className="sugg-caret">
           <Icon name="chevron" size={12} />
         </span>

@@ -70,6 +70,40 @@ describe("mobile conversation tools API", () => {
     );
   });
 
+  test("lists only the articles that visitors can open, and none on an older server", async () => {
+    const api = new DinghyApi(session);
+    const page = { id: "a", title: "Refunds", locale: "en", url: "https://help.example.org/a/" };
+    mockedFetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          articles: [
+            { ...page, helped: 1 },
+            { ...page, id: "draft", url: null },
+          ],
+        }),
+      )
+      // Before the public help center, an article had no address or language.
+      .mockResolvedValueOnce(jsonResponse({ articles: [{ id: "a", title: "Refunds" }] }))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "not_found" } }, 404))
+      .mockResolvedValueOnce(jsonResponse({ error: { code: "internal" } }, 500));
+    await expect(api.articles()).resolves.toEqual([page]);
+    await expect(api.articles()).resolves.toEqual([]);
+    await expect(api.articles()).resolves.toEqual([]);
+    await expect(api.articles()).rejects.toMatchObject({ status: 500 });
+  });
+
+  test("a reply saved as an article is never published", async () => {
+    mockedFetch.mockResolvedValue(jsonResponse({ id: "a" }, 201));
+    await new DinghyApi(session).addArticleDraft("Refunds", "Open **Billing**.");
+    const [url, init] = mockedFetch.mock.calls[0] ?? [];
+    expect(url).toBe("https://chat.example.com/v1/operator/workspaces/workspace-1/articles");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      title: "Refunds",
+      body: "Open **Billing**.",
+      isPublished: false,
+    });
+  });
+
   test("uploads the selected bytes and keeps the same client ID on retry", async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const photo = { uri: "file:///tmp/invoice.png", mimeType: "image/png" };

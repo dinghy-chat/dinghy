@@ -8433,6 +8433,7 @@ export interface components {
         soleOwner: boolean;
         heir: string | null;
         trial?: {
+          endsAt?: string;
           emailsWaitUntil: string | null;
         };
       }[];

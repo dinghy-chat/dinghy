@@ -7,6 +7,16 @@ export type Who = "all" | "mine" | "unassigned";
 /** Who started the conversations listed: anyone, or the team with an outbound message. */
 export type Started = "anyone" | "team";
 
+/** A phone's shortcut opens the support chat only in the workspace it named. */
+export function opensSupportChat(workspaceId: string, address: Pick<URL, "pathname" | "search">) {
+  const query = new URLSearchParams(address.search);
+  return (
+    address.pathname === "/" &&
+    query.get("support") === "chat" &&
+    query.get("workspace") === workspaceId
+  );
+}
+
 /**
  * What the Inbox lists: with a label's ID, only the conversations that have it, and with `team`
  * only those the team started that the visitor has not answered.

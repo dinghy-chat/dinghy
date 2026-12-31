@@ -29,12 +29,13 @@ import {
   inboxRows,
   isInScope,
   isWaiting,
-  lastActivity,
+  rowTime,
 } from "./inbox-groups";
 import { inboxPaging, inboxPreview, SEARCH_MIN } from "./inbox-preview";
 import { SelectionBar, SelectionHeader } from "./inbox-selection";
 import { inboxStyles as screen } from "./inbox-styles";
 import { labelTone } from "./labels";
+import { ListMenu } from "./list-menu";
 import { markedParts } from "./marked-text";
 import { Sheet } from "./sheet";
 import { useTabBarInset } from "./tab-bar-inset";
@@ -82,7 +83,7 @@ function useServerSearch(api: DinghyApi, query: string): SearchAnswer | null {
 }
 
 function isLate(conversation: Conversation): boolean {
-  return Date.now() - Date.parse(lastActivity(conversation)) >= 10 * 60_000;
+  return Date.now() - Date.parse(rowTime(conversation)) >= 10 * 60_000;
 }
 
 function lineColor(palette: Palette): string {
@@ -185,7 +186,7 @@ const ConversationRow = memo(function ConversationRow({
           <View style={screen.timeLine}>
             {waits && <Icon name="clock" size={14} color={late ? palette.amber : palette.sub} />}
             <Text style={[screen.rowTime, { color: late ? palette.amber : palette.sub }]}>
-              {elapsedLabel(lastActivity(conversation))}
+              {elapsedLabel(rowTime(conversation))}
             </Text>
           </View>
         </View>
@@ -417,6 +418,7 @@ function WorkspaceHeader({
 
 const scopeLabels: Record<InboxScope, string> = {
   all: t("mobileHarborAllChats"),
+  wait: t("sortWait"),
   mine: t("filterMine"),
   unassigned: t("unassigned"),
   closed: t("closed"),
@@ -439,6 +441,23 @@ function ScopeTabs({
       ]}
     >
       {INBOX_SCOPES.map((value) => {
+        if (value === "all" && (scope === "all" || scope === "wait")) {
+          return (
+            <ListMenu
+              key={value}
+              label={t("listSort")}
+              palette={palette}
+              side="start"
+              options={[
+                { value: "all", label: scopeLabels.all },
+                { value: "wait", label: scopeLabels.wait },
+              ]}
+              value={scope}
+              onChange={onScope}
+              inboxTab
+            />
+          );
+        }
         const selected = value === scope;
         return (
           <Pressable
@@ -449,6 +468,7 @@ function ScopeTabs({
             style={screen.scopeTab}
           >
             <Text
+              adjustsFontSizeToFit
               maxFontSizeMultiplier={1.2}
               numberOfLines={1}
               style={[screen.scopeLabel, { color: selected ? palette.ink : palette.sub }]}
@@ -633,7 +653,7 @@ export function InboxScreen({
     first.group === "needsReply" &&
     first.count === waiting &&
     second?.kind === "conversation"
-      ? lastActivity(second.conversation)
+      ? rowTime(second.conversation)
       : null;
   const pendingByConversation = pending.filter(
     (reply, index) =>
@@ -672,7 +692,7 @@ export function InboxScreen({
       })
       .map((conversation) => ({ kind: "found", conversation, match: null }));
   }, [answer, conversations, meId, scope, wanted]);
-  const paging = inboxPaging(wanted, hasMore, isOffline);
+  const paging = inboxPaging(wanted, hasMore, isOffline, scope);
 
   const [selectedIds, setSelectedIds] = useState(NOTHING_SELECTED);
   // A selected conversation that left the list, such as one that a teammate closed, does not count.

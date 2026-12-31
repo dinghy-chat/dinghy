@@ -35,18 +35,41 @@ describe("native push", () => {
     expect(JSON.parse(fcmBody("device", payload))).toEqual({
       message: {
         token: "device",
-        notification: { title: payload.title, body: payload.body },
         data: {
           tag: payload.tag,
           url: payload.url,
           workspaceId: payload.workspaceId,
           conversationId: payload.conversationId,
           operatorId: payload.operatorId,
+          title: payload.title,
+          message: payload.body,
           categoryId: "conversation",
+          channelId: "conversations",
         },
+        android: { priority: "high" },
+      },
+    });
+  });
+
+  test("Android draws an alert with Reply from data alone, so the button shows with the app closed", () => {
+    const { message } = JSON.parse(fcmBody("device", payload));
+    expect(message).not.toHaveProperty("notification");
+    expect(message.android).not.toHaveProperty("notification");
+    // FCM refuses a message whose data holds anything but strings.
+    for (const value of Object.values(message.data)) expect(value).toBeTypeOf("string");
+  });
+
+  test("an Android alert about the account stays a plain alert with no conversation", () => {
+    const { conversationId: _, workspaceId: __, ...account } = payload;
+    const plain = { ...account, tag: "two-factor-removal", url: "/", canReply: false };
+    expect(JSON.parse(fcmBody("device", plain))).toEqual({
+      message: {
+        token: "device",
+        notification: { title: payload.title, body: payload.body },
+        data: { tag: "two-factor-removal", url: "/", operatorId: payload.operatorId },
         android: {
           priority: "high",
-          notification: { tag: payload.tag, channel_id: "conversations" },
+          notification: { tag: "two-factor-removal", channel_id: "conversations" },
         },
       },
     });

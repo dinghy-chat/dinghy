@@ -1,13 +1,14 @@
 import type { Conversation } from "./types";
 
-export type InboxScope = "all" | "mine" | "unassigned" | "closed";
-export const INBOX_SCOPES: readonly InboxScope[] = ["all", "mine", "unassigned", "closed"];
+export const INBOX_SCOPES = ["all", "mine", "unassigned", "closed"] as const;
+export type InboxScope = (typeof INBOX_SCOPES)[number] | "wait";
 
 export type Group = "needsReply" | "teammates" | "waiting" | "bot" | "snoozed";
 const GROUP_ORDER: readonly Group[] = ["needsReply", "teammates", "waiting", "bot", "snoozed"];
 
-export function lastActivity(conversation: Conversation): string {
-  return conversation.lastMessage?.createdAt ?? conversation.updatedAt;
+/** A follow-up from the visitor does not restart the wait. Older servers only returned the last message. */
+export function rowTime(conversation: Conversation): string {
+  return conversation.waitingSince ?? conversation.lastMessage?.createdAt ?? conversation.updatedAt;
 }
 
 export function isWaiting(conversation: Conversation): boolean {
@@ -31,6 +32,7 @@ function groupFor(conversation: Conversation, meId: string): Group {
 
 export function isInScope(conversation: Conversation, scope: InboxScope, meId: string): boolean {
   if (scope === "closed") return conversation.status === "closed";
+  if (scope === "wait") return conversation.status === "open";
   if (scope === "mine") return conversation.assigneeOperatorId === meId;
   if (scope === "unassigned") return conversation.assigneeOperatorId === null;
   return true;
@@ -49,9 +51,9 @@ export function inboxRows(
 ): InboxRow[] {
   const shown = conversations.filter((conversation) => isInScope(conversation, scope, meId));
   const row = (conversation: Conversation): InboxRow => ({ kind: "conversation", conversation });
-  // Closed ones wait for nobody, so they stay in the server's order, newest first.
-  if (scope === "closed") return shown.map(row);
-  const time = (conversation: Conversation) => Date.parse(lastActivity(conversation));
+  // Longest wait includes teammates, so grouping would hide and reorder the first answers due.
+  if (scope === "closed" || scope === "wait") return shown.map(row);
+  const time = (conversation: Conversation) => Date.parse(rowTime(conversation));
   return GROUP_ORDER.flatMap((group) => {
     const members = shown.filter((conversation) => groupFor(conversation, meId) === group);
     // Snoozing is rarer than the others, so its header shows only when it holds something.

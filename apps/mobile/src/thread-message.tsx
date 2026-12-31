@@ -53,18 +53,35 @@ export function MessageQuote({
   visitorName,
   palette,
   onImageError,
+  onLongPress,
+  onOpen,
 }: {
   quote: Quote;
   visitorName: string;
   palette: Palette;
   onImageError(): void;
+  onLongPress?(): void;
+  /** Goes to the original message. */
+  onOpen(id: string): void;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const image = quote.image && quote.image.url !== failedUrl ? quote.image : null;
   const source: ImageSource | null =
     image && (quote.id === null ? { uri: image.url } : messagePreview(quote.id, image));
+  const { id } = quote;
   return (
-    <View style={[messageStyles.quote, { borderLeftColor: palette.blue }]}>
+    <Pressable
+      accessibilityLabel={t("quoteLabel", { name: quoteAuthor(quote, visitorName) })}
+      accessibilityRole="button"
+      delayLongPress={300}
+      disabled={id === null}
+      onLongPress={onLongPress}
+      onPress={() => id !== null && onOpen(id)}
+      style={({ pressed }) => [
+        messageStyles.quote,
+        { borderLeftColor: palette.blue, opacity: pressed ? 0.6 : 1 },
+      ]}
+    >
       <Text
         numberOfLines={1}
         style={[messageStyles.quoteAuthor, { color: palette.blue, fontFamily: fonts.semibold }]}
@@ -89,7 +106,7 @@ export function MessageQuote({
           {quoteText(quote)}
         </Text>
       )}
-    </View>
+    </Pressable>
   );
 }
 
@@ -187,7 +204,14 @@ export function InfoSheet({
           <Text style={[messageStyles.infoLabel, { color: palette.sub }]}>
             {t("infoAuthorLabel")}
           </Text>
-          <Text style={[messageStyles.infoValue, { color: palette.ink }]}>{via}</Text>
+          <View style={messageStyles.infoValues}>
+            <Text style={[messageStyles.infoValue, { color: palette.ink }]}>{via}</Text>
+            {message.fromAddress && (
+              <Text selectable style={[messageStyles.infoValue, { color: palette.ink }]}>
+                {message.fromAddress}
+              </Text>
+            )}
+          </View>
         </View>
         {wantsReceipt && (
           <View
@@ -371,7 +395,9 @@ export const ThreadMessage = memo(function ThreadMessage({
   onReload,
   onEdit,
   onError,
+  onOpenQuote,
   onReply,
+  onSaveArticle,
   palette,
   receipt,
   visitorName,
@@ -391,7 +417,10 @@ export const ThreadMessage = memo(function ThreadMessage({
   onReload(): void;
   onEdit(message: Message): void;
   onError(error: unknown): void;
+  onOpenQuote(id: string): void;
   onReply(message: Message): void;
+  /** Starts a help article from a reply. Null for someone who may not write articles. */
+  onSaveArticle: ((body: string) => void) | null;
   palette: Palette;
   receipt: ReceiptState | null;
   visitorName: string;
@@ -463,6 +492,20 @@ export const ThreadMessage = memo(function ThreadMessage({
       run: () => copy(message.body ?? "", t("copied")),
     });
   }
+  const { body } = message;
+  if (
+    onSaveArticle !== null &&
+    message.kind === "text" &&
+    message.authorOperatorId === meId &&
+    !message.deleted &&
+    body
+  ) {
+    items.push({
+      label: t("articleFromMessage"),
+      icon: (color) => <Icon color={color} name="book" size={20} />,
+      run: () => onSaveArticle(body),
+    });
+  }
   items.push({ label: t("infoTitle"), icon: icon("info"), run: () => setInfoOpen(true) });
   // Edit and Delete keep the server's rules: your own text until the visitor read it or it went
   // by email, and Delete for your own messages, or anyone's for an owner or admin.
@@ -490,6 +533,8 @@ export const ThreadMessage = memo(function ThreadMessage({
   const quote = message.replyTo && (
     <MessageQuote
       onImageError={onReload}
+      onLongPress={openMenu}
+      onOpen={onOpenQuote}
       palette={palette}
       quote={message.replyTo}
       visitorName={visitorName}
@@ -580,7 +625,16 @@ export const ThreadMessage = memo(function ThreadMessage({
       )}
     </View>
   );
+  const quotedId = message.replyTo?.id ?? null;
   const accessibilityActions = [
+    ...(message.replyTo && quotedId !== null
+      ? [
+          {
+            name: "quote",
+            label: t("quoteLabel", { name: quoteAuthor(message.replyTo, visitorName) }),
+          },
+        ]
+      : []),
     ...(mayReply ? [{ name: "reply", label: t("messageReply") }] : []),
     ...(copyable ? [{ name: "copy", label: t("messageCopyText") }] : []),
     ...links.map((link, index) => ({
@@ -603,9 +657,13 @@ export const ThreadMessage = memo(function ThreadMessage({
           : receipt === "read"
             ? t("receiptRead")
             : null;
+  const sentFrom = message.fromAddress
+    ? t("repliedByEmailFrom", { address: message.fromAddress })
+    : null;
   const accessibilityLabel = [
     isNote ? t("mobilePrivateNote") : null,
     message.deleted ? t("messageDeleted") : message.body ? plainText(message.body) : attachmentName,
+    sentFrom,
     meta,
     receiptLabel,
   ]
@@ -629,6 +687,7 @@ export const ThreadMessage = memo(function ThreadMessage({
           onAccessibilityAction={(event) => {
             const action = event.nativeEvent.actionName;
             if (action === "reply") onReply(message);
+            else if (action === "quote" && quotedId !== null) onOpenQuote(quotedId);
             else if (action === "copy") copy(message.body ?? "", t("copied"));
             else if (action === "menu") openMenu();
             else {
@@ -649,6 +708,20 @@ export const ThreadMessage = memo(function ThreadMessage({
           </View>
         </Pressable>
       </SwipeReply>
+      {sentFrom && (
+        <Text
+          accessible={false}
+          importantForAccessibility="no"
+          style={[
+            messageStyles.meta,
+            messageStyles.metaIn,
+            meta !== null && messageStyles.metaJoined,
+            { color: palette.sub, fontFamily: fonts.body },
+          ]}
+        >
+          {sentFrom}
+        </Text>
+      )}
       {receipt && (
         <View
           accessibilityElementsHidden
@@ -768,6 +841,7 @@ const messageStyles = StyleSheet.create({
   receiptText: { fontSize: 10, lineHeight: 14 },
   meta: { fontSize: 10, lineHeight: 14, marginBottom: 8 },
   metaIn: { alignSelf: "flex-start", marginLeft: 3 },
+  metaJoined: { marginBottom: 0 },
   metaOut: { alignSelf: "flex-end", marginRight: 3 },
   info: { paddingHorizontal: 20, paddingBottom: 8 },
   infoRow: {

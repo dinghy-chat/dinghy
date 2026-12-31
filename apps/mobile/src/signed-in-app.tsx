@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
 import { clearLeftWorkspaces, clearOperator, createCache, createOutbox } from "../outbox";
+import { AccountNotices } from "./account-notices";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ApiError, ConnectionError, DinghyApi, outdateAccounts } from "./api";
 import { clearSession, saveSession } from "./auth";
@@ -453,6 +454,9 @@ export function SignedInApp({
     await Promise.allSettled([saveSession(next), Image.clearDiskCache(), Image.clearMemoryCache()]);
   };
 
+  const workspace =
+    me?.workspaces.find((item) => item.workspaceId === session.workspace.id) ?? null;
+  const canWrite = workspace?.active === true && !workspace.readOnly && !workspace.suspended;
   const banner = (
     <>
       {isOffline && (
@@ -460,6 +464,17 @@ export function SignedInApp({
           isChecking={isChecking}
           onCheck={() => void checkConnection(true)}
           palette={palette}
+        />
+      )}
+      {me && (
+        <AccountNotices
+          key={scopeKey}
+          api={api}
+          me={me}
+          workspace={isThreadOpen && !canWrite ? null : workspace}
+          palette={palette}
+          onRefresh={() => refreshInbox(false)}
+          onError={handleFailure}
         />
       )}
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} palette={palette} />}
@@ -472,8 +487,6 @@ export function SignedInApp({
   const openViewers = (openedId === null ? [] : (viewers[openedId] ?? []))
     .filter((id) => id !== session.operator.id)
     .map((id) => members.find((member) => member.id === id)?.name ?? t("aTeammate"));
-  const workspace =
-    me?.workspaces.find((item) => item.workspaceId === session.workspace.id) ?? null;
 
   const threadPane = opened && (
     <ThreadScreen
@@ -561,7 +574,7 @@ export function SignedInApp({
                 api={api}
                 bottomInset={insets.bottom}
                 canDelete={workspace !== null && workspace.role !== "member"}
-                canWrite={workspace?.active === true && !workspace.readOnly && !workspace.suspended}
+                canWrite={canWrite}
                 conversations={conversations}
                 labels={labels}
                 members={members}
@@ -603,7 +616,7 @@ export function SignedInApp({
                 onDetailChange={setContactOpen}
                 query={contactsQuery}
                 onQuery={setContactsQuery}
-                readOnly={workspace?.readOnly ?? true}
+                readOnly={!canWrite}
                 onOpenConversation={(id) => openById(id)}
               />
             </TabPane>
@@ -617,10 +630,15 @@ export function SignedInApp({
               />
             </TabPane>
             <TabPane isShown={page === "analytics"} key={`analytics-${session.workspace.id}`}>
-              <AnalyticsScreen api={api} palette={palette} />
+              <AnalyticsScreen
+                api={api}
+                palette={palette}
+                onOpenConversation={(id) => openById(id)}
+              />
             </TabPane>
             {page === "settings" && (
               <SettingsScreen
+                key={session.workspace.id}
                 api={api}
                 session={session}
                 me={me}

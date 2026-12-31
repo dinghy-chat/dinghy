@@ -1,13 +1,56 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import type { Palette } from "./theme";
 import { savedReplyPreview } from "./thread-logic";
-import type { SavedReply } from "./types";
+import type { HelpArticle, SavedReply } from "./types";
 
-/** The saved replies above the composer, opened by `/` or by the Saved tool. A tap inserts one. */
+type ArticleSearch = {
+  articles: HelpArticle[];
+  error: string | null;
+  isLoading: boolean;
+  onPick(article: HelpArticle): void;
+  onQuery(query: string): void;
+  onRetry(): void;
+  query: string;
+};
+
+/** Why a list could not load, and a button that tries again. */
+function LoadProblem({
+  onRetry,
+  palette,
+  text,
+}: {
+  onRetry(): void;
+  palette: Palette;
+  text: string;
+}) {
+  return (
+    <View style={styles.state}>
+      <Text style={[styles.note, { color: palette.sub }]}>{text}</Text>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
+        <Text style={{ color: palette.blue, fontFamily: fonts.semibold, fontSize: 14 }}>
+          {t("mobileReloadSavedReplies")}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * The saved replies above the composer, opened by `/` or by the Saved tool. A tap inserts one. The
+ * tool's list also has a search, which finds the help articles too.
+ */
 export function SavedReplyList({
   error,
   highlightFirst,
@@ -17,6 +60,7 @@ export function SavedReplyList({
   onRetry,
   palette,
   replies,
+  search,
   total,
 }: {
   error: string | null;
@@ -28,14 +72,24 @@ export function SavedReplyList({
   onRetry(): void;
   palette: Palette;
   replies: SavedReply[];
+  /** Null while `/` is typed, which finds saved replies only. */
+  search: ArticleSearch | null;
   /** How many saved replies the team has, to tell "none yet" from "none match". */
   total: number;
 }) {
+  const isSearching = search !== null && search.query.trim() !== "";
+  const hasOthers =
+    search !== null && (search.articles.length > 0 || search.isLoading || search.error !== null);
+  const emptyText = isSearching
+    ? t("mobilePickerNone")
+    : total === 0
+      ? t("mobileSavedRepliesEmpty")
+      : t("pickerNoSavedReplies");
   return (
     <View style={[styles.card, { backgroundColor: palette.sheet, borderColor: palette.line }]}>
       <View style={styles.head}>
         <Text style={[styles.title, { color: palette.sub, fontFamily: fonts.semibold }]}>
-          {t("pickerSavedReplies")}
+          {t(search === null ? "mobileUseSavedReply" : "pickerSavedReplies")}
         </Text>
         <Pressable
           accessibilityLabel={t("mobileDismiss")}
@@ -47,24 +101,35 @@ export function SavedReplyList({
           <Icon color={palette.sub} name="x" size={16} />
         </Pressable>
       </View>
-      <ScrollView keyboardShouldPersistTaps="always" style={styles.scroll}>
+      {search !== null && (
+        <TextInput
+          accessibilityLabel={t("pickerSearch")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={search.onQuery}
+          placeholder={t("pickerSearch")}
+          placeholderTextColor={palette.sub}
+          returnKeyType="search"
+          style={[styles.search, { backgroundColor: palette.wash, color: palette.ink }]}
+          value={search.query}
+        />
+      )}
+      <ScrollView
+        keyboardShouldPersistTaps="always"
+        style={search === null ? styles.scroll : styles.scrollUnderSearch}
+      >
         {loading ? (
           <ActivityIndicator color={palette.blue} style={styles.state} />
         ) : error ? (
-          <View style={styles.state}>
-            <Text style={[styles.note, { color: palette.sub }]}>
-              {t("mobileSavedRepliesLoadFailed")} {error}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}>
-              <Text style={{ color: palette.blue, fontFamily: fonts.semibold, fontSize: 14 }}>
-                {t("mobileReloadSavedReplies")}
-              </Text>
-            </Pressable>
-          </View>
+          <LoadProblem
+            onRetry={onRetry}
+            palette={palette}
+            text={`${t("mobileSavedRepliesLoadFailed")} ${error}`}
+          />
         ) : replies.length === 0 ? (
-          <Text style={[styles.note, styles.state, { color: palette.sub }]}>
-            {total === 0 ? t("mobileSavedRepliesEmpty") : t("pickerNoSavedReplies")}
-          </Text>
+          !(isSearching && hasOthers) && (
+            <Text style={[styles.note, styles.state, { color: palette.sub }]}>{emptyText}</Text>
+          )
         ) : (
           replies.map((reply, index) => (
             <Pressable
@@ -98,6 +163,41 @@ export function SavedReplyList({
             </Pressable>
           ))
         )}
+        {search?.articles.map((article) => (
+          <Pressable
+            accessibilityHint={t("pickerArticle")}
+            accessibilityLabel={t("mobileInsertArticle", { title: article.title })}
+            accessibilityRole="button"
+            key={article.id}
+            onPress={() => search.onPick(article)}
+            style={({ pressed }) => [
+              styles.row,
+              {
+                backgroundColor: pressed ? palette.wash : "transparent",
+                borderTopColor: palette.line,
+                borderTopWidth: StyleSheet.hairlineWidth,
+              },
+            ]}
+          >
+            <Icon color={palette.blue} name="book" size={18} />
+            <Text
+              numberOfLines={2}
+              style={[styles.preview, { color: palette.ink, fontFamily: fonts.medium }]}
+            >
+              {article.title}
+            </Text>
+          </Pressable>
+        ))}
+        {search?.isLoading && !loading && (
+          <ActivityIndicator color={palette.blue} style={styles.state} />
+        )}
+        {search != null && search.error !== null && (
+          <LoadProblem
+            onRetry={search.onRetry}
+            palette={palette}
+            text={`${t("mobileArticlesLoadFailed")} ${search.error}`}
+          />
+        )}
       </ScrollView>
     </View>
   );
@@ -117,7 +217,18 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", paddingLeft: 14, minHeight: 36 },
   title: { flex: 1, fontSize: 12.5, lineHeight: 16 },
   close: { width: 40, height: 36, alignItems: "center", justifyContent: "center" },
+  search: {
+    minHeight: 40,
+    borderRadius: 20,
+    marginHorizontal: 12,
+    marginBottom: 6,
+    paddingHorizontal: 14,
+    fontFamily: fonts.body,
+    fontSize: 15,
+  },
   scroll: { maxHeight: 232 },
+  // The card keeps its height, which a small phone has room for above the keyboard.
+  scrollUnderSearch: { maxHeight: 186 },
   row: {
     minHeight: 46,
     flexDirection: "row",

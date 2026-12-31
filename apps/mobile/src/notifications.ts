@@ -229,8 +229,10 @@ function handleResponse(
   if (handledAlerts.has(identifier)) return;
   handledAlerts.add(identifier);
   const reply = replyFromResponse(response);
-  if (reply === null) onRoute(routeFromNotification(response.notification));
-  else if (reply !== "empty") onReply(reply);
+  if (reply === null) return onRoute(routeFromNotification(response.notification));
+  // Android keeps an answered alert, with a spinner in its Reply field, until the app removes it.
+  void Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
+  if (reply !== "empty") onReply(reply);
 }
 
 /** The alert that started the app, if one did. */

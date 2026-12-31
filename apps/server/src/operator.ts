@@ -104,7 +104,9 @@ const meRoute = createRoute({
               heir: z.string().nullable(),
               // Only in a cloud free trial that has not been paid yet. Campaigns send no email then,
               // and emails to visitors wait until this time once the day's number was sent.
-              trial: z.object({ emailsWaitUntil: z.string().nullable() }).optional(),
+              trial: z
+                .object({ endsAt: z.string().optional(), emailsWaitUntil: z.string().nullable() })
+                .optional(),
             }),
           ),
           billing: z.boolean(),
@@ -532,7 +534,10 @@ export function registerOperatorRoutes(
                 soleOwner,
                 heir,
                 ...(trial !== null && {
-                  trial: { emailsWaitUntil: trial.emailsWaitUntil?.toISOString() ?? null },
+                  trial: {
+                    ...(trial.endsAt && { endsAt: trial.endsAt.toISOString() }),
+                    emailsWaitUntil: trial.emailsWaitUntil?.toISOString() ?? null,
+                  },
                 }),
               };
             },

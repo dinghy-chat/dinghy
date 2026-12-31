@@ -1161,6 +1161,9 @@
                 "trial": {
                   "type": "object",
                   "properties": {
+                    "endsAt": {
+                      "type": "string"
+                    },
                     "emailsWaitUntil": {
                       "type": ["string", "null"]
                     }

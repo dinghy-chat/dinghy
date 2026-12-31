@@ -14,7 +14,7 @@ export const LISTING = {
 
 Reply from anywhere
 • Read every chat from your website's widget and answer it from your phone.
-• Write with bold, lists and links, or insert one of your team's saved replies.
+• Write with bold, lists and links, or insert saved replies and links to help articles.
 • Leave a private note that only your team sees.
 • A reply written without a connection waits on the phone and sends when the connection returns.
 
@@ -26,17 +26,23 @@ Work as a team
 • Assign a chat to yourself or to a teammate, and close it when it is done.
 • Set yourself available or away.
 • Get a notification when a new chat arrives.
+• Invite a teammate from Settings.
 
 Track your support
 • See how many chats came in, how fast your team answered and how many got a reply within 5 minutes.
+• Check ratings, see site traffic and open the chats behind each result.
 
 The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of your own Dinghy server: Dinghy is open source, and you can host it yourself.`,
   keywords:
     "live chat,support,helpdesk,customer service,inbox,website chat,chat widget,crm,messaging",
   /** What changed since the version people have now. Google Play takes the same text, up to 500. */
-  whatsNew: `• The app opens again. Version 1.2.0 could stay on its first screen.
-• The app opens with a short animation of the boat. With Reduce Motion on, it only fades.
-• On iPhone, the clock and battery stay readable when the app is Light and the phone is Dark.`,
+  whatsNew: `• See reply counts as you switch workspaces. Sort chats by longest wait.
+• Search help articles and tap quotes to read the original.
+• See who replied by email. Check an edited suggestion if a new message arrives.
+• See ratings and site traffic. Open the chats behind each count.
+• Invite teammates. Cancel a request to remove two-step sign-in.
+• Enter sign-in codes on a number pad. Old alerts clear at sign-in.
+• Reply from an Android alert when the app is closed.`,
   supportUrl: "https://dinghy.chat/support",
   marketingUrl: "https://dinghy.chat",
   privacyPolicyUrl: "https://dinghy.chat/privacy",

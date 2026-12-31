@@ -12,11 +12,11 @@ To sign in on the web, open your Dinghy address and enter your email. Select **E
 
 ![The operator app with a conversation open](media/inbox.webp)
 
-The web inbox and the mobile apps open a long conversation at its newest 100 messages. Scroll up to load older messages. **Find** searches the whole conversation. In the web inbox, select a quote to go to the original message, even if it is on an older page.
+The web inbox and the mobile apps open a long conversation at its newest 100 messages. Scroll up to load older messages. **Find** searches the whole conversation. Select a quote to go to the original message, even if it is on an older page.
 
 ### Find a conversation
 
-Select **Load more** at the bottom of the inbox to see older conversations. The web inbox loads 50 at a time. The phone loads the 100 most recent conversations that match your filter, then groups them. Each group counts the rows you loaded. The waiting count covers the whole workspace. The phone shows the longest wait only when the list includes everyone waiting for you.
+Select **Load more** at the bottom of the inbox to see older conversations. The web inbox loads 50 at a time. By default, the phone loads the 100 most recent conversations that match your filter, then groups them. For the longest waits across the team, tap **All chats** and choose **Longest wait**. This list includes chats assigned to teammates and has no groups. Each group counts the rows you loaded. The waiting count covers the whole workspace. The phone shows the longest wait only when the list includes everyone waiting for you.
 
 On the phone, a search with one or two characters checks the conversations you loaded. Select **Load more** to check older ones, or type at least three characters to search the server.
 
@@ -235,13 +235,20 @@ For support, open **Settings** and scroll to the bottom. Press and hold the line
 
 Dinghy Chat shows new messages, what a visitor is typing and your teammates' changes as they happen. The app keeps your last inbox and the chats you opened, so you can read them without a connection. A reply you send without one waits and goes out when you are back.
 
-- **Alerts.** Alerts from one conversation stay together, and reading the conversation removes them. On an iPhone, press and hold an alert to reply from it. On Android, **Reply** shows only on an alert that arrives while the app is open. The app opens to send your reply, which goes to the visitor, so an alert about a teammate's note has no **Reply**. The app’s icon counts conversations that need your reply across all your workspaces. Tap the workspace name in the inbox to see each count.
-- **Suggested replies.** A conversation marked **Draft ready** shows the suggestion above the message box, to edit, send or discard. **Ask** sends it back with what to change.
+- **Alerts.** Alerts from one conversation stay together, and reading the conversation removes them. On an iPhone, press and hold an alert to reply from it. On Android, expand a visitor’s alert and tap **Reply**, even when the app is closed. The app opens to send your reply, which goes to the visitor, so an alert about a teammate's note has no **Reply**. The app’s icon counts conversations that need your reply across all your workspaces. Tap the workspace name in the inbox to see each count.
+- **Suggested replies.** A conversation marked **Draft ready** shows the suggestion above the message box, to edit, send or discard. **Ask** sends it back with what to change. If a new message arrives while you edit a suggestion, choose **Keep editing** to check it before you send.
+- **Help articles.** Open saved replies to search for a public article and insert its link. Owners and admins can also choose **Save as help article** on a reply. The article stays a draft until someone publishes it on the web.
+- **Email.** If the sender used a different address from the visitor’s, the message shows that address. Check who replied before sharing account details.
 - **Photos and files.** Tap **+** beside the message box, then **Photo**, **Camera** or **File**. Choose up to 10 at once. Open an image to zoom with two fingers or a double tap.
 - **Notes.** Type **@** in a note to mention a teammate.
 - **The menu of a conversation** has snooze, labels, handoff to a teammate or the team, the transcript and, for owners and admins, delete.
 - **Several conversations at once.** Press and hold a conversation in the inbox, then tap others. The bar at the bottom closes, assigns, labels, deletes or marks them read. **Closed** at the top lists closed conversations.
-- **Contacts.** Open a contact and choose **Send a message** in the menu to write to someone outside a chat.
+- **Visitors.** Select **Waiting** to see who is still on your site and waiting for an answer.
+- **Contacts.** Open a contact and choose **Send a message** in the menu to write to someone outside a chat. Select **Imported, not visited yet** to search imported profiles. Their earlier chats open on the web.
+- **Analytics.** Tap an outcome to see the conversations it counts. Select **Your site** to see visits, page views and chats per visit.
+- **Team.** Owners and admins can send or cancel invitations in **Settings > Team**.
+- **Preferences.** Cloud owners can change **Extra Dinghy tips** under **Notifications** in Settings. On a self-hosted server, owners of the first workspace can preview or change **Usage reports** in **Settings > Workspace**.
+- **Web tools.** Select **Settings > More on the web** to open workspace tools in your browser. On Cloud, **Settings > Chat with us** opens support there too. You may need to sign in again.
 - **App lock.** Turn it on in **Settings > Privacy** to ask for Face ID, your fingerprint or the phone's passcode when you open the app, and after a minute away.
 
 Signing out removes the inbox, the chats, the drafts and the unsent replies from the phone.

@@ -24,6 +24,12 @@ const en = {
   mobileSessionEnded: "Your session has ended. Sign in again.",
   mobileSomethingWrong: "Something went wrong.",
   mobileDismiss: "Dismiss",
+  mobileBotsPausedBy: "{name} paused all bots.",
+  mobileEmailsWait: "Your trial reached today’s email limit. Visitor emails resume after {date}.",
+  mobileTrialEnded: "Your free trial ended. Open Billing on the web to turn visitor chat back on.",
+  mobileActivate: "Open Billing on the web to turn on visitor chat.",
+  mobileReadOnly:
+    "This workspace is read-only. Open Billing on the web to turn visitor chat back on.",
   mobileOfflineTitle: "Can’t connect",
   mobileConnectionHelp: "Check your internet connection and try again.",
   mobileOfflineDetail: "We’ll reconnect automatically.",
@@ -179,6 +185,11 @@ const en = {
   mobileMetricNoReply: "No reply yet",
   mobileMetricNone: "No replies",
   mobileChartTitle: "Chats per day",
+  mobileVisitsTitle: "Visits per day",
+  mobileReportHint: "Shows the conversations behind this count",
+  mobileOutreach: "Outreach only",
+  mobileNoReplyOpen: "Open chats without a reply",
+  mobileNoReplyClosed: "Closed chats without a reply",
   mobileChartAverage: "avg {value}",
   mobileChartBusiest: "Busiest: {day}, {chats}",
   mobileChartDay: "{day} · {chats}",
@@ -232,7 +243,12 @@ const en = {
     "Visitors see your name and photo next to your replies. You sign in with this email.",
   mobileTeamTitle: "Team · {count}",
   mobileTeamMember: "{name}, {role}",
-  mobileTeamFootnote: "To invite someone, open Team in Dinghy on the web.",
+  mobileOnWeb: "Open in your browser",
+  mobileEmailSetup: "Support email and sender address",
+  mobileWebSettings: "More on the web",
+  mobileWebHelp: "Opens {workspace} in your browser. You may need to sign in again.",
+  mobileBrowserFailed: "Couldn’t open your browser.",
+  mobileInvitePending: "Pending invitations",
   mobileSettingsLabelCount: "Labels: {count}",
   mobileLabelsNoneTitle: "No labels yet",
   mobileLabelsNoneHelp:
@@ -253,6 +269,18 @@ const en = {
   mobileSavedRepliesEmpty: "Your team has no saved replies yet.",
   mobileSavedRepliesLoadFailed: "The saved replies could not be loaded.",
   mobileReloadSavedReplies: "Try again",
+  mobileArticlesLoadFailed: "The help articles could not be loaded.",
+  mobilePickerNone: "No saved reply or help article matches.",
+  mobileInsertArticle: "Insert a link to {title}",
+  mobileArticleHelp:
+    "Dinghy saves this reply as a draft. Remove any visitor details, then publish it on the web, in Settings > Help center.",
+  mobileArticleSaved: "Draft saved. Finish it on the web, in Settings > Help center.",
+  mobileArticleOffline: "Connect to save this draft.",
+  mobileArticleUnconfirmed:
+    "We couldn't confirm that the draft was saved. Check Settings > Help center on the web before you try again.",
+  mobileArticleUnsupported:
+    "This Dinghy server has no help center. Ask the person who runs it to update Dinghy.",
+  mobileQuoteSeeking: "Looking for the original message",
   mobileInsertSavedReply: "Insert /{shortcut}",
   mobilePrivateNoteTitle: "Add a private note",
   mobilePrivateNotePlaceholder: "Write a note for your team…",
@@ -293,6 +321,9 @@ const en = {
   // Native harbor inbox. Keep this block together so brand-specific mobile copy is easy to review.
   mobileHarborAllChats: "All chats",
   mobileQueueCount: " · {count} need reply",
+  mobileWaitUnsupported: "Update Dinghy on the server to sort by longest wait.",
+  mobileWaitConversations:
+    "Showing {count} conversations, longest wait first. Load more below to see the rest.",
   mobileRecentConversations:
     "Showing the {count} most recent conversations. Load more below to see older ones.",
   mobileSearchLoaded:
@@ -2599,7 +2630,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   draftKeepEditing: "Keep editing",
   draftsOlderOne: "1 older suggestion",
   draftsOlder: "{count} older suggestions",
-  draftsOlderWhy: "{name} sent a new message.",
+  draftsOlderWhy: "A newer message arrived.",
   draftShowAll: "Show the whole suggestion",
   draftSendAnyway: "Send anyway",
   draftSend: "Send",

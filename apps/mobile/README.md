@@ -28,6 +28,6 @@ For Android, set `GOOGLE_SERVICES_JSON` to the path of the Firebase Android conf
 2. Send a message from the widget. Tap its alert and check the visitor and message.
 3. Disconnect the network and send a reply. Quit and reopen the app.
 4. Reconnect with the app open. Check that the banner clears, the saved reply sends automatically, and the widget receives it once.
-5. On an iPhone, reply from the alert itself. Check that the app opens and the widget receives the reply once.
+5. On both platforms, reply from an alert with the app in the background. Repeat with the app closed and app lock on. Check that the app opens, waits for unlock, sends once and removes the alert. An alert about a note must have no **Reply** action.
 6. Open a conversation and send a message to it from the widget. Check that no alert shows for it, and that its older alerts are gone.
 7. Sign out. Send another visitor message and check that the signed-out phone receives no alert.

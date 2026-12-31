@@ -10,10 +10,13 @@ import {
   medianChange,
   metricCell,
   metricDetail,
+  outcomeRows,
   peakSlot,
   replyTime,
+  siteMetrics,
   startedChange,
   twoHourSlots,
+  visitDays,
   zoneName,
 } from "./src/analytics-logic.ts";
 
@@ -62,10 +65,10 @@ test("zoneName keeps the city", () => {
 
 describe("daily chart", () => {
   const perDay = [
-    { date: "2026-11-10", conversations: 0 },
-    { date: "2026-11-11", conversations: 5 },
-    { date: "2026-11-12", conversations: 5 },
-    { date: "2026-11-13", conversations: 2 },
+    { date: "2026-11-10", count: 0 },
+    { date: "2026-11-11", count: 5 },
+    { date: "2026-11-12", count: 5 },
+    { date: "2026-11-13", count: 2 },
   ];
 
   test("counts every day, zero days too, and keeps the first busiest day", () => {
@@ -78,7 +81,7 @@ describe("daily chart", () => {
   });
 
   test("an empty period has a scale of one and no repeated axis label", () => {
-    const summary = dailySummary([{ date: "2026-11-10", conversations: 0 }]);
+    const summary = dailySummary([{ date: "2026-11-10", count: 0 }]);
     expect(summary.most).toBe(1);
     expect(summary.axis).toEqual([0]);
   });
@@ -231,5 +234,57 @@ describe("changes against the previous period", () => {
     expect(startedChange(empty, 30)).toBeNull();
     expect(medianChange(empty, 30)).toBeNull();
     expect(fastChange(empty, 30)).toBeNull();
+  });
+});
+
+test("the outcomes separate unanswered visitor chats by status and leave outreach out", () => {
+  const report = numbers({
+    started: 22,
+    withVisitor: 19,
+    answered: 12,
+    noReplyClosed: 3,
+    automated: 2,
+  });
+  const rows = outcomeRows(report);
+  expect(rows.find((row) => row.key === "answered")?.detail).toContain("10 by people · 2 by bots");
+  expect(rows.slice(-4).map(({ key, count, total }) => ({ key, count, total }))).toEqual([
+    { key: "noReply", count: 7, total: 19 },
+    { key: "noReplyOpen", count: 4, total: 7 },
+    { key: "noReplyClosed", count: 3, total: 7 },
+    { key: "outreach", count: 3, total: undefined },
+  ]);
+  Reflect.deleteProperty(report, "withVisitor");
+  expect(outcomeRows(report).map((row) => row.key)).toEqual([
+    "started",
+    "answered",
+    "fast",
+    "closed",
+  ]);
+});
+
+test("site visits use local calendar days and include days without visits", () => {
+  expect(visitDays([7, 0, 10], new Date(2028, 2, 1, 1))).toEqual([
+    { date: "2028-02-28", count: 7 },
+    { date: "2028-02-29", count: 0 },
+    { date: "2028-03-01", count: 10 },
+  ]);
+});
+test("site rates use visits, including more than one chat per visit, and handle an empty period", () => {
+  const site = {
+    visits: 4,
+    chats: 6,
+    pageViews: 10,
+    peak: null,
+    pages: [],
+    referrers: [],
+    series: [],
+    previous: { visits: 2, chats: 1, pageViews: 8 },
+  };
+  const metrics = siteMetrics(site, 7);
+  expect(metrics.map((cell) => cell.value)).toEqual(["4", "10", "150%", "None yet"]);
+  expect(metrics[2]?.change?.text).toBe("↑ 100 pts vs previous 7 days");
+  expect(siteMetrics({ ...site, visits: 0, previous: null }, 7)[2]).toMatchObject({
+    value: "None yet",
+    change: null,
   });
 });

@@ -1,7 +1,8 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Me, WorkspaceApi } from "../../apps/operator/src/api.ts";
 import { mailtoHref } from "../../apps/operator/src/format.ts";
+import { opensSupportChat } from "../../apps/operator/src/inbox-address.ts";
 import { readStored, store } from "../../apps/operator/src/stored.ts";
 import { toast } from "../../apps/operator/src/toast.tsx";
 import type { DinghyApi, QueuedCall } from "../../packages/widget/src/shared.ts";
@@ -107,14 +108,8 @@ export function useSupportChat(api: WorkspaceApi, { id, contact }: Me) {
   const key = `dinghy.support-chat-used.${id}`;
   const [isUsed, setUsed] = useState(() => readStored(key) !== null);
   const unread = useSyncExternalStore(subscribe, () => hasUnread);
-  useEffect(() => {
-    // After a failure here, the next click tries again and shows the error.
-    if (contact !== null && readStored(key) !== null) void signIn(api, true).catch(() => {});
-    return leaveChat;
-  }, [api, contact, key]);
-  if (contact === null) return null;
-
-  const open = async () => {
+  const open = useCallback(async () => {
+    if (contact === null) return;
     store(key, "1");
     setUsed(true);
     const started = session;
@@ -130,6 +125,17 @@ export function useSupportChat(api: WorkspaceApi, { id, contact }: Me) {
     } catch {
       toast("actionFailed", false);
     }
-  };
+  }, [api, key, contact]);
+  useEffect(() => {
+    // The phone asks to open the chat once. Inbox navigation then cleans the address.
+    if (opensSupportChat(api.workspaceId, location)) {
+      void open();
+    } else if (contact !== null && readStored(key) !== null) {
+      // After a failure here, the next click tries again and shows the error.
+      void signIn(api, true).catch(() => {});
+    }
+    return leaveChat;
+  }, [api, contact, key, open]);
+  if (contact === null) return null;
   return { isUsed, unread, open: () => void open() };
 }

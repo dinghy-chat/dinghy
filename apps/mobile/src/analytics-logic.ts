@@ -1,7 +1,10 @@
 import type { components } from "../../../packages/sdk/src/openapi.ts";
-import { t } from "../../operator/src/text.ts";
+import type { ReportGroup } from "../../operator/src/api.ts";
+import { dayAndTime } from "../../operator/src/format.ts";
+import { plural, t } from "../../operator/src/text.ts";
 
 export type Analytics = components["schemas"]["Analytics"];
+export type VisitorStats = components["schemas"]["VisitorStats"];
 export type AnalyticsDays = 7 | 30 | 90;
 export type Change = { text: string; kind: "better" | "worse" | "neutral" } | null;
 
@@ -41,18 +44,18 @@ export function calendarDay(date: string): Date {
 }
 
 /** The daily chart's numbers. Every day in the period is in `perDay`, zero days too. */
-export function dailySummary(perDay: Analytics["perDay"]) {
-  const total = perDay.reduce((sum, day) => sum + day.conversations, 0);
+export function dailySummary(perDay: { date: string; count: number }[]) {
+  const total = perDay.reduce((sum, day) => sum + day.count, 0);
   let busiest = 0;
   perDay.forEach((day, index) => {
-    if (day.conversations > (perDay[busiest]?.conversations ?? 0)) busiest = index;
+    if (day.count > (perDay[busiest]?.count ?? 0)) busiest = index;
   });
   const average = perDay.length === 0 ? 0 : total / perDay.length;
   const last = Math.max(0, perDay.length - 1);
   return {
     total,
     average,
-    most: Math.max(1, perDay[busiest]?.conversations ?? 0),
+    most: Math.max(1, perDay[busiest]?.count ?? 0),
     busiest,
     axis: [...new Set([0, Math.floor(last / 2), last])],
   };
@@ -105,9 +108,12 @@ export function heatLevel(count: number, most: number): 0 | 1 | 2 | 3 | 4 {
 }
 
 export function startedChange(numbers: Analytics, days: AnalyticsDays): Change {
-  const before = numbers.previous.started;
+  return countChange(numbers.started, numbers.previous.started, days);
+}
+
+function countChange(count: number, before: number, days: AnalyticsDays): Change {
   if (before === 0) return null;
-  const change = numbers.started / before - 1;
+  const change = count / before - 1;
   const formatted = percent(Math.abs(change));
   const text =
     formatted === percent(0)
@@ -141,6 +147,10 @@ export function fastChange(numbers: Analytics, days: AnalyticsDays): Change {
   if (total === 0 || previousTotal === 0) return null;
   const now = shareOf(numbers.firstReply.fast, total);
   const before = shareOf(numbers.previous.firstReply.fast, previousTotal);
+  return shareChange(now, before, days);
+}
+
+function shareChange(now: number, before: number, days: AnalyticsDays): Change {
   const points = Math.round((now - before) * 100);
   if (points === 0) {
     return { text: `${t("changeSame")} ${t("vsPrevious", { days })}`, kind: "neutral" };
@@ -261,4 +271,156 @@ export function metricDetail(
       [t("mobileMetricNoReply"), countOf(total - answered, total)],
     ],
   };
+}
+
+export function siteMetrics(site: VisitorStats, days: AnalyticsDays) {
+  const { visits, chats, peak, previous, pageViews } = site;
+  return [
+    {
+      title: t("statsVisits"),
+      value: visits.toLocaleString(),
+      detail: t("reportVisits"),
+      change: countChange(visits, previous?.visits ?? 0, days),
+    },
+    {
+      title: t("statsPageViews"),
+      value: pageViews.toLocaleString(),
+      detail: t("reportViews"),
+      change: countChange(pageViews, previous?.pageViews ?? 0, days),
+    },
+    {
+      title: t("statsChatRate"),
+      value: visits === 0 ? t("statsNoneYet") : percent(chats / visits),
+      detail:
+        visits === 0
+          ? t("statsChatRateHelp")
+          : t("statsChatsFrom", {
+              chats: plural(chats, "statsChatsOne", "statsChats"),
+              visits: plural(visits, "statsVisitsOne", "statsVisitsMany"),
+            }),
+      change:
+        visits && previous?.visits
+          ? shareChange(chats / visits, previous.chats / previous.visits, days)
+          : null,
+    },
+    {
+      title: t("statsPeak"),
+      value: peak ? peak.count.toLocaleString() : t("statsNoneYet"),
+      detail: peak ? `${t("reportTabs")} · ${dayAndTime(peak.at)}` : t("statsPeakHelp"),
+      change: null,
+    },
+  ];
+}
+
+/** The site report ends today in the phone's time zone. Use calendar days across clock changes. */
+export function visitDays(series: number[], today: Date) {
+  const day = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+  day.setUTCDate(day.getUTCDate() - series.length);
+  return series.map((visits) => {
+    day.setUTCDate(day.getUTCDate() + 1);
+    return { date: day.toISOString().slice(0, 10), count: visits };
+  });
+}
+
+export function outcomeRows(numbers: Analytics) {
+  const { started, answered, closed, startedByTeam } = numbers;
+  const fast = numbers.firstReply.fast;
+  const total = started.toLocaleString();
+  const eligible = replyTotal(numbers);
+  const visitorChats = eligible.toLocaleString();
+  const rows: { key: ReportGroup; name: string; count: number; total?: number; detail: string }[] =
+    [
+      {
+        key: "started",
+        name: t("outcomeStarted"),
+        count: started,
+        detail:
+          startedByTeam > 0
+            ? t("mobileOutcomeStartedTeam", { count: startedByTeam.toLocaleString(), total })
+            : t("mobileOutcomeStartedVisitors", { total }),
+      },
+      {
+        key: "answered",
+        name: t("outcomeAnswered"),
+        count: answered,
+        total: eligible,
+        detail:
+          eligible === 0
+            ? t("mobileNoVisitorMessages")
+            : answered < eligible
+              ? t("mobileOutcomeAnsweredSome", {
+                  count: answered.toLocaleString(),
+                  total: visitorChats,
+                  rest: (eligible - answered).toLocaleString(),
+                })
+              : t("mobileOutcomeAnsweredAll", { total: visitorChats }),
+      },
+      {
+        key: "fast",
+        name: t("outcomeFast"),
+        count: fast,
+        total: eligible,
+        detail:
+          eligible === 0
+            ? t("mobileNoVisitorMessages")
+            : t("mobileOutcomeFastDetail", { count: fast.toLocaleString(), total: visitorChats }),
+      },
+      {
+        key: "closed",
+        name: t("outcomeClosed"),
+        count: closed,
+        detail:
+          closed < started
+            ? t("mobileOutcomeClosedSome", {
+                count: closed.toLocaleString(),
+                total,
+                rest: (started - closed).toLocaleString(),
+              })
+            : t("mobileOutcomeClosedAll", { total }),
+      },
+    ];
+
+  if (numbers.withVisitor !== undefined) {
+    const missing = eligible - answered;
+    const closed = numbers.noReplyClosed ?? 0;
+    const open = missing - closed;
+    if (numbers.automated !== undefined) {
+      const firstReplies = rows.find((row) => row.key === "answered");
+      if (firstReplies && answered > 0)
+        firstReplies.detail +=
+          " " +
+          t("reportAuthors", { people: answered - numbers.automated, bots: numbers.automated });
+    }
+    const detail = `${t("reportOpen", { count: open })} · ${t("reportClosed", { count: closed })}`;
+    rows.push({
+      key: "noReply",
+      name: t("outcomeWaiting"),
+      count: missing,
+      total: eligible,
+      detail,
+    });
+    if (open > 0)
+      rows.push({
+        key: "noReplyOpen",
+        name: t("mobileNoReplyOpen"),
+        count: open,
+        total: missing,
+        detail,
+      });
+    if (closed > 0)
+      rows.push({
+        key: "noReplyClosed",
+        name: t("mobileNoReplyClosed"),
+        count: closed,
+        total: missing,
+        detail,
+      });
+    rows.push({
+      key: "outreach",
+      name: t("mobileOutreach"),
+      count: started - eligible,
+      detail: t("reportOutreach"),
+    });
+  }
+  return rows;
 }

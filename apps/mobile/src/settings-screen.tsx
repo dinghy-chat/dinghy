@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   Switch,
@@ -13,12 +14,13 @@ import {
 } from "react-native";
 import { t } from "../../operator/src/text.ts";
 import { AdminTools } from "./AdminTools";
-import type { ApiError, DinghyApi } from "./api";
+import { ApiError, type DinghyApi } from "./api";
 import { AppVersion } from "./app-version";
 import { Avatar, readableError } from "./common";
 import { DeleteAccountSheet } from "./delete-account-sheet";
 import { Icon } from "./icon";
 import { inboxStyles as screen } from "./inbox-styles";
+import { Invitations } from "./invitations";
 import type { PushStatus } from "./notifications";
 import { ProfileSheet } from "./profile-sheet";
 import { MovingPatch } from "./scene-motion";
@@ -33,8 +35,10 @@ import type {
   Member,
   SavedReply,
   Session,
+  Workspace,
 } from "./types";
 import { roleLabel, WorkspaceChoices } from "./workspace-choices";
+import { workspaceLinks } from "./workspace-links";
 
 function SettingsHeader({ workspace, palette }: { workspace: string; palette: Palette }) {
   const dark = palette === night;
@@ -168,7 +172,7 @@ function SettingsRow({
   onPress,
 }: {
   detail?: string;
-  icon: "people" | "bookmark" | "settings" | "chat";
+  icon: "people" | "bookmark" | "settings" | "chat" | "globe";
   palette: Palette;
   title: string;
   onPress(): void;
@@ -207,7 +211,7 @@ function SwitchRow({
 }: {
   detail: string;
   disabled: boolean;
-  icon: "mail" | "pause" | "lock";
+  icon: "mail" | "pause" | "lock" | "chart";
   onChange(value: boolean): void;
   palette: Palette;
   title: string;
@@ -362,6 +366,182 @@ function ThemeChoice({
   );
 }
 
+function WebSettings({
+  api,
+  me,
+  session,
+  workspace,
+  palette,
+}: {
+  api: DinghyApi;
+  me: Me;
+  session: Session;
+  workspace: Workspace;
+  palette: Palette;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [canSetSender, setCanSetSender] = useState(false);
+  useEffect(() => {
+    if (!visible || workspace.role === "member") return;
+    let active = true;
+    // Older servers have the support email row alone, at the same address.
+    api.canSetSender().then(
+      (available) => {
+        if (active) setCanSetSender(available);
+      },
+      () => {
+        if (active) setCanSetSender(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, visible, workspace.role]);
+  const { pages, chat } = workspaceLinks(session, me, workspace.role, canSetSender);
+  const open = (url: string) => {
+    void Linking.openURL(url).catch(() => Alert.alert(t("mobileBrowserFailed")));
+  };
+  return (
+    <>
+      {chat && (
+        <SettingsRow
+          detail={t("mobileOnWeb")}
+          icon="chat"
+          onPress={() => open(chat.url)}
+          palette={palette}
+          title={chat.title}
+        />
+      )}
+      <SettingsRow
+        icon="globe"
+        onPress={() => setVisible(true)}
+        palette={palette}
+        title={t("mobileWebSettings")}
+      />
+      <Sheet
+        onClose={() => setVisible(false)}
+        palette={palette}
+        title={t("mobileWebSettings")}
+        visible={visible}
+      >
+        <ScrollView style={screen.teamList}>
+          <Text style={[screen.sheetHelp, { color: palette.sub }]}>
+            {t("mobileWebHelp", { workspace: workspace.name })}
+          </Text>
+          {pages.map(({ title, url }) => (
+            <Pressable
+              key={url}
+              accessibilityRole="link"
+              onPress={() => open(url)}
+              style={({ pressed }) => [
+                screen.sheetChoice,
+                { borderColor: palette.line, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={[screen.sheetChoiceText, { flexShrink: 1, color: palette.ink }]}>
+                {title}
+              </Text>
+              <Icon name="arrow" color={palette.sub} />
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Sheet>
+    </>
+  );
+}
+
+function UsageReports({ api, palette }: { api: DinghyApi; palette: Palette }) {
+  const [settings, setSettings] = useState<Awaited<ReturnType<DinghyApi["usageReports"]>>>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api.usageReports().then(
+      (result) => {
+        if (active) setSettings(result);
+      },
+      (failure) => {
+        if (!active || (failure instanceof ApiError && failure.status === 404)) return;
+        setError(readableError(failure));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
+  const update = async (choice: "preview" | boolean) => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      setSettings(
+        await (choice === "preview" ? api.usageReports(true) : api.setUsageReports(choice)),
+      );
+    } catch (failure) {
+      setError(readableError(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!settings && error === null) return null;
+  return (
+    <View style={screen.sheetForm}>
+      <Text style={[screen.settingsSectionTitle, { color: palette.sub }]}>
+        {t("telemetryTitle")}
+      </Text>
+      {settings && (
+        <>
+          <SwitchRow
+            detail={t("telemetryHelp")}
+            disabled={busy || settings.locked}
+            icon="chart"
+            onChange={(enabled) => void update(enabled)}
+            palette={palette}
+            title={t("telemetryShare")}
+            value={settings.enabled}
+          />
+          {settings.locked && (
+            <Text style={[screen.teamEmail, { color: palette.sub }]}>{t("telemetryLocked")}</Text>
+          )}
+          {settings.preview === null ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => void update("preview")}
+              style={screen.cancelButton}
+            >
+              <Text style={[screen.cancelButtonText, { color: palette.blue }]}>
+                {t(busy ? "loading" : "telemetryPreview")}
+              </Text>
+            </Pressable>
+          ) : (
+            <>
+              <Text style={[screen.formLabel, { color: palette.ink }]}>
+                {t("telemetrySnapshot")}
+              </Text>
+              <Text
+                selectable
+                style={[
+                  screen.formInput,
+                  { color: palette.ink, borderColor: palette.line, backgroundColor: palette.wash },
+                ]}
+              >
+                {JSON.stringify(settings.preview, null, 2)}
+              </Text>
+            </>
+          )}
+        </>
+      )}
+      {error && (
+        <Text accessibilityRole="alert" style={[screen.formError, { color: palette.amber }]}>
+          {error}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 function WorkspaceSheet({
   api,
   currentId,
@@ -453,18 +633,25 @@ function WorkspaceSheet({
               </Pressable>
             </View>
           )}
+        {current?.role === "owner" && me.billing === false && (
+          <UsageReports api={api} palette={palette} />
+        )}
       </ScrollView>
     </Sheet>
   );
 }
 
 function TeamSheet({
+  api,
+  workspace,
   meId,
   members,
   palette,
   visible,
   onClose,
 }: {
+  api: DinghyApi;
+  workspace: Workspace | undefined;
   meId: string;
   members: Member[];
   palette: Palette;
@@ -473,14 +660,32 @@ function TeamSheet({
 }) {
   const { width, fontScale } = useWindowDimensions();
   const stacked = width / fontScale < 270;
+  const [busy, setBusy] = useState(false);
   return (
     <Sheet
-      onClose={onClose}
+      dismissible={!busy}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
       palette={palette}
       title={t("mobileTeamTitle", { count: members.length })}
       visible={visible}
     >
-      <ScrollView style={screen.teamList} contentContainerStyle={screen.teamListContent}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={screen.teamList}
+        contentContainerStyle={screen.teamListContent}
+      >
+        {workspace && workspace.role !== "member" && (
+          <Invitations
+            api={api}
+            owner={workspace.role === "owner"}
+            canInvite={workspace.active && !workspace.readOnly && !workspace.suspended}
+            palette={palette}
+            busy={busy}
+            setBusy={setBusy}
+          />
+        )}
         {members.map((member, index) => {
           const self = member.id === meId;
           const owner = member.role === "owner";
@@ -546,7 +751,6 @@ function TeamSheet({
             </View>
           );
         })}
-        <Text style={[screen.teamFootnote, { color: palette.sub }]}>{t("mobileTeamFootnote")}</Text>
       </ScrollView>
     </Sheet>
   );
@@ -987,6 +1191,19 @@ export function SettingsScreen({
               value={alerts.pauseAway}
             />
           )}
+          {alerts?.productUpdates !== undefined && workspace?.role === "owner" && (
+            <SwitchRow
+              detail={t("extraTipsHelp")}
+              disabled={
+                alertsBusy || !workspace.active || workspace.readOnly || workspace.suspended
+              }
+              icon="mail"
+              onChange={(productUpdates) => void changeAlerts({ productUpdates })}
+              palette={palette}
+              title={t("extraTips")}
+              value={alerts.productUpdates}
+            />
+          )}
           {alertsError !== null && (
             <Text style={[screen.formError, { color: palette.amber }]}>{alertsError}</Text>
           )}
@@ -1037,6 +1254,15 @@ export function SettingsScreen({
               <AdminTools
                 api={api}
                 canWrite={workspace.active && !workspace.readOnly && !workspace.suspended}
+                palette={palette}
+              />
+            )}
+            {workspace && (
+              <WebSettings
+                api={api}
+                me={me}
+                session={session}
+                workspace={workspace}
                 palette={palette}
               />
             )}
@@ -1094,6 +1320,8 @@ export function SettingsScreen({
             visible={workspaceOpen}
           />
           <TeamSheet
+            api={api}
+            workspace={workspace}
             meId={me.id}
             members={members}
             onClose={() => setTeamOpen(false)}

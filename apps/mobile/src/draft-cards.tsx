@@ -19,6 +19,8 @@ const COMPACT_HEIGHT = 110;
 type CardProps = {
   /** The conversation is open and replies are on. */
   canSend: boolean;
+  /** The workspace takes changes, so a suggestion can go away. */
+  canDiscard: boolean;
   onEdit(draft: SuggestedReply): void;
   palette: Palette;
   replies: SuggestedReplies;
@@ -186,6 +188,7 @@ function AskForm({
 }
 
 function DraftCard({
+  canDiscard,
   canSend,
   draft,
   isCompact,
@@ -221,12 +224,14 @@ function DraftCard({
       </Text>
       <DraftBody body={draft.body} isCompact={isCompact} palette={palette} />
       <View style={s.actions}>
-        <CardButton
-          isDisabled={isBusy}
-          label={t("draftDiscard")}
-          onPress={() => void run(replies.discard(draft))}
-          palette={palette}
-        />
+        {canDiscard && (
+          <CardButton
+            isDisabled={isBusy}
+            label={t("draftDiscard")}
+            onPress={() => void run(replies.discard(draft))}
+            palette={palette}
+          />
+        )}
         {canSend && (
           <>
             <CardButton
@@ -282,7 +287,7 @@ function DraftCard({
  */
 export function DraftCards(props: CardProps) {
   const [isOpen, setOpen] = useState(false);
-  const { palette, visitorName } = props;
+  const { palette } = props;
   const { drafts } = props.replies;
   const stale = drafts.filter((draft) => draft.status === "stale");
   const waiting = drafts.filter((draft) => draft.status !== "stale");
@@ -301,9 +306,7 @@ export function DraftCards(props: CardProps) {
             <Text style={[s.author, { color: palette.ink }]}>
               {plural(stale.length, "draftsOlderOne", "draftsOlder")}
             </Text>
-            <Text style={[s.small, { color: palette.sub }]}>
-              {t("draftsOlderWhy", { name: visitorName })}
-            </Text>
+            <Text style={[s.small, { color: palette.sub }]}>{t("draftsOlderWhy")}</Text>
           </View>
           <Icon color={palette.sub} name={isOpen ? "up" : "down"} size={16} />
         </Pressable>
