@@ -77,8 +77,13 @@ async function signIn(api: WorkspaceApi, onlyWelcomed = false): Promise<boolean>
     return next;
   };
   const dinghy = widget();
-  if ("q" in dinghy) dinghy.q.push(["identify", token]);
-  else dinghy.identify(token);
+  // The inbox has its own sound for these replies, which the operator can turn off.
+  const look = { sound: !isInInbox };
+  if ("q" in dinghy) dinghy.q.push(["configure", look], ["identify", token]);
+  else {
+    dinghy.configure(look);
+    dinghy.identify(token);
+  }
   isSignedIn = true;
   addScript(chat.key);
   return true;
