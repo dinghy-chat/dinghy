@@ -48,6 +48,7 @@ You can also set the look in the tag. These attributes win over the saved settin
 | `data-primary` | A full hex color, such as `#112233` | The color of the header, the visitor's messages and the boat's hull |
 | `data-accent` | A full hex color | The color of the buttons and the boat's sail |
 | `data-mascot` | `false` or `true` | Hides or shows the gull in an empty chat. Each state still shows its text |
+| `data-sound` | `false` | Turns off the sound for a new reply, such as when your page already plays its own |
 | `data-launcher` | `bubble`, `label`, `square`, `boat` or `hidden` | The chat button. `label` shows the chat's title beside the icon, and `hidden` lets you open the chat from your own button |
 | `data-position` | `left` or `right` | The corner for the button and the chat |
 | `data-offset-x` | Pixels, such as `24` | The distance from the side of the window. The default is `16` |
@@ -230,7 +231,7 @@ The widget sends it only for a visitor who has chatted: after their first messag
 Dinghy.configure({ accent: "#e5352b", position: "left", offsetX: 24, offsetY: 80, zIndex: 1000 });
 ```
 
-It takes the same values as the tag's attributes, and ignores one that is not valid. `zIndex` is a whole number of 0 or more, and it is `2147483000` by default. `locale` picks the chat's language, as `data-locale` does: call `Dinghy.configure({ locale: "fr" })` before the chat opens, such as from your own language switch, and the next page load picks up a later change.
+It takes the same values as the tag's attributes, and ignores one that is not valid. `zIndex` is a whole number of 0 or more, and it is `2147483000` by default. `locale` picks the chat's language, as `data-locale` does: call `Dinghy.configure({ locale: "fr" })` before the chat opens, such as from your own language switch, and the next page load picks up a later change. `sound: false` turns off the sound for a new reply, and `sound: true` goes back to the saved setting.
 
 ### Call it before it loads
 
@@ -271,7 +272,7 @@ dinghy.on("unread", (count) => setBadge(count));
 dinghy.open({ message: "I need help with my order" });
 ```
 
-`init` adds the tag once, however often it runs, and returns the same `Dinghy` object. Calls made before the script loads wait for it. It takes `url`, `key` and the options of the tag: `primary`, `accent`, `mascot`, `launcher`, `position`, `offsetX`, `offsetY`, `zIndex` and `locale`. The package also exports the types, such as `DinghyApi` and `DinghyEvents`.
+`init` adds the tag once, however often it runs, and returns the same `Dinghy` object. Calls made before the script loads wait for it. It takes `url`, `key` and the options of the tag: `primary`, `accent`, `mascot`, `launcher`, `position`, `offsetX`, `offsetY`, `zIndex`, `locale` and `sound`. The package also exports the types, such as `DinghyApi` and `DinghyEvents`.
 
 ### Ask a coding agent to install it
 

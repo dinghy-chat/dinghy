@@ -1,10 +1,10 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 
 import { createRoute, z } from "@hono/zod-openapi";
-import { eq } from "drizzle-orm";
+import { and, eq, exists } from "drizzle-orm";
 import type { App } from "../../apps/server/src/app.ts";
 import type { Auth } from "../../apps/server/src/auth.ts";
-import { workspace } from "../../apps/server/src/db/schema.ts";
+import { conversation, workspace } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { jsonAnswer, MEMBER_ERRORS } from "../../apps/server/src/errors.ts";
 import { signHostToken } from "../../apps/server/src/identity.ts";
@@ -63,15 +63,24 @@ export function registerSupportChat(app: App, { auth, db, welcome }: SupportChat
     if (dinghy === undefined || !dinghy.allowedOrigins.includes(appOrigin)) {
       return c.json({ chat: null }, 200);
     }
-    const { name, welcomed } = await withWorkspace(db, id, async (tx) => {
+    const { name, hasChats, welcomed } = await withWorkspace(db, id, async (tx) => {
+      const ownChats = tx
+        .select({ id: conversation.id })
+        .from(conversation)
+        .where(and(eq(conversation.workspaceId, id), eq(conversation.welcome, false)));
       const [row] = await tx
-        .select({ name: workspace.name })
+        .select({ name: workspace.name, hasChats: exists(ownChats).mapWith(Boolean) })
         .from(workspace)
         .where(eq(workspace.id, id));
-      return { name: row?.name ?? "", welcomed: await welcomeUserId(tx, id, c.get("operatorId")) };
+      return {
+        name: row?.name ?? "",
+        hasChats: row?.hasChats === true,
+        welcomed: await welcomeUserId(tx, id, c.get("operatorId")),
+      };
     });
     // The welcome chat has its contact already. An email there would send each reply twice: as the
-    // inbox's alert, and as the widget's reply email.
+    // inbox's alert, and as the widget's reply email. `hasChats` tells a campaign that the
+    // workspace has a chat besides the welcome one.
     const claims =
       welcomed === null
         ? {
@@ -79,7 +88,7 @@ export function registerSupportChat(app: App, { auth, db, welcome }: SupportChat
             email: c.get("operatorEmail"),
             attributes: { company: name, role: c.get("memberRole") },
           }
-        : {};
+        : { attributes: { hasChats } };
     const token = await signHostToken(
       welcomed ?? c.get("operatorId"),
       claims,

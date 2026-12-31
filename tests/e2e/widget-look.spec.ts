@@ -1,6 +1,8 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 import { signedIn, signInOn } from "./links.ts";
+import { countNotes, notes } from "./notes.ts";
 import { picture } from "./screenshots.ts";
 import { openSettings, settingsList } from "./settings.ts";
 import { launcher } from "./widget.ts";
@@ -813,40 +815,6 @@ test("Appearance asks before another page or view drops unsaved changes", async 
   await expect(dialog).toHaveCount(0);
 });
 
-/** Counts the chime's notes: a stand-in for Web Audio, so a test hears nothing and can count. */
-function countNotes() {
-  const page = window as unknown as { notes: number };
-  page.notes = 0;
-  class FakeAudio {
-    state = "suspended";
-    currentTime = 0;
-    destination = {};
-    resume() {
-      this.state = "running";
-      return Promise.resolve();
-    }
-    createOscillator() {
-      page.notes += 1;
-      return { frequency: { value: 0 }, connect: (node: unknown) => node, start() {}, stop() {} };
-    }
-    createGain() {
-      const ramp = () => {};
-      return {
-        gain: {
-          setValueAtTime: ramp,
-          linearRampToValueAtTime: ramp,
-          exponentialRampToValueAtTime: ramp,
-        },
-        connect() {},
-      };
-    }
-  }
-  Object.assign(window, { AudioContext: FakeAudio });
-}
-
-const notes = (visitor: Page) =>
-  visitor.evaluate(() => (window as unknown as { notes: number }).notes);
-
 test("a live reply chimes while the chat is closed, and not while it is open", async ({
   browser,
 }) => {
@@ -872,6 +840,26 @@ test("a live reply chimes while the chat is closed, and not while it is open", a
   await server.reply("A reply while open");
   await expect(visitor.getByText("A reply while open")).toBeVisible();
   expect(await notes(visitor)).toBe(3);
+  await context.close();
+});
+
+test("a page that turns the sound off hears no chime", async ({ browser }) => {
+  const context = await browser.newContext();
+  await context.addInitScript(countNotes);
+  const visitor = await context.newPage();
+  await visitor.goto(`${server.hostOrigin}/plain`);
+  await visitor.evaluate(() =>
+    (window as unknown as { Dinghy: DinghyApi }).Dinghy.configure({ sound: false }),
+  );
+  await launcher(visitor).click();
+  const box = visitor.getByRole("textbox", { name: "Your message" });
+  await box.fill("Quiet please");
+  await box.press("Enter");
+  await expect(visitor.locator(".state")).toHaveCount(0);
+  await visitor.getByRole("button", { name: "Close chat" }).click();
+  await server.reply("A quiet reply");
+  await expect(launcher(visitor).locator(".badge")).toHaveText("1");
+  expect(await notes(visitor)).toBe(0);
   await context.close();
 });
 

@@ -19,6 +19,7 @@ import {
   assignConversation,
   lockWorkspace,
   type StatusActor,
+  type StoredMessage,
   visitorConversation,
 } from "./messages.ts";
 import {
@@ -287,7 +288,8 @@ async function readEach(tx: Transaction, workspaceId: string, visitorId: string,
  * A visitor's message, the one way it goes in: first every outbound message the visitor read and
  * names, in the order they read them, then the message, then what it answered. A button answers
  * with its label, and the message carries the button. An answer to a message sent as a member
- * assigns the conversation to that member, so a person handles it from then.
+ * assigns the conversation to that member, so a person handles it from then. `answered` holds the
+ * outbound messages that went in.
  */
 export async function appendVisitorMessage(
   tx: Transaction,
@@ -307,9 +309,12 @@ export async function appendVisitorMessage(
   // read request failed.
   const read = await readEach(tx, workspaceId, visitorId, named);
   let conversationStarted = false;
+  const answered: StoredMessage[] = [];
   for (const one of read) {
     const put = await materializeOutbound(tx, workspaceId, one.id, visitorId, { answer: true });
-    conversationStarted ||= put?.conversationStarted === true;
+    if (put === null) continue;
+    conversationStarted ||= put.conversationStarted;
+    answered.push(put.message);
   }
   const button =
     pressed !== null && answersWith(pressed.button) && read.some((one) => one.id === pressed.row.id)
@@ -325,7 +330,11 @@ export async function appendVisitorMessage(
   if (appended.visitorChecks?.outbound) {
     await markAnswered(tx, workspaceId, appended.message.conversationId, pressed?.row.id, button);
   }
-  return { ...appended, conversationStarted: appended.conversationStarted || conversationStarted };
+  return {
+    ...appended,
+    answered,
+    conversationStarted: appended.conversationStarted || conversationStarted,
+  };
 }
 
 /** The visitor answered in this conversation: its outbound messages that waited are replied. */

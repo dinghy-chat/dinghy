@@ -7,6 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Added
 
 - In the web app, pin a contact's details, such as the plan, so the whole team sees them first for every contact. Any member can pin up to 20 per workspace.
+- The widget's tag takes `data-sound="false"`, and `Dinghy.configure({ sound: false })` does the same. A page that plays its own sound for a reply can turn off the widget's.
 - On iPhone and Android, sort all open chats by longest wait, find waiting visitors and imported contacts, tap a quote to reach its message, and search public help articles while replying. Owners and admins can save a reply as an article draft and invite teammates.
 - Mobile Analytics shows ratings, site traffic and the chats behind each outcome. Settings opens more workspace tools on the web. Owners can manage Cloud email tips or self-hosted usage reports where available.
 - Phones warn about a request to remove two-step sign-in and let you cancel it. The apps show paused bots, trial deadlines and delays to visitor emails. The account API includes the trial end date when available.
@@ -17,6 +18,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - In the web inbox, the copy icon beside **Contact** has a transparent background.
 - On Dinghy Cloud, PostHog gets a link to the Admin page for each operator, where the person who runs Dinghy Cloud sees the name, email and workspaces behind a session replay. PostHog still gets no name or email.
 - In the web app, a contact's **Details** are sorted from A to Z and show the first 8, with **Show all** for the rest. The browser remembers the choice. Long text takes 2 lines before it is cut. In a window at least 700 pixels tall, the top of the conversation's side panel stays in view while you scroll.
+- On Dinghy Cloud, the chat behind **Chat with us** loads with the app for the workspace's first owner, so Dinghy's team can ask how it is going without a first click. The question shows in the chat, and when the owner answers, both messages show in the inbox. This chat makes no sound of its own, as the inbox has one. A teammate's own chat still loads after their first click.
 
 ### Fixed
 

@@ -1135,6 +1135,100 @@ describe("the chat with Dinghy's team in the app", () => {
     expect(file?.storageKey.startsWith(`${acme.workspaceId}/`)).toBe(true);
   });
 
+  test("a check-in campaign reaches an active owner, and the inbox shows its question", async () => {
+    const question = "How is it going so far?";
+    const key = "check-in";
+    const campaigns = inWorkspace(dinghy.id, `/campaigns/by-key/${key}`);
+    const change = (method: "PUT" | "POST", path: string, body: object) =>
+      request(early, method, path, { cookie: julien.cookie, body });
+    const saved = await change("PUT", campaigns, {
+      key,
+      name: "Check-in",
+      audience: {
+        all: [
+          { field: "firstSeenAt", op: "older_than", value: "2d" },
+          { not: { field: "firstSeenAt", op: "older_than", value: "7d" } },
+          { field: "attributes.hasChats", op: "eq", value: true },
+        ],
+      },
+      trigger: { type: "match" },
+      message: { body: question },
+      presentation: { startConversation: "on_reply", show: "chat", ifConversationOpen: "hold" },
+    });
+    expect(saved.status).toBe(201);
+    expect((await change("POST", `${campaigns}/resume`, {})).status).toBe(200);
+
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const inFounderChat = eq(conversation.id, link.founderConversationId);
+    const [chat] = await owner
+      .update(conversation)
+      .set({ status: "closed" })
+      .where(inFounderChat)
+      .returning({ visitorId: conversation.visitorId });
+    const signedUp = (daysAgo: number) =>
+      owner
+        .update(visitor)
+        .set({ createdAt: sql`now() - ${daysAgo} * interval '1 day'` })
+        .where(eq(visitor.id, chat?.visitorId ?? ""));
+    /** Opens the app, whose widget beats, and answers what waits for the owner. */
+    const openApp = async () => {
+      const { body } = await supportChat(early, acme.cookie, acme.workspaceId);
+      const base = `/v1/widget/${dinghy.publicKey}`;
+      const beat = await early.request(`${base}/beat`, {
+        method: "POST",
+        headers: { origin: PUBLIC_URL, "content-type": "text/plain" },
+        body: JSON.stringify({ tab: "abcdefgh1234", page: PUBLIC_URL, token: body.chat?.token }),
+      });
+      expect(beat.status).toBe(200);
+      const waiting = await early.request(`${base}/outbound-messages`, {
+        headers: { "sec-fetch-site": "same-origin", authorization: `Bearer ${body.chat?.token}` },
+      });
+      const { outboundMessages } = (await waiting.json()) as {
+        outboundMessages: { id: string; body: string }[];
+      };
+      return { outboundMessages, authorization: `Bearer ${body.chat?.token}`, base };
+    };
+
+    await signedUp(3);
+    expect((await openApp()).outboundMessages).toEqual([]);
+    const [guest] = await owner
+      .insert(visitor)
+      .values({ workspaceId: acme.workspaceId, userId: "shopper", name: "Shopper" })
+      .returning({ id: visitor.id });
+    await owner
+      .insert(conversation)
+      .values({ workspaceId: acme.workspaceId, visitorId: guest?.id ?? "" });
+    await signedUp(1);
+    expect((await openApp()).outboundMessages).toEqual([]);
+    await signedUp(3);
+    const { outboundMessages, authorization, base } = await openApp();
+    expect(outboundMessages).toMatchObject([{ body: question }]);
+
+    const answer = await early.request(`${base}/messages`, {
+      method: "POST",
+      headers: { origin: PUBLIC_URL, authorization, "content-type": "application/json" },
+      body: JSON.stringify({
+        clientId: randomUUID(),
+        body: "Great so far",
+        outboundIds: outboundMessages.map((one) => one.id),
+      }),
+    });
+    expect(answer.status).toBe(201);
+    expect(await linesOf(dinghy.id, link.founderConversationId)).toEqual([
+      [WELCOME, false],
+      [question, false],
+      ["Great so far", true],
+    ]);
+    expect(await linesOf(acme.workspaceId, link.customerConversationId)).toEqual([
+      [WELCOME, true],
+      [question, true],
+      ["Great so far", false],
+    ]);
+    expect((await openApp()).outboundMessages).toEqual([]);
+    expect((await change("POST", `${campaigns}/end`, {})).status).toBe(200);
+  });
+
   test("a message from the widget reopens the chat that the owner closed", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);

@@ -1590,7 +1590,7 @@ export function registerWidgetRoutes(
                 button: pressed,
               },
             );
-            if (appended.created) await copy?.apply(tx, appended.message);
+            if (appended.created) await copy?.apply(tx, appended.message, appended.answered);
             return { ...appended, visitorId: identified.visitorId };
           }),
         ),

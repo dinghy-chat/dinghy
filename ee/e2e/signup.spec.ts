@@ -3,7 +3,9 @@ import { expect, type Page, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { subscription } from "../../apps/server/src/db/schema.ts";
 import { DAY_MS } from "../../apps/server/src/time.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 import { openLink } from "../../tests/e2e/links.ts";
+import { countNotes, notes } from "../../tests/e2e/notes.ts";
 import { openSettings } from "../../tests/e2e/settings.ts";
 import { startCloudE2EServer } from "../server/test/e2e-cloud.ts";
 import { LARGER_PRICES } from "../server/test/fake-stripe.ts";
@@ -425,6 +427,7 @@ test.describe("with early signup and no Stripe keys", () => {
     page,
   }) => {
     const email = `nora-${Date.now()}@example.com`;
+    await page.addInitScript(countNotes);
     await page.goto(server.apiOrigin);
     await page.getByRole("link", { name: "Create an account" }).click();
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
@@ -452,13 +455,15 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.getByText("Thanks, got it!").last()).toBeVisible();
 
-    // Chat with us pulses until a first click, and opens the same chat in Dinghy's own widget.
+    // Chat with us pulses until a first click, and opens the same chat in Dinghy's own widget. For
+    // the owner, the widget comes with the app, closed, so a campaign can reach them.
     await page.getByRole("button", { name: "Contacts", exact: true }).click();
     const contact = page.getByRole("button", { name: "Chat with us" });
     const widget = page.locator("dinghy-chat");
     const box = widget.getByRole("textbox");
     await expect(contact).toHaveClass(/pulsing/);
-    await expect(widget).toHaveCount(0);
+    await expect(widget).toHaveCount(1);
+    await expect(box).toHaveCount(0);
     await contact.click();
     await expect(contact).not.toHaveClass(/pulsing/);
     await expect(widget.getByText("Hi, I'm Julien, the founder of Dinghy.")).toBeVisible();
@@ -470,6 +475,14 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(widget.getByText("Can I import my old chats?")).toBeVisible();
     await contact.click();
     await expect(box).toHaveCount(0);
+    // The closed widget hears the founder's reply and leaves the sound to the inbox.
+    await server.answerSupport("Yes, you can.", { welcome: true });
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { Dinghy: DinghyApi }).Dinghy.state.unread),
+      )
+      .toBe(1);
+    expect(await notes(page)).toBe(0);
 
     // What the owner wrote in the widget is their reply in the inbox.
     await page.getByRole("button", { name: "Inbox", exact: true }).click();
@@ -496,6 +509,8 @@ test.describe("with early signup and no Stripe keys", () => {
     const contact = page.getByRole("button", { name: "Chat with us", exact: true });
     const widget = page.locator("dinghy-chat");
     const box = widget.getByRole("textbox");
+    await expect(contact).toHaveClass(/pulsing/);
+    await expect(widget).toHaveCount(0);
     await contact.click();
     await expect(box).toBeVisible();
     await expect(widget.getByText("Hi, I'm Julien")).toHaveCount(0);

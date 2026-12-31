@@ -292,7 +292,8 @@ async function chatVisitor(tx: Transaction, side: Side) {
  * there, and what the customer wrote in the widget becomes their own reply in their inbox. Nothing
  * goes when the other side blocked its visitor or the other workspace is suspended or deleted. An
  * image, a file or a link card's thumbnail goes only when the other workspace has room for it, and a
- * message with nothing left to copy goes nowhere. The copy reopens a closed chat.
+ * message with nothing left to copy goes nowhere. The copy reopens a closed chat. `alert` is false
+ * for a message that the other side saw already.
  */
 async function copyInto(
   tx: Transaction,
@@ -300,6 +301,7 @@ async function copyInto(
   reply: StoredMessage,
   attachment: NewAttachment | undefined,
   limits: Limits,
+  { alert = true }: { alert?: boolean } = {},
 ): Promise<{ visitorId: string; usedAttachment: boolean } | null> {
   const access = await welcomeAccess(
     tx,
@@ -333,6 +335,7 @@ async function copyInto(
     author,
     {
       clientId: copyClientId(reply.id),
+      alert,
       ...(reply.body !== null && { body: reply.body }),
       ...(link !== null ? { link } : fitting !== undefined && { attachment: fitting }),
     },
@@ -418,10 +421,14 @@ export function createReplyCopies(
     let copied: { visitorId: string; usedAttachment: boolean } | null = null;
     return {
       lock: (tx) => lockBoth(tx, workspaceId, other.workspaceId),
-      async apply(tx, reply) {
+      async apply(tx, reply, answered = []) {
         const mine = await chatVisitor(tx, own);
         if (mine === null || mine.blockedAt !== null) return;
         await enterWorkspace(tx, other.workspaceId);
+        // The customer read these in the widget, so the inbox shows what they answer, with no alert.
+        for (const one of answered) {
+          await copyInto(tx, other, one, undefined, limits, { alert: false });
+        }
         copied = await copyInto(tx, other, reply, attachment, limits);
         await enterWorkspace(tx, workspaceId);
       },
