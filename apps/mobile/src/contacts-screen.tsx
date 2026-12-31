@@ -20,6 +20,7 @@ import { flag } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
 import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
 import { countryName, detailRows } from "./contact-logic";
+import type { PinDetail } from "./contact-parts";
 import { type ContactsApi, ContactView, ScreenError } from "./contact-view";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
@@ -61,19 +62,20 @@ function importedName(contact: ImportedContact) {
 function ImportedDetails({
   contact,
   palette,
+  pinnedDetails,
   url,
 }: {
   contact: ImportedContact;
   palette: Palette;
+  pinnedDetails: string[];
   url: string;
 }) {
   const name = importedName(contact);
   const from = fromTool(contact.source);
-  const details = detailRows({
-    userId: contact.appUserId,
-    attributes: contact.attributes,
-    pageContext: null,
-  });
+  const details = detailRows(
+    { userId: contact.appUserId, attributes: contact.attributes, pageContext: null },
+    pinnedDetails,
+  );
   return (
     <ScrollView contentContainerStyle={s.imported}>
       <Text selectable style={[s.contactName, { color: palette.ink }]}>
@@ -249,6 +251,7 @@ export function ContactsList({
   query: typed,
   onOpen,
   palette,
+  pinnedDetails,
 }: {
   keyboardVisible: boolean;
   api: ContactsApi;
@@ -256,6 +259,7 @@ export function ContactsList({
   query: string;
   onOpen(id: string): void;
   palette: Palette;
+  pinnedDetails: string[];
 }) {
   const { hasLargeText, hideScene } = usePinnedHeaderLayout();
   const dockInset = useTabBarInset();
@@ -481,6 +485,7 @@ export function ContactsList({
           <ImportedDetails
             contact={opened}
             palette={palette}
+            pinnedDetails={pinnedDetails}
             url={api.importedContactLink(opened.id)}
           />
         )}
@@ -495,7 +500,9 @@ export function ContactsScreen({
   palette,
   onDetailChange,
   onOpenConversation,
+  onPin,
   onQuery,
+  pinnedDetails,
   query,
   readOnly,
 }: {
@@ -505,6 +512,9 @@ export function ContactsScreen({
   /** Tells the app when a contact is open, so the footer hides the search field. */
   onDetailChange(open: boolean): void;
   onOpenConversation(id: string): void;
+  /** Null when this operator cannot pin, or the server is from before pins. */
+  onPin: PinDetail | null;
+  pinnedDetails: string[];
   /** Updates the Contacts list's inline search field. */
   onQuery(value: string): void;
   /** The text in the Contacts list's inline search field. */
@@ -529,7 +539,9 @@ export function ContactsScreen({
         contactId={contactId}
         onBack={() => setContactId(null)}
         onOpenConversation={onOpenConversation}
+        onPin={onPin}
         palette={palette}
+        pinnedDetails={pinnedDetails}
         readOnly={readOnly}
       />
     );
@@ -542,6 +554,7 @@ export function ContactsScreen({
       query={query}
       onOpen={setContactId}
       palette={palette}
+      pinnedDetails={pinnedDetails}
     />
   );
 }

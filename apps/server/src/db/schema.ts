@@ -202,6 +202,8 @@ export const workspace = pgTable(
     // Set when too many of the workspace's emails to visitors bounced or were reported as spam. Until
     // the server's admin clears it, they go from the server's own address, without outbound messages.
     emailsRestrictedAt: timestamp("emails_restricted_at", { withTimezone: true }),
+    // The names of the contact details the team wants first, in the order it pinned them.
+    pinnedDetails: text("pinned_details").array().notNull().default(sql`'{}'::text[]`),
     createdAt: createdAt(),
   },
   (table) => [

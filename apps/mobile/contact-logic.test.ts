@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   bare,
   detailRows,
+  firstRows,
   isIdName,
   pageName,
   pagePath,
@@ -86,40 +87,49 @@ describe("page runs", () => {
 });
 
 describe("details from the site", () => {
-  test("lists the user ID, then signed attributes, then the page's context", () => {
-    const rows = detailRows({
-      userId: "u_123",
-      attributes: { plan: "pro", seats: 4, admin: "https://app.example/org/org_8f2k1", empty: "" },
-      pageContext: { orgId: "org_1", page: "https://evil.example" },
-    });
-    expect(rows).toEqual([
-      { key: "userId", value: "u_123", link: null, signed: true, userId: true },
-      { key: "plan", value: "pro", link: null, signed: true, userId: false },
-      { key: "seats", value: "4", link: null, signed: true, userId: false },
+  const contact = {
+    userId: "u_123",
+    attributes: { seats: 4, plan: "pro", admin: "https://app.example/org/org_8f2k1", empty: "" },
+    pageContext: { page: "https://evil.example", orgId: "org_1" },
+  };
+  const attributes = (values: Record<string, unknown>) =>
+    detailRows({ userId: null, attributes: values, pageContext: null }, []);
+
+  test("lists the user ID, then signed attributes, then the page's context, from A to Z", () => {
+    const plain = { link: null, signed: true, userId: false, pinned: false };
+    expect(detailRows(contact, [])).toEqual([
+      { ...plain, key: "userId", value: "u_123", userId: true },
       {
+        ...plain,
         key: "admin",
         value: "https://app.example/org/org_8f2k1",
         link: "https://app.example/org/org_8f2k1",
-        signed: true,
-        userId: false,
       },
-      { key: "orgId", value: "org_1", link: null, signed: false, userId: false },
+      { ...plain, key: "plan", value: "pro" },
+      { ...plain, key: "seats", value: "4" },
+      { ...plain, key: "orgId", value: "org_1", signed: false },
       // Anyone can change what the page sends, so its addresses stay text.
-      { key: "page", value: "https://evil.example", link: null, signed: false, userId: false },
+      { ...plain, key: "page", value: "https://evil.example", signed: false },
     ]);
+  });
+
+  test("puts the team's pins after the user ID, in the team's order, and a short list shows all", () => {
+    const rows = detailRows(contact, ["seats", "missing", "orgId"]);
+    const keys = ["userId", "seats", "orgId", "admin", "plan", "page"];
+    expect(rows.map((row) => row.key)).toEqual(keys);
+    expect(rows.filter((row) => row.pinned).map((row) => row.key)).toEqual(["seats", "orgId"]);
+    expect(firstRows(rows, 2)).toHaveLength(3);
+    expect(firstRows(rows, 4)).toHaveLength(4);
+    expect(firstRows(detailRows(contact, []), 2)).toHaveLength(2);
   });
 
   test("keeps a long value whole, for the full view", () => {
     const long = "x".repeat(2000);
-    expect(
-      detailRows({ userId: null, attributes: { note: long }, pageContext: null })[0]?.value,
-    ).toBe(long);
+    expect(attributes({ note: long })[0]?.value).toBe(long);
   });
 
   test("shows objects as JSON", () => {
-    expect(
-      detailRows({ userId: null, attributes: { tags: ["a", "b"] }, pageContext: null })[0]?.value,
-    ).toBe('["a","b"]');
+    expect(attributes({ tags: ["a", "b"] })[0]?.value).toBe('["a","b"]');
   });
 
   test("knows names of IDs", () => {

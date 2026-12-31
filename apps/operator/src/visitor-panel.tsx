@@ -1,7 +1,16 @@
 /** @jsxImportSource react */
 // What the team knows about a visitor, in folds: the right panel of a conversation and the contact
 // page show the same sections.
-import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ContactDetail, Conversation, ImportedConversation, Member, PageView } from "./api.ts";
 import { MINUTE_MS, shortDate, shortTime } from "./format.ts";
 import { HandlerSelect } from "./handler.tsx";
@@ -13,7 +22,7 @@ import { countryName, flag, languageName, localTime } from "./place.ts";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
 import { copy, toast } from "./toast.tsx";
-import { Avatar, CopyIcon, CopyId, DocLink, ErrorNote, failureText, StatusNote } from "./ui.tsx";
+import { Avatar, CopyIcon, DocLink, ErrorNote, failureText, StatusNote } from "./ui.tsx";
 import {
   ago,
   avatarLetters,
@@ -214,41 +223,6 @@ function PlaceTiles({ visitor }: { visitor: Place }) {
   );
 }
 
-/**
- * Named values about the visitor, each cut to its line with the whole value on hover. With
- * `signed`, a web address opens in a new tab, and shows the ID it ends with when it has one:
- * anyone can put an address in what a page sends, so unsigned values stay text, in italics. A link
- * or an ID has a copy button, which copies what the row shows.
- */
-function DetailRows({
-  values,
-  signed,
-}: {
-  values: Record<string, unknown> | null;
-  signed: boolean;
-}) {
-  return detailRows(values).map(([name, value, link]) => {
-    const shown = link === null || !signed ? value : linkText(link);
-    return (
-      <Fragment key={`${name}=${value}`}>
-        <dt>{name}</dt>
-        <dd title={value} className={signed ? undefined : "unsigned"}>
-          {link === null || !signed ? (
-            <span className="detail-value">{value}</span>
-          ) : (
-            <a className="detail-value" href={link} target="_blank" rel="noopener noreferrer">
-              {shown}
-            </a>
-          )}
-          {(link !== null || ID_NAME.test(name)) && (
-            <CopyIcon value={shown} label={t("copyValue", { name })} />
-          )}
-        </dd>
-      </Fragment>
-    );
-  });
-}
-
 /** A name such as "id", "orgId" or "account_id", whose value someone may paste elsewhere. */
 const ID_NAME = /(^|_)(id|ID)$|[a-z0-9](Id|ID)$/;
 
@@ -259,30 +233,113 @@ interface Details {
   pageContext: Record<string, unknown> | null;
 }
 
-export const hasDetails = ({ userId, attributes, pageContext }: Details) =>
-  userId !== null || detailRows(attributes).length > 0 || detailRows(pageContext).length > 0;
+interface DetailRow {
+  name: string;
+  value: string;
+  link: string | null;
+  source: "userId" | "attributes" | "pageContext";
+}
+
+/** The names of the details the team pinned, in order, and the change that pins one or unpins it. */
+export const PinnedDetails = createContext<{
+  names: string[];
+  onPin(name: string, pinned: boolean): void;
+}>({ names: [], onPin: () => {} });
+
+/** The user ID, then the signed attributes, then what the page sent. */
+function rowsOf({ userId, attributes, pageContext }: Details): DetailRow[] {
+  const rows: DetailRow[] = [];
+  if (userId !== null) {
+    rows.push({ name: t("userIdTitle"), value: userId, link: null, source: "userId" });
+  }
+  for (const [name, value, link] of detailRows(attributes)) {
+    rows.push({ name, value, link, source: "attributes" });
+  }
+  for (const [name, value, link] of detailRows(pageContext)) {
+    rows.push({ name, value, link, source: "pageContext" });
+  }
+  return rows;
+}
+
+export const hasDetails = (details: Details) => rowsOf(details).length > 0;
 
 /**
- * The user ID and the signed attributes, then what the page sent with setContext() in italics,
- * with a note that nobody verified it.
+ * One named value, with the whole of it on hover. A signed web address opens in a new tab, and
+ * shows the ID it ends with when it has one: anyone can put an address in what a page sends, so
+ * unsigned values stay text, in italics. A link or an ID keeps to one line and has a copy button,
+ * which copies what the row shows. Other text takes up to 2 lines.
  */
-export function ContactDetails({ userId, attributes, pageContext }: Details) {
-  const unsigned = detailRows(pageContext).length > 0;
+function Detail({
+  name,
+  value,
+  link,
+  source,
+  isPinned,
+  onPin,
+}: DetailRow & { isPinned: boolean; onPin(name: string, pinned: boolean): void }) {
+  const isSigned = source !== "pageContext";
+  const shown = link === null || !isSigned ? value : linkText(link);
+  const isCopied = source === "userId" || link !== null || ID_NAME.test(name);
+  return (
+    <>
+      <dt>{name}</dt>
+      <dd title={value} className={isSigned ? undefined : "unsigned"}>
+        {link === null || !isSigned ? (
+          <span className={isCopied ? "detail-value" : "detail-text"}>{value}</span>
+        ) : (
+          <a className="detail-value" href={link} target="_blank" rel="noopener noreferrer">
+            {shown}
+          </a>
+        )}
+        {isCopied && <CopyIcon value={shown} label={t("copyValue", { name })} />}
+        {source !== "userId" && (
+          <button
+            type="button"
+            className="pin-button"
+            aria-label={t(isPinned ? "detailUnpin" : "detailPin", { name })}
+            aria-pressed={isPinned}
+            onClick={() => onPin(name, !isPinned)}
+          >
+            <Icon name={isPinned ? "pinned" : "pin"} size={14} />
+          </button>
+        )}
+      </dd>
+    </>
+  );
+}
+
+const DETAILS_FIRST = 8;
+const ALL_DETAILS_KEY = "dinghy.panel.details.all";
+
+/**
+ * What the site told about the visitor: the user ID, the details the team pinned, then the others.
+ * The first 8 show, or every pinned one when there are more, and the rest on request, as this device
+ * last left it. A note says that nobody verified the ones in italics.
+ */
+export function ContactDetails(details: Details) {
+  const [all, setAll] = useState(() => readStored(ALL_DETAILS_KEY) !== null);
+  const { names, onPin } = useContext(PinnedDetails);
+  const place = ({ name, source }: DetailRow) => {
+    if (source === "userId") return -1;
+    const at = names.indexOf(name);
+    return at === -1 ? names.length : at;
+  };
+  const rows = rowsOf(details).sort((a, b) => place(a) - place(b));
+  const first = Math.max(DETAILS_FIRST, rows.filter((row) => place(row) < names.length).length);
+  const shown = all ? rows : rows.slice(0, first);
   return (
     <>
       <dl className="context">
-        {userId !== null && (
-          <>
-            <dt>{t("userIdTitle")}</dt>
-            <dd>
-              <CopyId value={userId} label="userIdLabel" />
-            </dd>
-          </>
-        )}
-        <DetailRows values={attributes} signed />
-        <DetailRows values={pageContext} signed={false} />
+        {shown.map((row) => (
+          <Detail
+            key={`${row.source} ${row.name}`}
+            {...row}
+            isPinned={names.includes(row.name)}
+            onPin={onPin}
+          />
+        ))}
       </dl>
-      {unsigned && (
+      {shown.some((row) => row.source === "pageContext") && (
         <div className="page-context">
           <p className="quiet">
             {t("pageContextItalics")} {t("pageContextNote")}
@@ -292,6 +349,19 @@ export function ContactDetails({ userId, attributes, pageContext }: Details) {
             text="pageContextDocsLink"
           />
         </div>
+      )}
+      {rows.length > first && (
+        <button
+          type="button"
+          className="text-button details-more"
+          aria-expanded={all}
+          onClick={() => {
+            store(ALL_DETAILS_KEY, all ? null : "shown");
+            setAll(!all);
+          }}
+        >
+          {all ? t("pagesFewer") : t("pagesAll", { count: rows.length })}
+        </button>
       )}
     </>
   );
@@ -658,26 +728,28 @@ export function VisitorPanel({
         </span>
         <LabelPicker picks={labels} labelIds={conversation.labelIds} />
       </div>
-      <ContactFolds
-        contact={contact}
-        visitor={{
-          userId: visitor.userId,
-          attributes: visitor.attributes,
-          pageContext: conversation.pageContext,
-        }}
-        online={online === true}
-        pages={pages}
-        conversationId={conversation.id}
-        earlier={earlier ?? []}
-        onOpenConversation={onOpenConversation}
-        onOpenEarlier={onOpenEarlier}
-        onNote={onNote}
-      />
-      {failure !== null ? (
-        <ErrorNote text={failure} />
-      ) : (
-        (contact === null || earlier === null) && <StatusNote text="loading" />
-      )}
+      <div className="panel-folds">
+        <ContactFolds
+          contact={contact}
+          visitor={{
+            userId: visitor.userId,
+            attributes: visitor.attributes,
+            pageContext: conversation.pageContext,
+          }}
+          online={online === true}
+          pages={pages}
+          conversationId={conversation.id}
+          earlier={earlier ?? []}
+          onOpenConversation={onOpenConversation}
+          onOpenEarlier={onOpenEarlier}
+          onNote={onNote}
+        />
+        {failure !== null ? (
+          <ErrorNote text={failure} />
+        ) : (
+          (contact === null || earlier === null) && <StatusNote text="loading" />
+        )}
+      </div>
     </aside>
   );
 }

@@ -1,5 +1,5 @@
 import type { BillingStateName } from "../../../ee/operator/billing.tsx";
-import type { CloudReport } from "../../../ee/operator/cloud-parts.tsx";
+import type { CloudPerson, CloudReport } from "../../../ee/operator/cloud-parts.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
 import type { Discovery } from "../../../ee/operator/signup.tsx";
 import { uploadBody } from "../../../packages/widget/src/compose.ts";
@@ -652,6 +652,8 @@ export interface Me {
     botsPausedBy: string | null;
     /** When the bots were paused, or null when they run. */
     botsPausedAt: string | null;
+    /** The names of the contact details the team wants first, in order. */
+    pinnedDetails: string[];
     active: boolean;
     /** The subscription ended: operators can read and export, and cannot reply. */
     readOnly: boolean;
@@ -1242,6 +1244,9 @@ export const updateName = (name: string) => post<unknown>("/v1/auth/update-user"
 export const getMe = () => call<Me>("/v1/operator/me");
 /** Every Dinghy Cloud customer, for the one operator the server names. Anyone else gets a 404. */
 export const getCloudReport = () => call<CloudReport>("/v1/operator/cloud-admin");
+/** Who an operator ID belongs to, for the same one operator. */
+export const getCloudPerson = (id: string) =>
+  call<{ person: CloudPerson | null }>(`/v1/operator/cloud-admin/people/${id}`);
 /** In each of the operator's workspaces, the open conversations that wait for a reply. */
 export const getWaiting = () =>
   call<{ workspaces: { workspaceId: string; waiting: number }[] }>("/v1/operator/waiting");
@@ -1502,6 +1507,9 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${base}/campaigns/${id}`, { method: "DELETE" }),
     /** The attributes and events of the contacts seen last, for Contacts and the campaign editor. */
     contactFields: () => call<ContactFields>(`${base}/contact-fields`),
+    /** Puts a contact detail first for the whole team, or back in its place. */
+    pinDetail: (name: string, pinned: boolean) =>
+      put<{ pinnedDetails: string[] }>(`${base}/pinned-details`, { name, pinned }),
     campaignResults: (id: string) => call<CampaignResults>(`${base}/campaigns/${id}/results`),
     /** The saved message to a test visitor named after the member, and the rule that would hold it. */
     testCampaign: (id: string) =>

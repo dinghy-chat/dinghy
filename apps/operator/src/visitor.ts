@@ -57,16 +57,19 @@ export function webLink(value: unknown): string | null {
 
 /**
  * Name, shown value and safe link of each value in a record, such as the signed attributes or the
- * page's context. A web address becomes a link, and every other value stays text.
+ * page's context, from A to Z, as the database does not keep the order they came in. A web address
+ * becomes a link, and every other value stays text.
  */
 export function detailRows(
   values: Record<string, unknown> | null,
 ): [name: string, value: string, link: string | null][] {
-  return Object.entries(values ?? {}).map(([name, value]) => [
-    name,
-    typeof value === "string" ? value : JSON.stringify(value),
-    webLink(value),
-  ]);
+  return Object.entries(values ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, value]) => [
+      name,
+      typeof value === "string" ? value : JSON.stringify(value),
+      webLink(value),
+    ]);
 }
 
 export function replyAuthor(

@@ -14,6 +14,7 @@ type Json<T> = T extends Date
       ? { [Key in keyof T]: Json<T[Key]> }
       : T;
 
+export type { CloudPerson } from "../server/admin-report.ts";
 export type CloudReport = Json<ServerReport>;
 export type Customer = CloudReport["teams"][number];
 export type CloudDay = CloudReport["now"];

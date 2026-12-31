@@ -20,6 +20,7 @@ const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 test("the operator who runs Dinghy Cloud opens its page from their own menu", async ({ page }) => {
   const email = "founder@example.com";
   let adminId = "";
+  let customerId = "";
   const stripe = await startFakeStripe();
   const deleted = paidInvoice("sub_deleted", daysAgo(5), invoiceLine(STRIPE_PRICE_ID, 900));
   stripe.account.refunds.push(refundOf(deleted, daysAgo(1), { amount: 400 }));
@@ -40,6 +41,14 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
         const team = await createWorkspace(db, "Dinghy", []);
         adminId = (await addOperator({ owner, email, workspaceId: team.id })).id;
         const customer = await createWorkspace(db, `East Pier ${"x".repeat(90)}`, []);
+        customerId = (
+          await addOperator({
+            owner,
+            email: "maya@pier.example",
+            name: "Maya Chen",
+            workspaceId: customer.id,
+          })
+        ).id;
         const free = await createWorkspace(db, "Quay Books", []);
         await createWorkspace(db, "Harbor Coffee", [], { active: false });
         await owner.insert(subscription).values([
@@ -142,7 +151,17 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
     await page.getByRole("searchbox", { name: "Find a customer" }).fill("harbor");
     await expect(page.getByText("East Pier")).toBeHidden();
 
+    // The link that PostHog shows beside a person's replay.
+    await page.goto(`${server.apiOrigin}/cloud/${customerId}`);
+    await expect(page.getByRole("link", { name: "maya@pier.example" })).toHaveAttribute(
+      "href",
+      "mailto:maya@pier.example",
+    );
+    await expect(page.getByText("East Pier")).toBeVisible();
+    await expect(page.getByText("Harbor Coffee")).toBeHidden();
+    // The report's own choices start over after the load.
     await page.getByRole("radio", { name: "Revenue" }).check();
+    await page.getByRole("radio", { name: "7 days" }).check();
     const chart = page.getByRole("slider", { name: "Monthly revenue" });
     await chart.press("Home");
     await expect(chart).toHaveAttribute("aria-valuetext", /: \$0, Cloud \$0, Plus \$0$/);

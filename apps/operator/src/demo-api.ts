@@ -735,6 +735,8 @@ const usage = (): Answer<"labelUsage"> => ({
   }),
 });
 
+let pinnedDetails: string[] = [];
+
 const account = (): Me => ({
   id: me.id,
   name: me.name,
@@ -750,6 +752,7 @@ const account = (): Me => ({
       botsPaused: false,
       botsPausedBy: null,
       botsPausedAt: null,
+      pinnedDetails,
       active: true,
       readOnly: false,
       waiting: false,
@@ -893,6 +896,16 @@ const ROUTES: Route[] = [
   ["GET", at("/imports"), (): Answer<"imports"> => ({ imports: settings.imports })],
   ["GET", at("/imports/:id"), ({ id }): Answer<"importJob"> => one(settings.imports, id)],
   ["GET", at("/contact-fields"), contactFields],
+  [
+    "PUT",
+    at("/pinned-details"),
+    ({ body }): Answer<"pinDetail"> => {
+      const name = String(body.name);
+      const others = pinnedDetails.filter((one) => one !== name);
+      pinnedDetails = body.pinned === true ? [...others, name] : others;
+      return { pinnedDetails };
+    },
+  ],
   [
     "GET",
     at("/outbound-messages"),

@@ -4,6 +4,16 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Pin a contact's details, such as the plan, so the whole team sees them first for every contact, on the web and on phones. Any member can pin up to 20 per workspace. On a phone, the pins are in the contact's full list of details.
+
+### Changed
+
+- In the web app, a contact's **Details** are sorted from A to Z and show the first 8, with **Show all** for the rest. The browser remembers the choice. Long text takes 2 lines before it is cut. In a window at least 700 pixels tall, the top of the conversation's side panel stays in view while you scroll.
+- On iPhone and Android, a contact's details are sorted from A to Z. The sheet with a visitor's details shows the first 8 attributes, with **Show all** for the rest.
+- On Dinghy Cloud, PostHog gets a link to the Admin page for each operator, where the person who runs Dinghy Cloud sees the name, email and workspaces behind a session replay. PostHog still gets no name or email.
+
 ## [0.112.0] - 2026-12-31
 
 ### Changed

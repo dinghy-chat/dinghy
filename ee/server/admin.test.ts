@@ -129,6 +129,16 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
     },
   });
   expect(text).not.toContain(other.email);
+  // One person, by the ID that PostHog has.
+  const people = `${path}/people`;
+  expect(await (await get(cookie, `${people}/${other.id}`)).json()).toEqual({
+    person: { name: other.email, email: other.email, workspaceIds: [workspaceId] },
+  });
+  expect(await (await get(cookie, `${people}/${randomUUID()}`)).json()).toEqual({ person: null });
+  expect((await get(cookie, `${people}/other`)).status).toBe(404);
+  const otherCookie = await signIn(cloud, auth, other.email);
+  await pass(other.id);
+  expect((await get(otherCookie, `${people}/${other.id}`)).status).toBe(404);
   await owner
     .update(subscription)
     .set({ cancelAtPeriodEnd: true })

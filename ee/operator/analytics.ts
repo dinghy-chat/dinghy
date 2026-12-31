@@ -49,6 +49,13 @@ function maskCustomerAttribute(name: string, value: string, element?: Element): 
   return maskCustomerText(value, element);
 }
 
+/**
+ * PostHog gets the operator's ID and no name or email. The link opens Dinghy Cloud's Admin page,
+ * which shows who that is to the one operator who runs it.
+ */
+const identify = (ready: PostHog, id: string) =>
+  ready.identify(id, { admin_page: `${location.origin}/cloud/${id}` });
+
 let operatorId: string | null = null;
 
 /** PostHog once its script ran, null when this app has none, and before that the calls that wait. */
@@ -109,7 +116,7 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
   posthog = calls;
   // The account may have loaded before the server's settings did.
   const known = operatorId;
-  if (known !== null) calls.push((ready) => ready.identify(known));
+  if (known !== null) calls.push((ready) => identify(ready, known));
   const script = document.createElement("script");
   script.src = "/assets/posthog.js";
   script.type = "module";
@@ -124,7 +131,7 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
 /** Ties the visit to the operator once they sign in, and starts a new visitor at sign-out. */
 export function identifyOperator(id: string | null): void {
   if (id === operatorId) return;
-  withPostHog((ready) => (id === null ? ready.reset() : ready.identify(id)));
+  withPostHog((ready) => (id === null ? ready.reset() : identify(ready, id)));
   operatorId = id;
 }
 

@@ -115,6 +115,7 @@
                   "invite_invalid",
                   "invite_other_email",
                   "label_limit",
+                  "pin_limit",
                   "label_name_taken",
                   "last_owner",
                   "last_workspace",
@@ -1140,6 +1141,12 @@
                 "botsPausedAt": {
                   "type": ["string", "null"]
                 },
+                "pinnedDetails": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "active": {
                   "type": "boolean"
                 },
@@ -1179,6 +1186,7 @@
                 "botsPaused",
                 "botsPausedBy",
                 "botsPausedAt",
+                "pinnedDetails",
                 "active",
                 "readOnly",
                 "waiting",
@@ -1260,9 +1268,23 @@
           },
           "botsPausedAt": {
             "type": ["string", "null"]
+          },
+          "pinnedDetails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
-        "required": ["id", "name", "logoUrl", "botsPaused", "botsPausedBy", "botsPausedAt"]
+        "required": [
+          "id",
+          "name",
+          "logoUrl",
+          "botsPaused",
+          "botsPausedBy",
+          "botsPausedAt",
+          "pinnedDetails"
+        ]
       },
       "Conversation": {
         "type": "object",
@@ -21330,6 +21352,157 @@
           }
         },
         "operationId": "getWorkspaceContactFields"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/pinned-details": {
+      "put": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Pin a contact detail by its name, so the whole team sees it first, or unpin it. Any member can, up to 20 per workspace",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["name", "pinned"],
+                "example": {
+                  "name": "plan",
+                  "pinned": true
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pinned names, in the order they show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pinnedDetails": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": ["pinnedDetails"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "pin_limit: the workspace has 20 already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putWorkspacePinnedDetails"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imports": {

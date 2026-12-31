@@ -1,0 +1,1 @@
+ALTER TABLE "workspace" ADD COLUMN "pinned_details" text[] DEFAULT '{}'::text[] NOT NULL;

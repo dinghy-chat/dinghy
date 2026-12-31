@@ -130,11 +130,11 @@ describe("details and authors", () => {
     expect(
       detailRows({ plan: "pro", seats: 3, trial: false, note: null, site: "https://a.example/x" }),
     ).toEqual([
+      ["note", "null", null],
       ["plan", "pro", null],
       ["seats", "3", null],
-      ["trial", "false", null],
-      ["note", "null", null],
       ["site", "https://a.example/x", "https://a.example/x"],
+      ["trial", "false", null],
     ]);
     expect(detailRows(null)).toEqual([]);
   });

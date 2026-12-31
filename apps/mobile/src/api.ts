@@ -206,6 +206,14 @@ export class DinghyApi {
     });
   }
 
+  /** Puts a contact detail first for the whole team, or back among the others. */
+  pinDetail(name: string, pinned: boolean): Promise<{ pinnedDetails: string[] }> {
+    return this.call(this.workspace("/pinned-details"), {
+      method: "PUT",
+      body: JSON.stringify({ name, pinned }),
+    });
+  }
+
   updateName(name: string): Promise<unknown> {
     return this.call("/v1/auth/update-user", { method: "POST", body: JSON.stringify({ name }) });
   }

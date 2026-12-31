@@ -247,6 +247,7 @@ async function makeSource(): Promise<Source> {
   });
   await write("PATCH", "/alerts", { replyEmailDelayMinutes: 0 });
   await write("PUT", "/campaign-settings", { paused: true, gapHours: 6 });
+  await write("PUT", "/pinned-details", { name: "plan", pinned: true });
   const billing = (await (
     await write("POST", "/labels", { name: "Billing", color: "blue" })
   ).json()) as {
@@ -829,6 +830,11 @@ describe("a round trip onto a fresh install", () => {
     expect(before.dedupe).toHaveLength(1);
     expect(before.startedBy).toBe("team");
     expect(await pick(target)).toEqual(before);
+  });
+
+  test("the pinned details come along", async () => {
+    const [space] = await workspaceOf(target);
+    expect(space?.pinnedDetails).toEqual(["plan"]);
   });
 
   test("the campaigns come along paused, with their gap, as this install's members", async () => {

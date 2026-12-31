@@ -35,6 +35,7 @@ const paths = {
   chat: "M3 4h18v13H9l-6 4z",
   bookmark: "M6 3h12v18l-6-4-6 4z",
   x: "m6 6 12 12M18 6 6 18",
+  pin: "M8 3h8l-1.5 2v5l3.5 5H6l3.5-5V5z M12 15v6",
   tag: "M3 3h9l9 9-9 9-9-9z M7 7h.1",
   dots: "M5 12h.2m6 0h.2m6 0h.2",
   pause: "M8 4v16 M16 4v16",
@@ -77,7 +78,7 @@ export function Icon({
             ? "M5 4h14l3 10v6H2v-6z M4.7 13H9l1.5 3h3l1.5-3h4.3L17.5 6h-11z"
             : paths[name]
         }
-        fill={filled && name === "inbox" ? color : "none"}
+        fill={filled && (name === "inbox" || name === "pin") ? color : "none"}
         fillRule="evenodd"
         stroke={color}
         strokeWidth={filled ? 2.2 : 1.7}

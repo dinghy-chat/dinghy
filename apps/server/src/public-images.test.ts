@@ -155,6 +155,7 @@ describe("uploading a logo", () => {
       logoUrl,
       botsPaused: false,
       botsPausedBy: null,
+      pinnedDetails: [],
       botsPausedAt: null,
     });
 

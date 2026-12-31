@@ -844,6 +844,7 @@ describe("invites", () => {
         logoUrl: null,
         botsPaused: false,
         botsPausedBy: null,
+        pinnedDetails: [],
         botsPausedAt: null,
         active: true,
         readOnly: false,
