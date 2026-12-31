@@ -9735,9 +9735,31 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 .campaign-confirm {
   display: grid;
-  gap: 8px;
+  gap: 12px;
   font-size: 14px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
+}
+.campaign-confirm > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 16px;
+}
+.campaign-confirm dt {
+  color: var(--mute);
+}
+.campaign-confirm dd {
+  color: var(--text-strong);
+}
+.campaign-confirm ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+@media (max-width: 480px) {
+  .campaign-confirm > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }
 .campaign-editor .widget-preview,
 .campaign-editor .preview-body,

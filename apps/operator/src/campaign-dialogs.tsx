@@ -1,17 +1,19 @@
 /** @jsxImportSource react */
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { CAMPAIGN_NAME_MAX } from "../../../packages/widget/src/shared.ts";
 import type { CampaignDefinition, Member, OutboundStatusReason } from "./api.ts";
 import { definitionJson, deliveryMessages, upsertCode } from "./campaign-draft.ts";
 import { senderWords } from "./campaign-overview.tsx";
 import {
-  campaignSentence,
+  asLine,
   changedParts,
-  deliveryWords,
+  deliveryParts,
   goalWords,
   qualification,
-  rulesWords,
-  whoWords,
+  rulesParts,
+  showWords,
+  triggerWords,
+  whoLines,
 } from "./campaign-summary.ts";
 import { sendCode } from "./campaign-trigger.tsx";
 import { CodeBlock } from "./install.tsx";
@@ -119,6 +121,16 @@ export function TestDialog({
   );
 }
 
+/** One part of the campaign: its name, then what it does. */
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div>
+    <dt>{title}</dt>
+    <dd>{children}</dd>
+  </div>
+);
+
+const Lines = ({ lines }: { lines: string[] }) => lines.map((line) => <p key={line}>{line}</p>);
+
 export function GoLiveDialog({
   before,
   saver,
@@ -135,6 +147,9 @@ export function GoLiveDialog({
   onClose(): void;
 }) {
   const titleId = useId();
+  const { audience, trigger, presentation, rules } = definition;
+  const recipients =
+    trigger.type === "api" ? { who: t("campaignCodeRecipients"), rules: [] } : whoLines(audience);
   const senders = [
     ...new Set(
       deliveryMessages(definition).map(({ sender }) =>
@@ -156,17 +171,31 @@ export function GoLiveDialog({
               {t("campaignChanged", { parts: changedParts(before, definition) })}
             </p>
           )}
-          <strong>{t("overviewFrom", { sender: senders.join(", ") })}</strong>
-          <p className="note">{campaignSentence(definition)}</p>
-          <div className="campaign-confirm">
-            {definition.audience && definition.trigger.type !== "api" && (
-              <p>{whoWords(definition.audience)}</p>
-            )}
-            <p>{qualification(definition.trigger)}</p>
-            <p>{rulesWords(definition.rules)}</p>
-            <p>{deliveryWords(definition)}</p>
-            {definition.rules.goal && <p>{goalWords(definition.rules.goal)}</p>}
-          </div>
+          <dl className="campaign-confirm">
+            <Part title={t("campaignSender")}>{senders.join(", ")}</Part>
+            <Part title={t("stepWho")}>
+              <p>{recipients.who}</p>
+              {recipients.rules.length > 0 && (
+                <ul>
+                  {recipients.rules.map((rule) => (
+                    <li key={rule}>{rule}</li>
+                  ))}
+                </ul>
+              )}
+            </Part>
+            <Part title={t("stepWhen")}>
+              <p>{asLine(triggerWords(trigger))}</p>
+              <p className="hint">{qualification(trigger)}</p>
+            </Part>
+            <Part title={t("campaignShow")}>{asLine(showWords(presentation))}</Part>
+            <Part title={t("campaignRules")}>
+              <Lines lines={rulesParts(rules).map(asLine)} />
+            </Part>
+            <Part title={t("campaignDelivery")}>
+              <Lines lines={deliveryParts(definition).map(asLine)} />
+            </Part>
+            {rules.goal && <Part title={t("campaignGoal")}>{goalWords(rules.goal)}</Part>}
+          </dl>
           <p className="dialog-text">
             {t(before === null ? "campaignLiveText" : "campaignLiveNote")}
           </p>

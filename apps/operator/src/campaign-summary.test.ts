@@ -13,6 +13,7 @@ import {
   qualification,
   rulesWords,
   scheduleWords,
+  whoLines,
 } from "./campaign-summary.ts";
 import { freeKey, TEMPLATES } from "./campaign-templates.ts";
 import { countryName } from "./place.ts";
@@ -52,6 +53,30 @@ test("a condition reads as one line: a list, a yes, a count and a group", () => 
       ],
     }),
   ).toBe(`plan is pro and (country is ${countryName("FR")} or country is ${countryName("BE")})`);
+});
+
+test("the go live dialog gets each rule of an audience as a line of its own", () => {
+  expect(
+    whoLines({
+      all: [
+        { field: "firstSeenAt", op: "older_than", value: "2d" },
+        { not: { field: "firstSeenAt", op: "older_than", value: "7d" } },
+        { field: "attributes.hasChats", op: "eq", value: true },
+      ],
+    }),
+  ).toEqual({
+    who: "People who match 3 rules",
+    rules: [
+      "First visit was more than 2 days ago",
+      "First visit was not more than 7 days ago",
+      "hasChats is true",
+    ],
+  });
+  expect(whoLines({ field: "attributes.plan", op: "eq", value: "pro" })).toEqual({
+    who: "People whose plan is pro",
+    rules: [],
+  });
+  expect(whoLines(undefined)).toEqual({ who: "Everyone", rules: [] });
 });
 
 test("the list's sentence says who, when and how it shows, in plain words", () => {

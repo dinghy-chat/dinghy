@@ -3069,6 +3069,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   summaryFieldLastSeen: "last visit",
   summaryFieldEventCount: "{event} count",
   summaryFieldEventLastAt: "last {event}",
+  summaryOlderThan: "{field} was more than {duration} ago",
+  summaryNotOlderThan: "{field} was not more than {duration} ago",
   summaryWhoDid: "People who {did}",
   summaryWhoIs: "People whose {rule}",
   summaryWhoAll: "People who match {rules}",

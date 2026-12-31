@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- In Campaigns, **Go live** and **Apply live changes** list the sender, the audience, the timing, the rules and the delivery in labeled rows, with each audience rule on its own line. An age rule reads "First visit was more than 2 days ago".
+
 ## [0.111.0] - 2026-12-31
 
 ### Added
