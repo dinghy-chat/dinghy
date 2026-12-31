@@ -159,7 +159,6 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
     );
     await expect(page.getByText("East Pier")).toBeVisible();
     await expect(page.getByText("Harbor Coffee")).toBeHidden();
-    await page.waitForTimeout(400);
     // The report's own choices start over after the load.
     await page.getByRole("radio", { name: "Revenue" }).check();
     await page.getByRole("radio", { name: "7 days" }).check();
