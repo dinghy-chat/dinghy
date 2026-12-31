@@ -3,7 +3,7 @@ title: Dinghy blog: building a small live chat in the open
 nav: All posts
 description: Advice for small support teams and field notes from building open-source live chat.
 date: 2026-11-08
-updated: 2026-12-28
+updated: 2026-12-31
 order: 0
 ---
 
