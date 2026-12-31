@@ -58,6 +58,8 @@ If they leave before you answer, they can leave an email. Your reply goes to the
 
 On a phone, the open chat fills the screen.
 
+Once you install the widget, [run the launch checklist](/blog/test-live-chat-widget) to check that replies arrive without a reload and reach visitors who close the tab.
+
 ## What your team gets
 
 - One shared inbox for everyone. You see who has each chat and who's replying right now, so you can see when a teammate already has the chat open.

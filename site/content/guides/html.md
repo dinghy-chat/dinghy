@@ -60,6 +60,8 @@ The script is under 4 KB. The full chat loads when a visitor opens it, returns t
 3. In your Dinghy inbox, open that conversation and reply “Yes”.
 4. Check that “Yes” appears in the private window without a reload.
 
+Before launch, [test the widget on a phone and a second page](/blog/test-live-chat-widget). Check that the first visitor keeps the conversation when they change pages and the second visitor starts with an empty chat.
+
 No button? Open the browser's developer console. If `loader.js` failed, the address in the tag is wrong or a Content Security Policy blocks it. If the button shows but every message says "Not sent", add the exact address you're on to Allowed sites, `www` included. [Troubleshooting](/docs/troubleshooting#the-chat-widget) has more.
 
 Opening the file straight from your disk won't work. A `file://` page has no address to put in Allowed sites. Serve it from a local server and add that address, like `http://localhost:8000`.
