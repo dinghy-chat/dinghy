@@ -109,28 +109,65 @@ export type DetailRow = {
   signed: boolean;
   /** The site's own ID for a signed-in visitor. */
   userId: boolean;
+  pinned: boolean;
 };
 
-function rows(values: Record<string, unknown> | null, signed: boolean): DetailRow[] {
+function rows(
+  values: Record<string, unknown> | null,
+  signed: boolean,
+  pins: string[],
+): DetailRow[] {
   return Object.entries(values ?? {})
     .filter(([, value]) => value !== null && value !== undefined && value !== "")
-    .map(([key, value]) => {
-      const text = typeof value === "string" ? value : JSON.stringify(value);
-      return { key, value: text, link: signed ? webLink(value) : null, signed, userId: false };
-    });
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => ({
+      key,
+      value: typeof value === "string" ? value : JSON.stringify(value),
+      link: signed ? webLink(value) : null,
+      signed,
+      userId: false,
+      pinned: pins.includes(key),
+    }));
 }
 
-/** The site's user ID, then the signed attributes, then the page's unsigned context. */
-export function detailRows(contact: {
-  userId: string | null;
-  attributes: Record<string, unknown> | null;
-  pageContext: Record<string, unknown> | null;
-}): DetailRow[] {
+/**
+ * The site's user ID, then the details the team pinned, in its order, then the other signed
+ * attributes and the page's unsigned context, each from A to Z.
+ */
+export function detailRows(
+  contact: {
+    userId: string | null;
+    attributes: Record<string, unknown> | null;
+    pageContext: Record<string, unknown> | null;
+  },
+  pins: string[],
+): DetailRow[] {
   const id: DetailRow[] =
     contact.userId === null
       ? []
-      : [{ key: "userId", value: contact.userId, link: null, signed: true, userId: true }];
-  return [...id, ...rows(contact.attributes, true), ...rows(contact.pageContext, false)];
+      : [
+          {
+            key: "userId",
+            value: contact.userId,
+            link: null,
+            signed: true,
+            userId: true,
+            pinned: false,
+          },
+        ];
+  const others = [
+    ...rows(contact.attributes, true, pins),
+    ...rows(contact.pageContext, false, pins),
+  ];
+  const pinned = others
+    .filter((row) => row.pinned)
+    .sort((a, b) => pins.indexOf(a.key) - pins.indexOf(b.key));
+  return [...id, ...pinned, ...others.filter((row) => !row.pinned)];
+}
+
+/** The rows a short list shows: the first `count`, or up to the last pinned one when that is more. */
+export function firstRows(rows: DetailRow[], count: number): DetailRow[] {
+  return rows.slice(0, Math.max(count, rows.findLastIndex((row) => row.pinned) + 1));
 }
 
 /** A name such as "id", "orgId" or "account_id", whose value someone may paste elsewhere. */

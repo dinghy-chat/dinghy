@@ -1584,6 +1584,7 @@ export function ThreadScreen({
           onOpenConversation={openOther}
           onRetry={() => setContactRequest((value) => value + 1)}
           palette={palette}
+          pinnedDetails={workspace?.pinnedDetails ?? []}
         />
       </Sheet>
       <OtherConversationsSheet

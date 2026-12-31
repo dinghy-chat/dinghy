@@ -18,6 +18,8 @@ export type Workspace = {
   suspended: boolean;
   botsPaused?: boolean;
   botsPausedBy?: string | null;
+  /** The contact details the team put first, in order. A server before pins sends none. */
+  pinnedDetails?: string[];
   trial?: { endsAt?: string; emailsWaitUntil: string | null };
   /** This operator is the workspace's only owner. */
   soleOwner: boolean;

@@ -55,6 +55,8 @@ const TABLET_SIDE = 600;
 const TWO_PANES_WIDTH = 840;
 const LIST_PANE_WIDTH = 380;
 // Each screen draws its own header.
+/** One list, so a workspace with no pins does not sort a contact's details on every render. */
+const NO_PINS: string[] = [];
 const HIDDEN_HEADER = { hidden: true } as const;
 
 export function SignedInApp({
@@ -384,6 +386,24 @@ export function SignedInApp({
     }
   };
 
+  const pinDetail = async (name: string, pinned: boolean) => {
+    const workspaceId = session.workspace.id;
+    try {
+      const { pinnedDetails } = await api.pinDetail(name, pinned);
+      setMe(
+        (current) =>
+          current && {
+            ...current,
+            workspaces: current.workspaces.map((one) =>
+              one.workspaceId === workspaceId ? { ...one, pinnedDetails } : one,
+            ),
+          },
+      );
+    } catch (failure) {
+      await handleFailure(failure);
+    }
+  };
+
   const pickWorkspace = (workspaceId: string) => {
     const picked = me?.workspaces.find((item) => item.workspaceId === workspaceId);
     if (picked && picked.workspaceId !== session.workspace.id) setArriving(picked);
@@ -618,6 +638,12 @@ export function SignedInApp({
                 onQuery={setContactsQuery}
                 readOnly={!canWrite}
                 onOpenConversation={(id) => openById(id)}
+                onPin={
+                  canWrite && workspace.pinnedDetails
+                    ? (name, pinned) => void pinDetail(name, pinned)
+                    : null
+                }
+                pinnedDetails={workspace?.pinnedDetails ?? NO_PINS}
               />
             </TabPane>
             <TabPane isShown={page === "visitors"} key={`visitors-${session.workspace.id}`}>

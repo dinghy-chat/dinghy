@@ -16,7 +16,6 @@ import { t } from "../../operator/src/text.ts";
 import { elapsedLabel, visitorName } from "./common";
 import {
   type DetailRow,
-  detailRows,
   isIdName,
   type PageRun,
   pageName,
@@ -256,22 +255,29 @@ export function ShowAll({
   );
 }
 
+/** Pins a contact detail for the whole team, or unpins it. */
+export type PinDetail = (name: string, pinned: boolean) => void;
+
 /** Every page or every detail, on its own screen over the contact, with nothing cut. */
 export function FullList({
   contact,
   copy,
+  details,
   kind,
   onBack,
+  onPin,
   palette,
 }: {
   contact: ContactDetail;
   copy(value: string): void;
+  details: DetailRow[];
   kind: "pages" | "details";
   onBack(): void;
+  onPin: PinDetail | null;
   palette: Palette;
 }) {
   useHardwareBack(onBack);
-  const rows = kind === "details" ? detailRows(contact) : [];
+  const rows = kind === "details" ? details : [];
   const unsigned = rows.some((row) => !row.signed);
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: palette.paper }]}>
@@ -340,6 +346,24 @@ export function FullList({
                       {row.value}
                     </Text>
                   </View>
+                  {onPin !== null && !row.userId && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t(row.pinned ? "detailUnpin" : "detailPin", {
+                        name: key,
+                      })}
+                      accessibilityState={{ selected: row.pinned }}
+                      onPress={() => onPin(row.key, !row.pinned)}
+                      style={({ pressed }) => [s.copyButton, { opacity: pressed ? 0.5 : 1 }]}
+                    >
+                      <Icon
+                        name="pin"
+                        size={17}
+                        filled={row.pinned}
+                        color={row.pinned ? palette.ink : palette.sub}
+                      />
+                    </Pressable>
+                  )}
                   <CopyButton
                     label={t("copyValue", { name: key })}
                     onPress={() => copy(row.value)}

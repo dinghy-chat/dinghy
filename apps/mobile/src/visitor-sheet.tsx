@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { plural, t } from "../../operator/src/text.ts";
 import { Harbor } from "../Harbor";
 import type { DinghyApi } from "./api";
 import { Avatar, SheetCloseButton } from "./common";
-import { conversationPreview, countryName } from "./contact-logic";
+import { conversationPreview, countryName, firstRows } from "./contact-logic";
 import { CopiedToast, useCopy } from "./contact-parts";
 import { ConversationList, otherConversations } from "./contact-view";
 import { fonts } from "./fonts";
@@ -13,6 +14,9 @@ import type { Conversation, Member } from "./types";
 import { type VisitorSection, visitorAttributes, visitorText } from "./visitor-details";
 
 type ContactDetail = Awaited<ReturnType<DinghyApi["contact"]>>;
+
+/** Attributes that show before "Show all", so the activity and the note stay within reach. */
+const ATTRIBUTES_FIRST = 8;
 
 export function VisitorDetails({
   conversation,
@@ -25,6 +29,7 @@ export function VisitorDetails({
   onOpenConversation,
   onRetry,
   palette,
+  pinnedDetails,
 }: {
   conversation: Conversation;
   detail: ContactDetail | null;
@@ -36,7 +41,9 @@ export function VisitorDetails({
   onOpenConversation(conversationId: string): void;
   onRetry(): void;
   palette: Palette;
+  pinnedDetails: string[];
 }) {
+  const [showsAll, setShowsAll] = useState(false);
   const visitorId = conversation.visitor.id;
   const { copy, copied } = useCopy();
   const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
@@ -65,7 +72,8 @@ export function VisitorDetails({
     [t("mobileLastPage"), detail?.lastPage],
     [t("contactConversations"), detail?.conversationCount.toString()],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]));
-  const attributes = visitorAttributes(detail?.attributes ?? null);
+  const attributes = visitorAttributes(detail?.attributes ?? null, pinnedDetails);
+  const first = firstRows(attributes, ATTRIBUTES_FIRST);
   const sections: VisitorSection[] = [
     {
       title: t("mobileVisitorConversation"),
@@ -75,7 +83,11 @@ export function VisitorDetails({
       ],
     },
   ];
-  if (attributes.length) sections.push({ title: t("contactDataAttributes"), rows: attributes });
+  if (attributes.length)
+    sections.push({
+      title: t("contactDataAttributes"),
+      rows: attributes.map(({ key, value }) => [key, value]),
+    });
   if (activity.length) sections.push({ title: t("mobileVisitorActivity"), rows: activity });
   const others = detail ? otherConversations(detail, conversation.id) : [];
   const share = () => {
@@ -160,36 +172,57 @@ export function VisitorDetails({
         ) : (
           !email && <Text style={[s.email, { color: palette.sub }]}>{t("mobileNoEmail")}</Text>
         )}
-        {sections.map(({ title, rows }) => (
-          <View key={title}>
-            <Text accessibilityRole="header" style={[s.title, { color: palette.ink }]}>
-              {title}
-            </Text>
-            <View style={[s.group, { backgroundColor: palette.wash }]}>
-              {rows.map(([key, value], index) => (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${key}, ${value}`}
-                  accessibilityHint={t("copyValue", { name: key })}
-                  onPress={() => copy(value)}
-                  style={({ pressed }) => [
-                    s.row,
-                    index > 0 && {
-                      borderTopWidth: StyleSheet.hairlineWidth,
-                      borderTopColor: palette.line,
-                    },
-                    pressed && s.pressed,
-                  ]}
-                >
-                  <Text style={[s.key, { color: palette.sub }]}>{key}</Text>
-                  <Text style={[s.value, { color: palette.ink }]}>{value}</Text>
-                  <Icon name="copy" size={15} color={palette.sub} />
-                </Pressable>
-              ))}
+        {sections.map(({ title, rows }) => {
+          const isCut = title === t("contactDataAttributes") && first.length < rows.length;
+          return (
+            <View key={title}>
+              <Text accessibilityRole="header" style={[s.title, { color: palette.ink }]}>
+                {title}
+              </Text>
+              <View style={[s.group, { backgroundColor: palette.wash }]}>
+                {(isCut && !showsAll ? rows.slice(0, first.length) : rows).map(
+                  ([key, value], index) => (
+                    <Pressable
+                      key={key}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${key}, ${value}`}
+                      accessibilityHint={t("copyValue", { name: key })}
+                      onPress={() => copy(value)}
+                      style={({ pressed }) => [
+                        s.row,
+                        index > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: palette.line,
+                        },
+                        pressed && s.pressed,
+                      ]}
+                    >
+                      <Text style={[s.key, { color: palette.sub }]}>{key}</Text>
+                      <Text style={[s.value, { color: palette.ink }]}>{value}</Text>
+                      <Icon name="copy" size={15} color={palette.sub} />
+                    </Pressable>
+                  ),
+                )}
+                {isCut && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showsAll }}
+                    onPress={() => setShowsAll(!showsAll)}
+                    style={({ pressed }) => [
+                      s.row,
+                      { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line },
+                      pressed && s.pressed,
+                    ]}
+                  >
+                    <Text style={[s.showAll, { color: palette.blue }]}>
+                      {showsAll ? t("pagesFewer") : t("pagesAll", { count: rows.length })}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
         {detail?.note && (
           <View style={[s.note, { backgroundColor: palette.note }]}>
             <Text style={{ fontFamily: fonts.semibold, color: palette.noteInk }}>
@@ -271,6 +304,7 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 9, minHeight: 44, paddingVertical: 10 },
   key: { flex: 1, fontFamily: fonts.body, fontSize: 14, lineHeight: 19 },
   value: { flex: 1.75, fontFamily: fonts.medium, fontSize: 15, lineHeight: 20, textAlign: "right" },
+  showAll: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20 },
   note: { marginTop: 18, padding: 14, gap: 6, borderRadius: 16 },
   feedback: { paddingVertical: 12 },
   retry: { minHeight: 44, justifyContent: "center" },

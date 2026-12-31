@@ -1,15 +1,19 @@
 import { plural, t } from "../../operator/src/text.ts";
-import { detailRows } from "./contact-logic";
+import { type DetailRow, detailRows } from "./contact-logic";
 
 export type VisitorSection = { title: string; rows: [string, string][] };
 
-export function visitorAttributes(attributes: Record<string, unknown> | null): [string, string][] {
-  return detailRows({ attributes, userId: null, pageContext: null })
-    .filter(({ key }) => key !== "company" && key !== "avatarPath")
-    .map(({ key, value }) => [key, value]);
+/** The signed attributes that the sheet does not already show as the company or the picture. */
+export function visitorAttributes(
+  attributes: Record<string, unknown> | null,
+  pins: string[],
+): DetailRow[] {
+  return detailRows({ attributes, userId: null, pageContext: null }, pins).filter(
+    ({ key }) => key !== "company" && key !== "avatarPath",
+  );
 }
 
-/** Share only what the sheet shows, without internal IDs or the rest of the contact record. */
+/** Share only what the sheet can show, without internal IDs or the rest of the contact record. */
 export function visitorText(
   name: string,
   email: string | null,

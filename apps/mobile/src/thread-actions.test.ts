@@ -13,26 +13,31 @@ test("saving requires changed text and the same original message", () => {
 });
 
 test("visitor attributes keep false, zero, nested data and full links for copying", () => {
+  const pairs = (attributes: Record<string, unknown> | null, pins: string[]) =>
+    visitorAttributes(attributes, pins).map(({ key, value }) => [key, value]);
   expect(
-    visitorAttributes({
-      company: "Dinghy",
-      avatarPath: "/private",
-      plan: "solo",
-      count: 0,
-      active: false,
-      site: "https://example.org/account?view=full",
-      limits: { days: 7 },
-      tags: ["one", "two"],
-    }),
+    pairs(
+      {
+        company: "Dinghy",
+        avatarPath: "/private",
+        plan: "solo",
+        count: 0,
+        active: false,
+        site: "https://example.org/account?view=full",
+        limits: { days: 7 },
+        tags: ["one", "two"],
+      },
+      ["plan"],
+    ),
   ).toEqual([
     ["plan", "solo"],
-    ["count", "0"],
     ["active", "false"],
-    ["site", "https://example.org/account?view=full"],
+    ["count", "0"],
     ["limits", '{"days":7}'],
+    ["site", "https://example.org/account?view=full"],
     ["tags", '["one","two"]'],
   ]);
-  expect(visitorAttributes(null)).toEqual([]);
+  expect(pairs(null, [])).toEqual([]);
 });
 
 test("the share text includes each visible section, note and other chat summary", () => {

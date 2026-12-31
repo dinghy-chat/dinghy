@@ -27,7 +27,7 @@ import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
 import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
-import { conversationPreview, countryName, detailRows, pageRuns } from "./contact-logic";
+import { conversationPreview, countryName, detailRows, firstRows, pageRuns } from "./contact-logic";
 import { ContactMessageSheet } from "./contact-message";
 import {
   CompactBar,
@@ -35,6 +35,7 @@ import {
   DetailLine,
   FullList,
   PageLine,
+  type PinDetail,
   ShowAll,
   useCopy,
 } from "./contact-parts";
@@ -381,14 +382,18 @@ export function ContactView({
   contactId,
   onBack,
   onOpenConversation,
+  onPin,
   palette,
+  pinnedDetails,
   readOnly,
 }: {
   api: ContactsApi;
   contactId: string;
   onBack(): void;
   onOpenConversation(id: string): void;
+  onPin: PinDetail | null;
   palette: Palette;
+  pinnedDetails: string[];
   readOnly: boolean;
 }) {
   const [contact, setContact] = useState<ContactDetail | null>(null);
@@ -432,7 +437,11 @@ export function ContactView({
   }, [api, contactId, reload]);
 
   const runs = useMemo(() => pageRuns(contact?.pages ?? []), [contact?.pages]);
-  const details = useMemo(() => (contact === null ? [] : detailRows(contact)), [contact]);
+  const details = useMemo(
+    () => (contact === null ? [] : detailRows(contact, pinnedDetails)),
+    [contact, pinnedDetails],
+  );
+  const firstDetails = firstRows(details, DETAILS_FIRST);
 
   function openFull(kind: "pages" | "details") {
     Keyboard.dismiss();
@@ -812,7 +821,7 @@ export function ContactView({
             <View style={s.section}>
               <Text style={[s.sectionTitle, { color: palette.ink }]}>{t("contactDetails")}</Text>
               <View style={[s.card, { borderColor: palette.line }]}>
-                {details.slice(0, DETAILS_FIRST).map((row, index) => (
+                {firstDetails.map((row, index) => (
                   <View
                     key={`${row.signed} ${row.userId} ${row.key}`}
                     style={
@@ -827,7 +836,7 @@ export function ContactView({
                 ))}
                 <ShowAll
                   label={
-                    details.length > DETAILS_FIRST
+                    details.length > firstDetails.length
                       ? t("mobileDetailsShowAll", { count: details.length })
                       : t("mobileDetailsShowFull")
                   }
@@ -843,8 +852,10 @@ export function ContactView({
         <FullList
           contact={contact}
           copy={copy}
+          details={details}
           kind={full}
           onBack={() => setFull(null)}
+          onPin={onPin}
           palette={palette}
         />
       )}
