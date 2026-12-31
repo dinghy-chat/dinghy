@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- The blog has a [checklist for testing a live chat widget before launch](https://dinghy.chat/blog/test-live-chat-widget) with two browsers and a phone.
+
 ### Fixed
 
 - Dinghy Cloud's Telegram notice for a new signup says that the free trial has not started yet. It said that the signup waits for payment, which is now true only for an account with no free trial left.
