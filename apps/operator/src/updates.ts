@@ -32,6 +32,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "campaign-go-live-summary",
+    date: "2026-12-31",
+    kind: "improvement",
+    title: "Check a campaign line by line before it goes live",
+    text: "Go live now lists who gets the campaign, when it sends, how it shows and its rules in labeled rows. Each audience rule has its own line.",
+    docs: "operator-guide#send-campaigns",
+    opens: { view: "campaigns" },
+  },
+  {
     id: "edit-read-replies",
     date: "2026-12-31",
     kind: "improvement",

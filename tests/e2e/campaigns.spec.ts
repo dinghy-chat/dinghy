@@ -79,7 +79,13 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
 
   await page.getByRole("button", { name: "Go live" }).click();
   const goLive = page.getByRole("dialog", { name: "Go live with Pro welcome?" });
-  await expect(goLive).toContainText("Recipients your code selects, when your code sends it");
+  const part = (name: string) =>
+    goLive.locator("dl > div").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(part("Who gets it").getByRole("definition")).toHaveText(
+    "Recipients your code selects",
+  );
+  await expect(part("When it sends")).toContainText("When your code sends it");
+  await expect(part("Rules").getByRole("paragraph")).toHaveText(["Once per person", "Any time"]);
   await goLive.getByRole("button", { name: "Go live" }).click();
   await expect(page.getByText("Campaign live.")).toBeVisible();
   await expect(page.locator(".campaign-title .chip")).toHaveText("Live");
