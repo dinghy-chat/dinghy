@@ -36,13 +36,14 @@ The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of
   keywords:
     "live chat,support,helpdesk,customer service,inbox,website chat,chat widget,crm,messaging",
   /** What changed since the version people have now. Google Play takes the same text, up to 500. */
-  whatsNew: `• See reply counts as you switch workspaces. Sort chats by longest wait.
+  whatsNew: `• Pin a contact's details, such as the plan, so your team sees them first.
+• Edit a reply after the visitor reads it in chat.
+• See reply counts as you switch workspaces. Sort chats by longest wait.
 • Search help articles and tap quotes to read the original.
-• See who replied by email. Check an edited suggestion if a new message arrives.
+• See who replied by email.
 • See ratings and site traffic. Open the chats behind each count.
 • Invite teammates. Cancel a request to remove two-step sign-in.
-• Enter sign-in codes on a number pad. Old alerts clear at sign-in.
-• Reply from an Android alert when the app is closed.`,
+• Enter sign-in codes on a number pad.`,
   supportUrl: "https://dinghy.chat/support",
   marketingUrl: "https://dinghy.chat",
   privacyPolicyUrl: "https://dinghy.chat/privacy",

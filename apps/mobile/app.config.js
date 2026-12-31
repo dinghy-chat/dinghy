@@ -20,7 +20,7 @@ module.exports = {
   icon: "./assets/icon.png",
   slug: "dinghy-operator",
   scheme: "dinghy",
-  version: "1.3.0",
+  version: "1.4.0",
   userInterfaceStyle: "automatic",
   ios: {
     buildNumber: String(BUILD_NUMBER),
