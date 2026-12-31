@@ -42,6 +42,17 @@ async function noticeFor(tx: Transaction, event: CloudNotice): Promise<Notice | 
       fields: [named, ["Limit", `${TRIAL_VISITOR_EMAILS_PER_DAY} emails to visitors a day`]],
     };
   }
+  if (event.kind === "emails_restricted") {
+    return {
+      title: "🚫 A workspace's emails are limited",
+      fields: [
+        named,
+        ["Addresses that bounced", String(event.bounced)],
+        ["Spam reports", String(event.complained)],
+        ["To lift it", `chat allow-emails ${workspaceId}`],
+      ],
+    };
+  }
   const [joined] = await tx
     .select({ email: operator.email, role: workspaceMember.role })
     .from(workspaceMember)

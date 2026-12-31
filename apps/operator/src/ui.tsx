@@ -53,6 +53,9 @@ const BY_CODE: Record<string, TextId> = {
   wrong_language: "wrongLanguage",
   help_name_taken: "helpNameTaken",
   update_check_failed: "updateFailed",
+  sender_domain_taken: "senderDomainTaken",
+  sender_domain_invalid: "senderDomainInvalid",
+  sender_unavailable: "senderUnavailable",
   label_limit: "labelLimit",
   label_name_taken: "labelNameTaken",
   // Only the public demo answers this. See demo-api.ts.

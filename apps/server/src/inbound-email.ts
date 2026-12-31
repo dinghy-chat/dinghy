@@ -8,7 +8,14 @@ import type { App } from "./app.ts";
 import type { WhoCanTake } from "./automations.ts";
 import { asUuid } from "./chat-link.ts";
 import { appendVisitorReply, recheckCampaigns } from "./contact-checks.ts";
-import { conversation, replyAddress, visitor, widgetSettings, workspace } from "./db/schema.ts";
+import {
+  conversation,
+  replyAddress,
+  senderAddress,
+  visitor,
+  widgetSettings,
+  workspace,
+} from "./db/schema.ts";
 import {
   type Database,
   type Transaction,
@@ -638,6 +645,14 @@ async function receiveNew(
   // An alert to the team's own mailbox must not start a chat with itself.
   if (from.address === options.ownAddress || !VisitorEmail.safeParse(from.address).success)
     return { status: 200 };
+  // Nor an email to a visitor that came back through the team's forwarding.
+  const isOwnSender = await withWorkspace(options.db, workspaceId, (tx) =>
+    tx.$count(
+      senderAddress,
+      and(eq(senderAddress.workspaceId, workspaceId), eq(senderAddress.address, from.address)),
+    ),
+  );
+  if (isOwnSender > 0) return { status: 200 };
   const { rateLimit } = options;
   const wait =
     (await rateLimit.hit(

@@ -19,6 +19,8 @@ const EVENT_TEXT: Record<AuditEntry["event"], TextId> = {
   "signing_secret.rotated": "historySecret",
   "email_inbox.created": "historyEmailOn",
   "email_inbox.deleted": "historyEmailOff",
+  "sender_address.created": "historySenderOn",
+  "sender_address.deleted": "historySenderOff",
   "api_key.created": "historyKeyCreated",
   "api_key.updated": "historyKeyChanged",
   "api_key.revoked": "historyKeyRevoked",

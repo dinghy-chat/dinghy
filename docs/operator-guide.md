@@ -415,15 +415,35 @@ Forward your support email to Dinghy to answer it alongside chats. Your server m
 3. Set your mail provider to forward mail from your support address, such as `support@example.com`, to the address you copied. If Gmail asks you to confirm forwarding, look for the code in your Dinghy inbox.
 4. Send an email to your support address from another account, and check that it shows in the inbox.
 
-The first email from a sender starts a conversation. Later emails from that address continue it or reopen it. Attachments appear first, with the same file rules as in chat. Dinghy puts the subject above the text unless the email is a reply. Your replies come from your Dinghy server's address, not from your support address.
+The first email from a sender starts a conversation. Later emails from that address continue it or reopen it. Attachments appear first, with the same file rules as in chat. Dinghy puts the subject above the text unless the email is a reply. Your replies come from your [sender address](#sender-address) if you set one up, and otherwise from your Dinghy server's address.
 
 Senders can put any address in an email, so Dinghy creates a separate contact for each sender. The side panel shows other contacts with the same email address. You can change the contact's name but not the email address, because your replies go there. Blocking a sender stops their emails. Dinghy skips automatic replies, including out-of-office messages. Each hour, the support address accepts up to 20 emails per sender and 300 in total. Dinghy doesn't filter spam, so use a mailbox that does.
 
 **Turn off** permanently disables the forwarding address. If you turn support email back on, update your forwarding rule with the new address. People can still reply to emails you've sent.
 
+### Sender address
+
+Emails to visitors come from Dinghy's address until you set up your own. With one, replies, transcripts and campaigns come from an address such as `support@chat.example.com`. Answers still arrive in your Dinghy inbox. It's on every plan of Dinghy Cloud. If you host Dinghy yourself, see [Sender addresses](self-hosting.md#sender-addresses).
+
+1. In **Settings > Workspace**, under **Sender address**, enter the email address and the name visitors see. Owners and admins see this section.
+2. Select **Get DNS records**.
+3. Add the 3 records where you manage your domain's DNS. Copy each name and value as shown. If your DNS provider adds the domain by itself, leave the domain out of the name.
+4. Close the page if you like. Dinghy checks every 5 minutes for 7 days, and emails you when the address is ready. After 7 days, select **Check now**.
+5. Select **Send me a test** to see an email from the address.
+
+**Subdomain or main domain.** Both work. We suggest a subdomain, such as `chat.example.com`, because mail providers rate each domain that sends email. If visitors report your chat emails as spam, a subdomain keeps most of that away from the email you send from `example.com`. The records don't change how your domain receives email.
+
+The address only sends. An answer to an email goes to Dinghy, but a new email to `support@chat.example.com` arrives only if you have a mailbox there.
+
+If a DNS record goes missing, Dinghy notices within about a day. It emails the owners, and your emails come from Dinghy's address until the record is back.
+
+If too many emails bounce or are reported as spam, your emails come from Dinghy's address, and Dinghy sends only answers to people who wrote to you. The owners get an email. This happens when 10 addresses bounce in 7 days, if they are at least 5% of your emails, or with 2 spam reports, if they are at least 0.1%. Contact support to lift it.
+
+You can have 1 sender address. To change the address or the name, select **Remove address** and set it up again. The new setup has new DNS records.
+
 ### History
 
-**Settings > History** lists who changed what in the workspace, newest first. Only owners see it. It covers members who joined, left or got another role, invites, two-step sign-in that a teammate reset, the workspace's name, the allowed sites, the signing secret, the support email address, API keys, webhooks and exports. Each line has the date and the person or the API key.
+**Settings > History** lists who changed what in the workspace, newest first. Only owners see it. It covers members who joined, left or got another role, invites, two-step sign-in that a teammate reset, the workspace's name, the allowed sites, the signing secret, the support email address, the sender address, API keys, webhooks and exports. Each line has the date and the person or the API key.
 
 History starts with the version that added it, so earlier changes aren't listed. Workspace exports leave it out.
 
@@ -464,6 +484,7 @@ If your tool's user IDs are the ones your app signs in for [signed-in users](add
 - **Logo**: it shows in the workspace menu and at the top of the chat. Use a square PNG, JPEG or WebP of up to 2 MB. It saves as soon as you pick it.
 - **Plan and usage**, on Dinghy Cloud. When the cloud takes payments, an owner finds it in **Settings > Billing** instead. See [Plan and usage](#plan-and-usage).
 - **Support email**: an address that turns email into conversations. See [Support email](#support-email).
+- **Sender address**: your own address for emails to visitors. See [Sender address](#sender-address).
 - **Usage reports**, for owners of the first self-hosted workspace. Preview the [daily report](self-hosting.md#usage-reports) or turn sharing on or off.
 - **Version**, for owners on a self-hosted server: the version it runs, and **Check for updates**. See [Upgrading](self-hosting.md#upgrading).
 - **Blocked visitors**, once someone is blocked, with **Unblock** for each one.

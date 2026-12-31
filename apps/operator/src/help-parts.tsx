@@ -84,16 +84,20 @@ export function toolAt(url: string) {
 type Domain = NonNullable<HelpCenterSettings["domain"]>;
 
 /** A DNS record to add, with its name and value to copy, and whether the last check found it. */
-function DnsRecordCard({
+export function DnsRecordCard({
   record,
+  priority = null,
   isFound,
 }: {
-  record: Domain["records"][number];
+  record: { type: string; name: string; value: string };
+  /** Only for an MX record. */
+  priority?: number | null;
   isFound: boolean | null;
 }) {
   const rows = [
     { name: t("helpDnsName"), value: record.name },
     { name: t("helpDnsValue"), value: record.value },
+    ...(priority === null ? [] : [{ name: t("dnsPriority"), value: String(priority) }]),
   ];
   return (
     <div className="help-record">

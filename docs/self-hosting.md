@@ -135,6 +135,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `BACKUP_HEARTBEAT_URL` | An address that `chat backup` pings after each backup that worked, such as a [healthchecks.io](https://healthchecks.io) check, so a monitor tells you when a night has none. Optional |
 | `INBOUND_EMAIL_DOMAIN`, `INBOUND_EMAIL_SECRET` | Let visitors answer reply emails and transcripts by email. Optional. The domain needs a receiver: this secret, the Shipmail settings, or both. See [Replies by email](replies-by-email.md) |
 | `SHIPMAIL_API_KEY`, `SHIPMAIL_WEBHOOK_SECRET`, `SHIPMAIL_MAILBOX_ID` | Receive those answers through a Shipmail webhook. Optional, and set all three or none. See [Replies by email](replies-by-email.md) |
+| `SHIPMAIL_SENDER_API_KEY`, `SHIPMAIL_SENDER_WEBHOOK_SECRET` | Let each team send its emails to visitors from its own domain, through Shipmail. Optional, and set both or none. See [Sender addresses](#sender-addresses) |
 | `HELP_DOMAIN` | A domain whose every subdomain reaches this server, such as `help.example.com`. Optional. Each [help center](help-center.md#your-own-server) then has an address such as `acme.help.example.com`. Without it, a help center is at `PUBLIC_URL/help/acme`, or on the team's own domain |
 | `UPLOADS_ORIGIN` | A separate origin for images and files that visitors and operators send, such as `https://files.example.com`. Optional. See below. `IMAGES_ORIGIN`, its old name, still works |
 | `TRUSTED_PROXY_HOPS` | See below |
@@ -175,6 +176,32 @@ Image and file links then use that origin, with the same short-lived signed URLs
 ### Replies by email
 
 Visitors can answer a reply email or a transcript from their mail app, and you can forward your support email to Dinghy. Both need `SMTP_URL` and a receiver for the mail that comes in. [Replies by email](replies-by-email.md) has the setup with Cloudflare or Shipmail.
+
+### Sender addresses
+
+Emails to visitors come from `MAIL_FROM`. If one team uses your server, set `MAIL_FROM` to your support address, and you need nothing from this section.
+
+If several teams share the server, each one can send from its own domain. An owner or admin sets it up in **Settings > Workspace > Sender address**. See [Sender address](operator-guide.md#sender-address). Shipmail sends these emails and checks each domain's DNS records. This needs `SMTP_URL`, `MAIL_FROM` and `INBOUND_EMAIL_DOMAIN`, because visitors' answers come in through your [reply addresses](replies-by-email.md).
+
+1. In [Shipmail](https://shipmail.to), create an organization only for this. Dinghy adds the teams' domains to it and deletes them again, so keep your own domains in another one. The organization needs a paid plan.
+2. As an owner or admin of the organization, create an API key with the scopes `domains:read`, `domains:write`, `mailboxes:write` and `messages:send`. The key is `SHIPMAIL_SENDER_API_KEY`.
+3. Create a second API key with the scope `webhooks:write`, to create the webhook. Delete it once the webhook exists. In the command below, `SETUP_KEY` is that second key and `PUBLIC_URL` is the address of your Dinghy server, as in `.env`:
+
+```sh
+SETUP_KEY=sm_live_...
+PUBLIC_URL=https://chat.example.com
+curl -X POST https://shipmail.to/api/v1/webhooks \
+  -H "Authorization: Bearer $SETUP_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"url\":\"$PUBLIC_URL/v1/sender-events/shipmail\",\"events\":[\"message.bounced\",\"message.complained\"]}"
+```
+
+4. Copy the `secret` from the answer into `SHIPMAIL_SENDER_WEBHOOK_SECRET`. Shipmail shows it only this once.
+5. Add both settings to `.env`, then run `docker compose up -d --wait`.
+
+All the teams send through one Shipmail organization, so Dinghy limits a team whose emails cause problems. It counts the emails from a team's own address over 7 days. The limits start at 10 addresses that bounced, if they are at least 5% of the emails, or at 2 spam reports, if they are at least 0.1%. The team's emails then come from `MAIL_FROM`, and only answers to people who wrote go out. The owners get an email. After you have talked to the team, lift the limits with `chat allow-emails <workspace-id>`.
+
+If Shipmail refuses an email or stays down, Dinghy sends the email from `MAIL_FROM`. Shipmail takes 100 emails a minute for the whole server. Past that, emails wait for their turn, for up to an hour, and then go from `MAIL_FROM`.
 
 ## Behind your own reverse proxy
 
@@ -268,6 +295,7 @@ To grow, run more `web` instances behind one load balancer, and one or more `wor
 | Import a workspace | `docker compose cp -a export.tar app:/tmp/export.tar`, then `docker compose exec app chat import /tmp/export.tar` |
 | Suspend a workspace | `docker compose run --rm migrate chat suspend <workspace-id> [reason]` |
 | Lift a suspension | `docker compose run --rm migrate chat unsuspend <workspace-id>` |
+| Lift the limits on a workspace's emails | `docker compose run --rm migrate chat allow-emails <workspace-id>` |
 | Fill a workspace with demo data | `docker compose run --rm -T migrate chat demo <workspace-id> --yes` |
 
 `chat workspaces` prints each workspace's ID, public key, state and name. The state is `active`, `suspended`, `read_only`, `waiting_payment` or `waiting_cloud`, the last three only on Dinghy Cloud. `chat setup` also prints the ID of the workspace it creates.
@@ -298,7 +326,7 @@ While the server prepares an export, it keeps the workspace's text in a file in 
 6. The workspace gets a new signing secret. If your site signs users in with a host token, copy the new secret from **Settings > Install** to your site's server, because tokens signed with the old one fail.
 7. API keys come in revoked, because their tokens never leave the old server. Create new keys in **Settings > API & webhooks**, and give them to your scripts and AI assistants.
 8. An export does not hold webhooks. Add them again in **Settings > API & webhooks**, and give each receiving app its new signing secret.
-9. Exports leave out the support email address and history. If you forward support email, create a new address in **Settings > Workspace** after import and update your forwarding rule.
+9. Exports leave out the support email address, the sender address and history. If you forward support email, create a new address in **Settings > Workspace** after import and update your forwarding rule.
 
 ## Deleting a workspace
 

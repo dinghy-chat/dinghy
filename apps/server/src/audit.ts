@@ -29,6 +29,8 @@ export const AUDIT_EVENTS = [
   "signing_secret.rotated",
   "email_inbox.created",
   "email_inbox.deleted",
+  "sender_address.created",
+  "sender_address.deleted",
   "api_key.created",
   "api_key.updated",
   "api_key.revoked",

@@ -839,6 +839,27 @@ export interface EmailInbox {
   address: string | null;
 }
 
+/** The team's own address that emails to visitors come from. */
+export interface SenderAddress {
+  /** False on a server that cannot send from a team's address. */
+  isAvailable: boolean;
+  /** Bounces or spam reports limit the workspace's emails. */
+  isRestricted: boolean;
+  /** Null before the setup. */
+  sender: {
+    address: string;
+    name: string;
+    status: "waiting" | "ready" | "broken";
+    records: {
+      type: string;
+      host: string;
+      value: string;
+      priority: number | null;
+      isFound: boolean;
+    }[];
+  } | null;
+}
+
 /** One change in the workspace's history, with today's names. */
 export interface AuditEntry {
   id: string;
@@ -1626,6 +1647,14 @@ export function workspaceApi(workspaceId: string) {
     /** A new address, which ends the old one. */
     createEmailInbox: () => post<EmailInbox>(`${base}/email-inbox`, {}),
     deleteEmailInbox: () => call<EmailInbox>(`${base}/email-inbox`, { method: "DELETE" }),
+    senderAddress: () => call<SenderAddress>(`${base}/sender-address`),
+    createSenderAddress: (address: string, name: string) =>
+      post<SenderAddress>(`${base}/sender-address`, { address, name }),
+    /** Looks for the DNS records now. */
+    checkSenderAddress: () => post<SenderAddress>(`${base}/sender-address/check`, {}),
+    /** Emails the operator from the address. */
+    testSenderAddress: () => post<{ ok: true }>(`${base}/sender-address/test`, {}),
+    deleteSenderAddress: () => call<SenderAddress>(`${base}/sender-address`, { method: "DELETE" }),
     /** The changes before `before`, the `next` of the page after which they come. */
     audit: (before: string | null) =>
       call<{ entries: AuditEntry[]; next: string | null }>(

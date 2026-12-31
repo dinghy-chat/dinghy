@@ -7,6 +7,7 @@ import type { AppReview } from "./native-auth.ts";
 import type { NativePushConfig } from "./native-push.ts";
 import type { PushKeys } from "./push.ts";
 import type { ShipmailInbound } from "./shipmail-inbound.ts";
+import type { ShipmailSending } from "./shipmail-sending.ts";
 
 const schema = z.object({
   DINGHY_TELEMETRY: z
@@ -92,6 +93,11 @@ const schema = z.object({
   SHIPMAIL_API_KEY: z.string().min(1).optional(),
   SHIPMAIL_WEBHOOK_SECRET: z.string().min(1).optional(),
   SHIPMAIL_MAILBOX_ID: z.string().min(1).optional(),
+  // Lets a team send its emails to visitors from its own domain, through a Shipmail organization
+  // that Dinghy adds the domains to: its API key, and the signing secret of its webhook for bounces
+  // and spam reports. Both or none.
+  SHIPMAIL_SENDER_API_KEY: z.string().min(1).optional(),
+  SHIPMAIL_SENDER_WEBHOOK_SECRET: z.string().min(1).optional(),
   // Tests point this at a local fake.
   SHIPMAIL_API_BASE: z
     .url()
@@ -179,6 +185,8 @@ const FROM_FILES = [
   "INBOUND_EMAIL_SECRET",
   "SHIPMAIL_API_KEY",
   "SHIPMAIL_WEBHOOK_SECRET",
+  "SHIPMAIL_SENDER_API_KEY",
+  "SHIPMAIL_SENDER_WEBHOOK_SECRET",
   "APP_REVIEW_CODE",
 ] as const;
 
@@ -298,9 +306,26 @@ export function inboundEmailFromConfig(config: Config): InboundEmail | undefined
     domain: domain.toLowerCase(),
     secret,
     shipmail,
-    // MAIL_FROM is an address, or a name with the address in angle brackets.
-    ownAddress: config.MAIL_FROM?.match(/[^\s<>]+@[^\s<>]+/)?.[0].toLowerCase(),
+    ownAddress: ownAddress(config),
   };
+}
+
+/** The address in MAIL_FROM, which can have a name with the address in angle brackets. */
+const ownAddress = ({ MAIL_FROM: from }: Config) =>
+  from?.match(/[^\s<>]+@[^\s<>]+/)?.[0].toLowerCase();
+
+/** Shipmail for the teams' own sender addresses, or undefined when teams cannot have one. */
+export function sendingFromConfig(config: Config): ShipmailSending | undefined {
+  const { SHIPMAIL_SENDER_API_KEY: apiKey, SHIPMAIL_SENDER_WEBHOOK_SECRET: webhookSecret } = config;
+  if (apiKey === undefined && webhookSecret === undefined) return undefined;
+  if (apiKey === undefined || webhookSecret === undefined) {
+    throw new Error("Set SHIPMAIL_SENDER_API_KEY and SHIPMAIL_SENDER_WEBHOOK_SECRET together.");
+  }
+  const replyTo = ownAddress(config);
+  if (replyTo === undefined || config.SMTP_URL === undefined || !config.INBOUND_EMAIL_DOMAIN) {
+    throw new Error("Set SMTP_URL, MAIL_FROM and INBOUND_EMAIL_DOMAIN with SHIPMAIL_SENDER_.");
+  }
+  return { apiBase: config.SHIPMAIL_API_BASE, apiKey, webhookSecret, replyTo };
 }
 
 function shipmailFromConfig(config: Config): ShipmailInbound | undefined {

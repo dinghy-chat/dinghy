@@ -32,6 +32,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "sender-address",
+    date: "2026-12-31",
+    kind: "feature",
+    title: "Send emails from your own domain",
+    text: "Replies, transcripts and campaigns can come from your own address, such as support@chat.example.com. Add 3 DNS records, and Dinghy emails you when the address is ready. Answers still arrive in your inbox here. Until you set it up, nothing changes.",
+    docs: "operator-guide#sender-address",
+    opens: { settings: "workspace" },
+  },
+  {
     id: "help-center-share-pictures",
     date: "2026-12-30",
     kind: "feature",

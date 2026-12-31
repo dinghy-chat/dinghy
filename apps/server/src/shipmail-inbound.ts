@@ -32,7 +32,7 @@ export interface ShipmailInbound {
 
 const PATH = "/v1/inbound-email/shipmail";
 /** An event carries addresses, a subject and verdicts, never the email's body. */
-const EVENT_MAX_BYTES = 256 * 1024;
+export const EVENT_MAX_BYTES = 256 * 1024;
 /** Each call to Shipmail. A 25 MB download takes a few seconds on a working link. */
 const SHIPMAIL_TIMEOUT_MS = 30_000;
 /** The sweep leaves a younger message to its webhook delivery, which Shipmail may still retry. */
@@ -50,7 +50,10 @@ const PAGE_MAX_BYTES = 64 * 1024 * 1024;
 const SWEEP_EVERY_MS = HOUR_MS;
 /** The name of the session lock that keeps the sweep to one instance at a time. */
 const SWEEP_LOCK = "shipmail-sweep";
-const EVENT_TOO_LARGE = failure("too_large", `An event can be up to ${EVENT_MAX_BYTES / 1024} KB.`);
+export const EVENT_TOO_LARGE = failure(
+  "too_large",
+  `An event can be up to ${EVENT_MAX_BYTES / 1024} KB.`,
+);
 
 // Only what the receiver reads. Shipmail adds fields to events, and they pass.
 const receivedEvent = z.object({
@@ -62,7 +65,12 @@ const receivedEvent = z.object({
  * `X-Shipmail-Signature` is the hex HMAC-SHA256 of "v1=<time>\n<body>", with the time in
  * `X-Shipmail-Timestamp`.
  */
-function isSigned(secret: string, time: string, signature: string, body: Uint8Array): boolean {
+export function isSigned(
+  secret: string,
+  time: string,
+  signature: string,
+  body: Uint8Array,
+): boolean {
   if (!/^\d{1,12}$/.test(time) || !/^[0-9a-f]{64}$/.test(signature)) return false;
   if (Math.abs(Date.now() / 1000 - Number(time)) > SIGNATURE_TOLERANCE_SECONDS) return false;
   const digest = createHmac("sha256", secret).update(`v1=${time}\n`).update(body).digest();

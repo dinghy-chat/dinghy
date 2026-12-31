@@ -44,6 +44,9 @@ export const USAGE = `Usage:
       not see it. Run it with the same settings as chat migrate.
   chat unsuspend <workspace-id>
       Lifts a suspension.
+  chat allow-emails <workspace-id>
+      Lifts the limits on a workspace whose emails to visitors bounced too often or were reported as
+      spam, and forgets those bounces and reports. Run it with the same settings as chat migrate.
   chat free <workspace-id>
       For the cloud: turns on a workspace that never pays, with no Stripe subscription. It keeps
       the plan's limits. It refuses a workspace that has a subscription.

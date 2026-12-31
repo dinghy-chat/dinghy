@@ -19,6 +19,7 @@ import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import {
+  alertDelivery,
   apiKey,
   article,
   attachment,
@@ -56,6 +57,7 @@ import {
   pageView,
   pushSubscription,
   savedReply,
+  senderAddress,
   telegramChat,
   telegramPairing,
   twoFactorRemoval,
@@ -86,6 +88,24 @@ const SITE_B = "https://b.example.com";
 const GOOD_P256DH =
   "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
 const GOOD_AUTH = "tBHItJI5svbpez7KI4CCXg";
+const SENDING = {
+  // Nothing listens on port 1, so any call to Shipmail would answer with a 502.
+  apiBase: "http://127.0.0.1:1",
+  apiKey: "sm_live_isolation",
+  webhookSecret: "a-shipmail-sender-webhook-secret",
+  replyTo: "support@example.com",
+};
+const SENDER_BODY = { address: "hello@chat.beta.example.com", name: "Not Beta" };
+/** A sender address of another workspace, on the domain that SENDER_BODY asks for. */
+const theirSender = (workspaceId: string, createdBy: string) => ({
+  workspaceId,
+  createdBy,
+  address: "support@chat.beta.example.com",
+  name: "Beta",
+  domain: "chat.beta.example.com",
+  status: "ready" as const,
+  shipmailDomainId: "dom_beta",
+});
 const INBOUND = {
   domain: "reply.example.com",
   secret: "an-inbound-secret-of-at-least-32-characters",
@@ -923,6 +943,37 @@ const SUPPORT_ATTACKS: Record<string, Attack> = {
       },
     ]),
   ),
+  "GET /v1/operator/workspaces/:workspaceId/sender-address": async (world) => {
+    const { operator: as, anna, a, b } = world;
+    await owner.insert(senderAddress).values(theirSender(b.id, world.bea.id));
+    expect((await as(anna, "GET", inWorkspace(b.id, "/sender-address"))).status).toBe(404);
+    const own = await as(anna, "GET", inWorkspace(a.id, "/sender-address"));
+    expect(await own.json()).toMatchObject({ sender: null });
+    await owner.delete(senderAddress);
+  },
+  ...Object.fromEntries(
+    (
+      [
+        ["POST", ""],
+        ["DELETE", ""],
+        ["POST", "/check"],
+        ["POST", "/test"],
+      ] as const
+    ).map(([method, path]): [string, Attack] => [
+      `${method} /v1/operator/workspaces/:workspaceId/sender-address${path}`,
+      async ({ operator: as, anna, a, b, bea }) => {
+        const theirs = theirSender(b.id, bea.id);
+        await owner.insert(senderAddress).values(theirs);
+        const body = path === "" && method === "POST" ? SENDER_BODY : undefined;
+        const url = `/sender-address${path}`;
+        expect((await as(anna, method, inWorkspace(b.id, url), body)).status).toBe(404);
+        // In the attacker's own workspace, nothing reaches the other's address or its domain.
+        await as(anna, method, inWorkspace(a.id, url), body);
+        expect(await owner.select().from(senderAddress)).toMatchObject([theirs]);
+        await owner.delete(senderAddress);
+      },
+    ]),
+  ),
   "GET /v1/operator/workspaces/:workspaceId/audit": async (world) => {
     const { operator: as, anna, a, b, inviteB, hookB } = world;
     expect((await as(anna, "GET", inWorkspace(b.id, "/audit"))).status).toBe(404);
@@ -1211,6 +1262,50 @@ const ATTACKS: Record<string, Attack> = {
       body,
     });
     expect(answer.status).toBe(200);
+  },
+
+  "POST /v1/sender-events/shipmail": async ({ server, a, b, other }) => {
+    // An event about an email of this workspace cannot mark an email of another one.
+    const [theirs] = await owner
+      .select({ id: message.id, seq: message.seq })
+      .from(message)
+      .where(eq(message.conversationId, other.conversationId))
+      .limit(1);
+    const [email] = await owner
+      .insert(alertDelivery)
+      .values({
+        workspaceId: b.id,
+        conversationId: other.conversationId,
+        visitorId: other.id,
+        messageId: theirs?.id ?? "",
+        eventSeq: theirs?.seq ?? 0n,
+        channel: "email",
+        outcome: "sent",
+        finishedAt: new Date(),
+        fromOwnAddress: true,
+      })
+      .returning({ id: alertDelivery.id });
+    const body = JSON.stringify({
+      event_type: "message.bounced",
+      data: { client_reference: `${a.id}/${email?.id}/1`, bounce_type: "permanent" },
+    });
+    const time = Math.floor(Date.now() / 1000);
+    const answer = await server.request("/v1/sender-events/shipmail", {
+      method: "POST",
+      headers: {
+        "x-shipmail-timestamp": String(time),
+        "x-shipmail-signature": createHmac("sha256", SENDING.webhookSecret)
+          .update(`v1=${time}\n${body}`)
+          .digest("hex"),
+      },
+      body,
+    });
+    expect(answer.status).toBe(200);
+    const marked = eq(alertDelivery.id, email?.id ?? "");
+    expect(await owner.select().from(alertDelivery).where(marked)).toMatchObject([
+      { bouncedAt: null },
+    ]);
+    await owner.delete(alertDelivery).where(marked);
   },
 
   // ---- An operator of workspace A against workspace B.
@@ -3263,6 +3358,7 @@ async function buildWorld(db: Database): Promise<World> {
     db,
     uploads,
     inboundEmail: INBOUND,
+    shipmailSending: SENDING,
     logger,
     valkey,
     checks: { postgres: async () => {}, valkey: async () => {} },
@@ -3616,6 +3712,7 @@ describe("the list of routes", () => {
       db,
       uploads: signer,
       inboundEmail: INBOUND,
+      shipmailSending: SENDING,
       logger,
       checks: { postgres: async () => {}, valkey: async () => {} },
     });

@@ -33,6 +33,7 @@ import {
   nativePushDevice,
   operator,
   pushSubscription,
+  senderAddress,
   session,
   telegramChat,
   visitor,
@@ -706,6 +707,8 @@ export type AlertPlan =
   | { channel: "push"; operatorId: string; payload: PushPayload }
   | {
       channel: "email";
+      /** The workspace's own address, once it works. Without it, the server's address sends. */
+      from?: string | undefined;
       to: string;
       subject: string;
       text: string;
@@ -737,6 +740,8 @@ export interface PlanOptions {
   uploadsOrigin: string;
   /** The domain of reply addresses. Without it, a visitor's email takes no replies. */
   inboundDomain?: string | undefined;
+  /** Whether the server can send from a workspace's own address. */
+  hasOwnSenders?: boolean;
 }
 
 /** Reads what this row should send now, or null if it should send nothing. */
@@ -753,6 +758,8 @@ export function planDelivery(
         name: workspace.name,
         publicKey: workspace.publicKey,
         logoUpdatedAt: widgetSettings.logoUpdatedAt,
+        emailsRestrictedAt: workspace.emailsRestrictedAt,
+        senderAddress: senderAddress.address,
         body: message.body,
         kind: message.kind,
         filename: filename(),
@@ -764,6 +771,10 @@ export function planDelivery(
       .from(workspace)
       .innerJoin(message, and(eq(message.workspaceId, workspace.id), eq(message.id, row.messageId)))
       .leftJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
+      .leftJoin(
+        senderAddress,
+        and(eq(senderAddress.workspaceId, workspace.id), eq(senderAddress.status, "ready")),
+      )
       .where(eq(message.workspaceId, workspaceId));
     if (written === undefined) return null;
     const from: Place = {
@@ -777,7 +788,10 @@ export function planDelivery(
     if (row.visitorId !== null) {
       if (!writable(access)) return null;
       const isFromTrial = (await readTrial(tx, workspaceId)) !== null;
-      if (isFromTrial && !(await visitorWrote(tx, workspaceId, row.visitorId))) return null;
+      const isRestricted = written.emailsRestrictedAt !== null;
+      // Then only emails that a visitor can expect go out.
+      const onlyReplies = isFromTrial || isRestricted;
+      if (onlyReplies && !(await visitorWrote(tx, workspaceId, row.visitorId))) return null;
       const [target] = await tx
         .select({ email: visitor.email, delay: replyDelay, isEmailOnly: isEmailOnly() })
         .from(visitor)
@@ -795,8 +809,8 @@ export function planDelivery(
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
-          ? await transcriptPlan(tx, row, row.visitorId, from, options, isFromTrial)
-          : await replyEmailPlan(tx, row, row.visitorId, from, options, isFromTrial);
+          ? await transcriptPlan(tx, row, row.visitorId, from, options, onlyReplies)
+          : await replyEmailPlan(tx, row, row.visitorId, from, options, onlyReplies);
       if (plan?.channel !== "email") return plan;
       const trialFullUntil = isFromTrial ? await countTrialEmail(tx, workspaceId) : null;
       if (trialFullUntil !== null) {
@@ -805,7 +819,8 @@ export function planDelivery(
       if (plan.carries !== undefined) {
         await recordCoverage(tx, row, plan.carries, recipientHash);
       }
-      return plan;
+      const ownAddress = options.hasOwnSenders && !isRestricted ? written.senderAddress : null;
+      return { ...plan, from: ownAddress ?? undefined };
     }
     const threadUrl = new URL(threadPath(workspaceId, conversationId), publicUrl).href;
     const handoff = await handoffNote(tx, workspaceId, row.eventSeq);
@@ -917,7 +932,7 @@ async function replyEmailPlan(
   visitorId: string,
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
-  isFromTrial: boolean,
+  onlyReplies: boolean,
 ): Promise<AlertPlan | null> {
   const { workspaceId } = row;
   const sending = await otherReplyEmail(tx, row, visitorId);
@@ -954,7 +969,7 @@ async function replyEmailPlan(
           sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
         )
       : notExists(carriedByTranscript(workspaceId, visitorId)),
-    isFromTrial ? isNotOutbound() : mayGoByEmail(),
+    onlyReplies ? isNotOutbound() : mayGoByEmail(),
   );
   // Every unread reply to this visitor, because other replies waited for this row to send. The key
   // share lock makes an edit or a delete wait until this email's range is recorded. It is no

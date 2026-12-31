@@ -23,7 +23,7 @@ const AuditEntry = z
       .openapi({ description: "Who made the change. Null once their account or key is gone" }),
     target: z.string().nullable().openapi({
       description:
-        "The member's name, invitee's email address, API key name, webhook host or new workspace name",
+        "The member's name, invitee's email address, API key name, webhook host, sender address or new workspace name",
     }),
     detail: z.string().nullable().openapi({
       description: "The role given, a key's access level or the allowed sites after the change",
@@ -65,7 +65,7 @@ async function readAudit(tx: Transaction, workspaceId: string, before: string | 
       keyName: apiKey.name,
       target: sql<
         string | null
-      >`coalesce(${target.name}, ${targetKey.name}, ${invite.email}, ${field("host")}, ${field("name")})`,
+      >`coalesce(${target.name}, ${targetKey.name}, ${invite.email}, ${field("host")}, ${field("address")}, ${field("name")})`,
       detail: sql<string | null>`coalesce(${field("role")}, ${field("level")},
         (select string_agg(site, ', ') from jsonb_array_elements_text(${auditEntry.fields}->'allowedOrigins') as site))`,
     })

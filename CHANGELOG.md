@@ -6,6 +6,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
+- **Emails to visitors from your own domain.** Replies, transcripts and campaigns can come from an address such as `support@chat.example.com`. Set it up in **Settings > Workspace > Sender address**, with 3 DNS records. Answers still arrive in the inbox. On your own server, it needs `SHIPMAIL_SENDER_API_KEY` and `SHIPMAIL_SENDER_WEBHOOK_SECRET`. See [Sender address](docs/operator-guide.md#sender-address) and [the settings](docs/self-hosting.md#sender-addresses).
+- `chat allow-emails` lifts the limits on a workspace whose emails from its own address bounced too often or were reported as spam.
 - The blog has a [checklist for testing a live chat widget before launch](https://dinghy.chat/blog/test-live-chat-widget) with two browsers and a phone.
 
 ### Fixed

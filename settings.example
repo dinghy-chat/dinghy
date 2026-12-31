@@ -55,6 +55,10 @@ INBOUND_EMAIL_SECRET=
 SHIPMAIL_API_KEY=
 SHIPMAIL_WEBHOOK_SECRET=
 SHIPMAIL_MAILBOX_ID=
+# Optional, both or none. Lets each team send its emails to visitors from its own domain, through a
+# Shipmail organization that you use for nothing else. See docs/self-hosting.md.
+SHIPMAIL_SENDER_API_KEY=
+SHIPMAIL_SENDER_WEBHOOK_SECRET=
 
 # Optional. Without these, images stay in a volume on this server.
 S3_ENDPOINT=

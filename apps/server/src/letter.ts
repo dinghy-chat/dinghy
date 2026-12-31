@@ -153,6 +153,26 @@ const text = {
     "If it was you, wait and sign in again.",
     text.twoFactorNotYou,
   ],
+  senderReadySubject: (address: string) => `Your emails now come from ${address}`,
+  senderReadyBody: (address: string, workspace: string): Paragraph[] => [
+    `The DNS records are in place. ${workspace} now sends its emails to visitors from ${address}.`,
+    "Keep the records in your DNS. Dinghy needs them for every email.",
+  ],
+  senderTestSubject: (address: string) => `A test email from ${address}`,
+  senderTestBody: [
+    "Emails to your visitors come from this address too. There is nothing else to do.",
+  ],
+  senderBrokenSubject: (address: string) => `Dinghy can't send from ${address}`,
+  senderBrokenBody: (address: string, workspace: string, url: string): Paragraph[] => [
+    `DNS records for ${address} are missing or changed. ${workspace} still sends its emails to visitors, but they come from Dinghy's own address for now.`,
+    [link("See which records to put back", url), "."],
+  ],
+  emailsRestrictedSubject: (workspace: string) => `Email limits for ${workspace} on Dinghy`,
+  emailsRestrictedBody: (workspace: string): Paragraph[] => [
+    `Too many emails that ${workspace} sent to visitors in the last 7 days came back, or were reported as spam.`,
+    "Replies to visitors still go by email, from Dinghy's own address. Campaigns and other messages that a visitor did not ask for no longer go by email. They still show in the chat.",
+    "To have the limits removed, contact the person who runs your Dinghy server, and say where the email addresses came from. On Dinghy Cloud, write to support@dinghy.chat.",
+  ],
   inviteSubject: (workspace: string) => `Join ${workspace} on Dinghy`,
   inviteBody: (url: string, workspace: string, role: "admin" | "member"): Paragraph[] => [
     `You're invited to join ${workspace} on Dinghy as ${role === "admin" ? "an admin" : "a member"}.`,
@@ -355,6 +375,27 @@ export const deleteAccountMail = (url: string) =>
 export function inviteMail(url: string, workspaceName: string, role: "admin" | "member") {
   const workspace = shownName(workspaceName);
   return note(text.inviteSubject(workspace), text.inviteBody(url, workspace, role));
+}
+
+/** To the person who set up a sender address, once it works. */
+export const senderReadyMail = (address: string, workspaceName: string) =>
+  note(text.senderReadySubject(address), text.senderReadyBody(address, shownName(workspaceName)));
+
+/** What an owner or admin asks for in the settings, to see their own sender address in an inbox. */
+export const senderTestMail = (address: string) =>
+  note(text.senderTestSubject(address), text.senderTestBody);
+
+/** To the owners, when a sender address stops working. `url` opens its settings. */
+export const senderBrokenMail = (address: string, workspaceName: string, url: string) =>
+  note(
+    text.senderBrokenSubject(address),
+    text.senderBrokenBody(address, shownName(workspaceName), url),
+  );
+
+/** To the owners, when bounces or spam reports limit the workspace's emails. */
+export function emailsRestrictedMail(workspaceName: string) {
+  const workspace = shownName(workspaceName);
+  return note(text.emailsRestrictedSubject(workspace), text.emailsRestrictedBody(workspace));
 }
 
 /** What `chat test-email` sends. */

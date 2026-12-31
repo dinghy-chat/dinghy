@@ -42,7 +42,7 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`.
 - [`PUT /contacts/by-user/{userId}` and `POST /outbound-messages`](#outbound-messages-and-contacts)
 - [`POST /campaigns`, `PUT /campaigns/by-key/{ref}` and `POST /track`](#campaigns)
 - [`POST /api-keys`](#api-keys), [`POST /webhooks`](webhooks.md#webhooks) and [`PUT /bots-paused`](mcp.md#pause-all-bots)
-- [`GET /automations` and `PUT /automations`](#automations), [`POST /email-inbox`](#email-that-starts-a-conversation)
+- [`GET /automations` and `PUT /automations`](#automations), [`POST /email-inbox`](#email-that-starts-a-conversation) and [`POST /sender-address`](#sender-address)
 - [`GET /audit`](#audit-history) and [`GET /update`](#check-for-updates)
 
 ### Integration methods
@@ -337,11 +337,25 @@ Each workspace can have one support address in the form `reply+<workspace>.<toke
 
 An email to it comes in through the same two routes and with the same rules for its text and attachments. The sender's address decides whose conversation it is: Dinghy makes a contact for it on the first email, and later emails go to that contact's open conversation, or reopen the newest closed one. The contact is never a visitor who gave that email in the chat or a signed-in user, because anyone can write any address in `From`. The subject goes first in the text, unless the email answers another one. Beyond the errors above:
 
-- An email from the address in `MAIL_FROM` is dropped with a 200, so the server's own alerts start nothing.
+- An email from the address in `MAIL_FROM`, or from the workspace's [sender address](#sender-address), is dropped with a 200, so the server's own alerts start nothing.
 - The support address accepts up to 20 emails per sender and 300 per workspace each hour. Further requests return 429.
 - Dinghy accepts Gmail's automatic forwarding confirmation email.
 
 If the workspace's email delay is Never, Dinghy uses a 5-minute delay for replies to contacts who wrote to the support address.
+
+### Sender address
+
+A workspace can send its emails to visitors from its own domain, on a server with `SHIPMAIL_SENDER_API_KEY` and `SHIPMAIL_SENDER_WEBHOOK_SECRET` set. The routes are under `/v1/operator/workspaces/{workspaceId}/sender-address`, and all of them require an owner or admin session.
+
+- `GET` returns `{ isAvailable, isRestricted, sender }`. `isAvailable` is false on a server without the settings. `isRestricted` is true while bounces or spam reports limit the workspace's emails. `sender` is null before the setup, and then `{ address, name, status, records }`. Each record has `type`, `host`, `value`, `priority` and `isFound`. The `status` is `waiting` until every record is found, then `ready`, or `broken` when a record is gone later.
+- `POST` with `{ address, name }` starts the setup and returns the same body, with all the DNS records. It returns 409 `email_not_available`, `sender_address_exists`, `sender_domain_taken` when another workspace proved the domain, or `sender_domain_invalid`. A workspace can start 10 setups an hour.
+- `POST /check` looks for the records now. Shipmail allows one check a minute for the whole server. Past that, the answer is what the last check found.
+- `POST /test` emails the signed-in operator from the address. It returns 409 `sender_not_ready` unless the status is `ready`. A workspace can send 10 tests an hour.
+- `DELETE` removes the address. A new setup needs new DNS records.
+
+All of them but `GET` and `/test` answer 502 `sender_unavailable` when Shipmail does not answer, and nothing changes. `/test` answers the same when Shipmail refuses the email.
+
+Shipmail's webhook posts bounces and spam reports to `POST /v1/sender-events/shipmail`, signed under `SHIPMAIL_SENDER_WEBHOOK_SECRET` as [below](#through-shipmail). The server reads `message.bounced` and `message.complained`, and answers 200 to any other event.
 
 ### Through Shipmail
 
