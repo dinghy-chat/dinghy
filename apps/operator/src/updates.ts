@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "edit-read-replies",
+    date: "2026-12-31",
+    kind: "improvement",
+    title: "Edit a reply after the visitor reads it",
+    text: "Open your reply’s menu and choose Edit, even when it says Already read. The correction appears in the same message. You still can’t edit replies sent by email, included in a transcript, or at least 30 days old.",
+    docs: "operator-guide#check-delivery-and-email-replies",
+  },
+  {
     id: "mobile-support-tools",
     date: "2026-12-31",
     kind: "feature",

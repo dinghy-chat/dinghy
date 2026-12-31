@@ -4,6 +4,7 @@ import { plainText } from "../../../packages/widget/src/markdown.ts";
 import type { Message, Quote, WorkspaceApi } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import type { MenuItem } from "./popup.tsx";
+import type { EditReceipt } from "./receipt-state.ts";
 import { type TextId, t } from "./text.ts";
 import { isStatusLine } from "./thread-line.tsx";
 import type { Line } from "./thread-lines.ts";
@@ -42,14 +43,11 @@ export interface Rights {
   canReply: boolean;
 }
 
-/**
- * A line's menu, in its fixed order, without the items that do not apply. `seen` is why the visitor
- * may have seen it, so it can no longer change, or null.
- */
+/** A line's menu, in its fixed order, without the items that do not apply. */
 export function lineMenu(
   line: Line,
   who: Rights,
-  seen: TextId | null,
+  seen: EditReceipt | null,
   act: LineActions,
 ): MenuItem[] {
   if (line.seq === null || isStatusLine(line)) return [];
@@ -73,7 +71,8 @@ export function lineMenu(
     }
     items.push({
       ...item("messageEdit", "pencil", act.edit),
-      ...(seen !== null && { unavailable: t(seen) }),
+      ...(seen === "read" && { hint: t("messageAlreadyRead") }),
+      ...(seen === "emailed" && { unavailable: t("messageAlreadyEmailed") }),
     });
   }
   items.push(info, item("messageCopyLink", "link", act.copyLink));

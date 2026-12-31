@@ -565,7 +565,7 @@ export const message = pgTable(
     // The earlier message of the same conversation that this one quotes. Its foreign key, which
     // sets only this column to null, is in a custom migration, because Drizzle cannot name the column.
     replyToMessageId: uuid("reply_to_message_id"),
-    // When its author last changed its text, before the visitor saw it.
+    // When its author last changed its text.
     editedAt: timestamp("edited_at", { withTimezone: true }),
     // A deleted message keeps its row, so positions, receipts and quotes still work, with no body.
     deletedAt: timestamp("deleted_at", { withTimezone: true }),

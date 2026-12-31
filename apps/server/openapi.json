@@ -13015,8 +13015,8 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Change the text of your own reply, before the visitor has seen it, or of your own note",
-        "description": "Only the operator who wrote a text reply can change it, and only while the visitor has not read it and no reply email or transcript carried it. A note's author can change it at any time, with the members it mentions now: those it did not mention before get an alert. API keys cannot edit.",
+        "summary": "Change the text of your own reply or note",
+        "description": "Only the author can edit a text reply, even after the visitor reads it in chat. An edit is blocked if a reply email or transcript may have carried it. A note's author can change it at any time, with the members it mentions now: those it did not mention before get an alert. API keys cannot edit.",
         "parameters": [
           {
             "schema": {
@@ -13136,7 +13136,7 @@
             }
           },
           "409": {
-            "description": "message_seen: the visitor read it, or an email carried it",
+            "description": "message_seen: an email may have carried the reply",
             "content": {
               "application/json": {
                 "schema": {

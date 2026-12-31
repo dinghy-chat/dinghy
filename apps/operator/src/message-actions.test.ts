@@ -71,10 +71,19 @@ test("a note offers no quote in a reply, and its author edits it after the visit
   expect(items.find((item) => item.label === "Edit")?.unavailable).toBeUndefined();
 });
 
-test("a reply the visitor read offers a quote, and no longer an edit", () => {
+test("a read reply still offers Edit with a warning", () => {
   const items = menuOf(mine("text"));
   expect(items.map((item) => item.label)).toContain("Reply");
-  expect(items.find((item) => item.label === "Edit")?.unavailable).toBe("Already read");
+  const edit = items.find((item) => item.label === "Edit");
+  expect(edit).toMatchObject({ hint: "Already read", onSelect: act.edit });
+  expect(edit?.unavailable).toBeUndefined();
+});
+
+test("email still blocks an edit after the visitor reads the reply in chat", () => {
+  const line = mine("text");
+  const receipts = { ...readPast, emails: [{ fromSeq: "4", toSeq: "6", sent: true }] };
+  const items = lineMenu(line, who, seenReason(line, receipts), act);
+  expect(items.find((item) => item.label === "Edit")?.unavailable).toBe("Already sent by email");
 });
 
 test("only my sent public answers can start a saved reply", () => {

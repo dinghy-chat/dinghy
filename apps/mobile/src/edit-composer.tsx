@@ -204,7 +204,7 @@ export function EditComposer({
   const conflict =
     lockedReason !== null
       ? t(lockedReason)
-      : tooLate || availability === "read" || availability === "emailed"
+      : tooLate || availability === "emailed"
         ? t("mobileEditTooLate")
         : availability === "unavailable" || current?.body !== initial
           ? t("mobileEditChanged")

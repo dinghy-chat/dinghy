@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { canDeleteMessage, editAvailability, receiptOf, shownReceipts } from "./src/message-state";
+import { receiptOf } from "../operator/src/receipt-state.ts";
+import { canDeleteMessage, editAvailability, shownReceipts } from "./src/message-state";
 import type { Message, ReplyReceipts } from "./src/types";
 
 const receipts: ReplyReceipts = {
@@ -36,11 +37,11 @@ function message(id: string, seq: string, extra: Partial<Message> = {}): Message
 }
 
 test("receipt state matches the web receipt ranges", () => {
-  expect(receiptOf("2", receipts)).toBe("read");
-  expect(receiptOf("3", receipts)).toBe("emailed");
-  expect(receiptOf("4", receipts)).toBe("sent");
-  expect(receiptOf("5", receipts)).toBe("emailFailed");
-  expect(receiptOf("6", receipts)).toBe("sent");
+  expect(receiptOf(2n, receipts)).toBe("read");
+  expect(receiptOf(3n, receipts)).toBe("emailed");
+  expect(receiptOf(4n, receipts)).toBe("sent");
+  expect(receiptOf(5n, receipts)).toBe("emailFailed");
+  expect(receiptOf(6n, receipts)).toBe("sent");
 });
 
 test("the log shows the same compact receipt subset as the web app", () => {
@@ -54,10 +55,15 @@ test("the log shows the same compact receipt subset as the web app", () => {
   ]);
 });
 
-test("only an unseen reply by this operator can be edited", () => {
+test("a read receipt warns the author but an email still prevents edits", () => {
   expect(editAvailability(message("mine", "6"), "ana", receipts, true)).toBe("available");
   expect(editAvailability(message("read", "2"), "ana", receipts, true)).toBe("read");
   expect(editAvailability(message("email", "3"), "ana", receipts, true)).toBe("emailed");
+  const both = { ...receipts, readSeq: "5" };
+  expect(receiptOf(3n, both)).toBe("read");
+  expect(editAvailability(message("email", "3"), "ana", both, true)).toBe("emailed");
+  expect(editAvailability(message("excluded", "4"), "ana", both, true)).toBe("read");
+  expect(editAvailability(message("failed", "5"), "ana", both, true)).toBe("read");
   expect(editAvailability(message("other", "6"), "jo", receipts, true)).toBe("unavailable");
   expect(editAvailability(message("note", "2", { kind: "note" }), "ana", receipts, true)).toBe(
     "available",

@@ -180,7 +180,7 @@ test("an operator edits a reply before the visitor sees it, and deletes a messag
   browser,
 }) => {
   const customer = await visitor(browser, server, "/", "My card is 4242 4242 4242 4242");
-  // The visitor leaves, so the next reply stays unread and can still change.
+  // The visitor leaves, so the next reply stays unread.
   await customer.context().close();
   const alice = await signedIn(browser, server, "alice@example.com");
   await alice.locator(".row", { hasText: "My card is" }).click();
@@ -273,7 +273,9 @@ test("a deleted message leaves its quotes at once, in the widget's live chat", a
   for (const page of [customer, alice]) await page.context().close();
 });
 
-test("an edit that fails keeps the editor and its text, with the reason", async ({ browser }) => {
+test("a visitor can read a reply before or during an edit and see the correction", async ({
+  browser,
+}) => {
   const customer = await visitor(browser, server, "/", "Where is my parcel?");
   await customer.getByRole("button", { name: "Close chat" }).click();
   const alice = await signedIn(browser, server, "alice@example.com");
@@ -286,13 +288,39 @@ test("an edit that fails keeps the editor and its text, with the reason", async 
   // the selection that fill() replaces.
   await expect(editor).toBeFocused();
   await editor.fill("It left on Tuesday.");
-  // The visitor reads the reply while the operator edits it, so the save is refused.
   await customer.getByRole("button", { name: "Open chat" }).click();
-  await expect(alice.locator(".receipt", { hasText: "Read in chat" })).toBeVisible();
+  await expect(alice.locator(".receipt.read")).toBeVisible();
+  await editor.press("Enter");
+  const reply = customer.locator(".msg:not(.mine)");
+  await expect(reply).toHaveText("It left on Tuesday.");
+  await expect(editor).toHaveCount(0);
+
+  await messageAction(alice, "It left on Tuesday.", "Edit Already read");
+  await expect(editor).toBeFocused();
+  await editor.fill("It left on Tuesday morning.");
+  await editor.press("Enter");
+  await expect(reply).toHaveText("It left on Tuesday morning.");
+  await expect(alice.locator(".receipt.read")).toBeVisible();
+
+  for (const page of [customer, alice]) await page.context().close();
+});
+
+test("an edit that fails keeps the editor and its text, with the reason", async ({ browser }) => {
+  const customer = await visitor(browser, server, "/", "Where is my order?");
+  const alice = await signedIn(browser, server, "alice@example.com");
+  await alice.locator(".row", { hasText: "Where is my order?" }).click();
+  await answer(alice, "It left on Monday.");
+  await expect(alice.locator(".receipt.read")).toBeVisible();
+  await messageAction(alice, "It left on Monday.", "Edit Already read");
+  const editor = alice.getByRole("textbox", { name: "Edit your reply" });
+  await expect(editor).toBeFocused();
+  await editor.fill("It left on Tuesday.");
+  // The server can no longer rule out email delivery once the records expire.
+  await server.backdateLatest(31 * 24, 0);
   await editor.press("Enter");
   await expect(alice.locator(".compose.editing [role=alert]")).toBeVisible();
   await expect(alice.locator(".compose.editing [role=alert]")).toHaveText(
-    "This reply may already have reached the visitor, so it can no longer change.",
+    "This reply may have gone out by email, so you can no longer edit it.",
   );
   await expect(editor).toHaveText("It left on Tuesday.");
 

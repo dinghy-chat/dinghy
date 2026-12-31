@@ -383,6 +383,8 @@ export interface MenuItem {
   trail?: ReactNode;
   /** The key that runs it from anywhere, drawn after the label. */
   shortcut?: string;
+  /** Extra context under an enabled item. */
+  hint?: string;
   /** Why it cannot be chosen now, shown under its label. */
   unavailable?: string;
   /**
@@ -412,6 +414,7 @@ function MenuRow({
   onPoint(event: Pointer): void;
   onChoose(): void;
 }) {
+  const hint = item.unavailable ?? item.hint;
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the menu handles the keys.
     // biome-ignore lint/a11y/noStaticElementInteractions: the role is a menu item's.
@@ -440,7 +443,7 @@ function MenuRow({
       {item.lead}
       <span className="item-label">
         {item.label}
-        {item.unavailable !== undefined && <small>{item.unavailable}</small>}
+        {hint !== undefined && <small>{hint}</small>}
       </span>
       {item.trail}
       {item.shortcut !== undefined && <Keys keys={item.shortcut} />}

@@ -214,7 +214,7 @@ describe("editing a reply", () => {
     expect((await operatorLines(conversationId)).at(-1)?.body).toBe("Mine");
   });
 
-  test("a reply the visitor read can no longer change", async () => {
+  test("the author can edit a read reply without making it unread", async () => {
     const { token, conversationId } = await visitorStarts(app, space.publicKey, "Hi");
     const sent = await reply(ana.cookie, conversationId, "Read me");
     expect((await widget(token, "POST", "read", { seq: sent.seq })).status).toBe(200);
@@ -224,11 +224,17 @@ describe("editing a reply", () => {
       "PATCH",
       `${thread(conversationId)}/${sent.id}`,
       {
-        body: "Too late",
+        body: "Corrected",
       },
     );
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: { code: "message_seen" } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      id: sent.id,
+      seq: sent.seq,
+      body: "Corrected",
+      readAt: expect.any(String),
+    });
+    expect((await widgetLines(token)).messages.at(-1)?.body).toBe("Corrected");
   });
 
   test("a reply older than the record of its emails can no longer change", async () => {
@@ -308,9 +314,8 @@ describe("edits and reads at once", () => {
       await untilWaiting(owner, 2);
       release.resolve();
       await holder;
-      // The read goes first, so the visitor saw the old text and the edit is refused, not stuck.
       expect((await read).status).toBe(200);
-      expect((await edit).status).toBe(409);
+      expect((await edit).status).toBe(200);
     } finally {
       release.resolve();
     }

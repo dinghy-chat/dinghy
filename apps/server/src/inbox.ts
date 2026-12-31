@@ -126,7 +126,7 @@ const INVALID_REPLY_TO = failure(
 );
 const MESSAGE_SEEN = failure(
   "message_seen",
-  "The visitor has read this reply, or an email carried it, so it can no longer change.",
+  "This reply may have gone out by email, so you can no longer edit it.",
 );
 const NOT_YOURS = failure("forbidden", "You can change only your own replies.");
 const HUMAN_HANDLING = failure(
@@ -711,9 +711,9 @@ const editRoute = createRoute({
   method: "patch",
   path: `${PREFIX}/{workspaceId}/conversations/{conversationId}/messages/{messageId}`,
   security: SESSION,
-  summary: "Change the text of your own reply, before the visitor has seen it, or of your own note",
+  summary: "Change the text of your own reply or note",
   description:
-    "Only the operator who wrote a text reply can change it, and only while the visitor has not read it and no reply email or transcript carried it. A note's author can change it at any time, with the members it mentions now: those it did not mention before get an alert. API keys cannot edit.",
+    "Only the author can edit a text reply, even after the visitor reads it in chat. An edit is blocked if a reply email or transcript may have carried it. A note's author can change it at any time, with the members it mentions now: those it did not mention before get an alert. API keys cannot edit.",
   request: {
     params: messageParams,
     body: {
@@ -730,7 +730,7 @@ const editRoute = createRoute({
     },
     ...MEMBER_WRITE_ERRORS,
     403: errorAnswer("forbidden: not your own text reply or note, or an API key"),
-    409: errorAnswer("message_seen: the visitor read it, or an email carried it"),
+    409: errorAnswer("message_seen: an email may have carried the reply"),
   },
 });
 

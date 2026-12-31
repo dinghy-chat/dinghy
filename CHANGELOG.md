@@ -10,6 +10,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Mobile Analytics shows ratings, site traffic and the chats behind each outcome. Settings opens more workspace tools on the web. Owners can manage Cloud email tips or self-hosted usage reports where available.
 - Phones warn about a request to remove two-step sign-in and let you cancel it. The apps show paused bots, trial deadlines and delays to visitor emails. The account API includes the trial end date when available.
 
+### Changed
+
+- On the web and on phones, you can edit your own text replies after the visitor reads them in chat. The menu still says **Already read**. The limits for email delivery and replies at least 30 days old still apply.
+- In the web inbox, the copy icon beside **Contact** has a transparent background.
+
 ### Fixed
 
 - If an email reply comes from a different address, the phone shows who sent it. If a new message arrives while you edit a suggestion, the app asks before sending. Read-only and suspended workspaces explain why replies are off and keep unsent text.

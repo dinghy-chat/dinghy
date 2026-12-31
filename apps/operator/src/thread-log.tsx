@@ -19,8 +19,9 @@ import { MessageMenu, QuoteBlock } from "./message.tsx";
 import { lineMenu, type MessageActions, type Rights } from "./message-actions.tsx";
 import { isLessMotion, rise } from "./motion.ts";
 import { composerPicks } from "./picker.tsx";
+import type { EditReceipt } from "./receipt-state.ts";
 import { type Receipt, seenReason, shownReceipts } from "./receipts.tsx";
-import { type TextId, t } from "./text.ts";
+import { t } from "./text.ts";
 import { type Find, FindBar, firstMatch, useFind } from "./thread-find.tsx";
 import {
   BotTyping,
@@ -287,8 +288,7 @@ const LogLine = memo(function LogLine({
   /** The visitor's picture above the first line of their run, or null. */
   face: string | null;
   visitorName: string;
-  /** Why the visitor may have seen it, so an edit is off. */
-  seen: TextId | null;
+  seen: EditReceipt | null;
   /** The inline editor, new on each render, or null for every line but the one being edited. */
   editor: ReactNode;
   flash: boolean;

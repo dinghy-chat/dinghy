@@ -2592,7 +2592,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   messageAlreadyEmailed: "Already sent by email",
   messageDeleted: "Message deleted",
   messageEdited: "edited",
-  messageSeen: "This reply may already have reached the visitor, so it can no longer change.",
+  messageSeen: "This reply may have gone out by email, so you can no longer edit it.",
   messageDeleteTitle: "Delete this message?",
   noteDeleteText: 'It becomes "Message deleted" for your team. This can\'t be undone.',
   messageDeleteText:
