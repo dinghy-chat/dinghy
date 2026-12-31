@@ -25,8 +25,11 @@ export type CopyVisitorReply = (
 export interface ReplyCopy {
   /** In the reply's transaction, before its write: takes the locks that the copy needs. */
   lock(tx: Transaction): Promise<void>;
-  /** In the reply's transaction, after a new reply: writes its copy. */
-  apply(tx: Transaction, reply: StoredMessage): Promise<void>;
+  /**
+   * In the reply's transaction, after a new reply: writes its copy, after a copy of each outbound
+   * message that it answered.
+   */
+  apply(tx: Transaction, reply: StoredMessage, answered?: StoredMessage[]): Promise<void>;
   /** After the transaction, with what came of it. It must not throw. */
   finish(outcome: CommitOutcome): Promise<void>;
 }

@@ -11,7 +11,8 @@ import type { DinghyApi, QueuedCall } from "../../packages/widget/src/shared.ts"
  * "Chat with us" on Dinghy Cloud: Dinghy's own widget, which this server serves, with the operator
  * as a signed-in visitor of Dinghy's workspace. It loads on the first click, and from then on with
  * the app, so a reply shows on the button. The workspace's owner goes on with the welcome chat,
- * whose replies show in the inbox instead. The widget's own launcher stays hidden.
+ * whose replies show in the inbox instead. For them it always loads with the app, so a campaign
+ * can reach them. The widget's own launcher stays hidden.
  */
 const page = window as unknown as { Dinghy?: DinghyApi | { q: QueuedCall[] } };
 
@@ -57,16 +58,16 @@ function addScript(key: string): void {
 }
 
 /**
- * Signs the operator in to the widget. False when this server has no support chat. With the app's
- * start, a chat that the inbox shows waits for the click.
+ * Signs the operator in to the widget. False when this server has no support chat. With
+ * `onlyWelcomed`, a teammate's own chat waits for their first click.
  */
-async function signIn(api: WorkspaceApi, isAppStart = false): Promise<boolean> {
+async function signIn(api: WorkspaceApi, onlyWelcomed = false): Promise<boolean> {
   const current = session;
   const { chat } = await api.supportChat();
   if (chat === null) return false;
   if (current !== session) return true;
   isInInbox = chat.isInInbox;
-  if (isInInbox && isAppStart) return true;
+  if (onlyWelcomed && !isInInbox) return true;
   // The first token is here already. The widget asks for the next ones.
   let first: string | null = chat.token;
   const token = async () => {
@@ -130,9 +131,9 @@ export function useSupportChat(api: WorkspaceApi, { id, contact }: Me) {
     // The phone asks to open the chat once. Inbox navigation then cleans the address.
     if (opensSupportChat(api.workspaceId, location)) {
       void open();
-    } else if (contact !== null && readStored(key) !== null) {
+    } else if (contact !== null) {
       // After a failure here, the next click tries again and shows the error.
-      void signIn(api, true).catch(() => {});
+      void signIn(api, readStored(key) === null).catch(() => {});
     }
     return leaveChat;
   }, [api, contact, key, open]);

@@ -14,6 +14,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - On the web and on phones, you can edit your own text replies after the visitor reads them in chat. The menu still says **Already read**. The limits for email delivery and replies at least 30 days old still apply.
 - In the web inbox, the copy icon beside **Contact** has a transparent background.
+- On Dinghy Cloud, the chat behind **Chat with us** loads with the app for the workspace's first owner, so Dinghy's team can ask how it is going without a first click. The question shows in the chat, and when the owner answers, both messages show in the inbox. A teammate's own chat still loads after their first click.
 
 ### Fixed
 

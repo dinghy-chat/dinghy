@@ -452,13 +452,15 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.getByText("Thanks, got it!").last()).toBeVisible();
 
-    // Chat with us pulses until a first click, and opens the same chat in Dinghy's own widget.
+    // Chat with us pulses until a first click, and opens the same chat in Dinghy's own widget. For
+    // the owner, the widget comes with the app, closed, so a campaign can reach them.
     await page.getByRole("button", { name: "Contacts", exact: true }).click();
     const contact = page.getByRole("button", { name: "Chat with us" });
     const widget = page.locator("dinghy-chat");
     const box = widget.getByRole("textbox");
     await expect(contact).toHaveClass(/pulsing/);
-    await expect(widget).toHaveCount(0);
+    await expect(widget).toHaveCount(1);
+    await expect(box).toHaveCount(0);
     await contact.click();
     await expect(contact).not.toHaveClass(/pulsing/);
     await expect(widget.getByText("Hi, I'm Julien, the founder of Dinghy.")).toBeVisible();
@@ -496,6 +498,8 @@ test.describe("with early signup and no Stripe keys", () => {
     const contact = page.getByRole("button", { name: "Chat with us", exact: true });
     const widget = page.locator("dinghy-chat");
     const box = widget.getByRole("textbox");
+    await expect(contact).toHaveClass(/pulsing/);
+    await expect(widget).toHaveCount(0);
     await contact.click();
     await expect(box).toBeVisible();
     await expect(widget.getByText("Hi, I'm Julien")).toHaveCount(0);
