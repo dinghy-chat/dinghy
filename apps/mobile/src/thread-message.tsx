@@ -507,18 +507,12 @@ export const ThreadMessage = memo(function ThreadMessage({
     });
   }
   items.push({ label: t("infoTitle"), icon: icon("info"), run: () => setInfoOpen(true) });
-  // Edit and Delete keep the server's rules: your own text until the visitor read it or it went
-  // by email, and Delete for your own messages, or anyone's for an owner or admin.
   if (availability !== "unavailable") {
     items.push({
       label: t("messageEdit"),
       icon: icon("edit"),
-      disabled:
-        availability === "read"
-          ? t("messageAlreadyRead")
-          : availability === "emailed"
-            ? t("messageAlreadyEmailed")
-            : undefined,
+      hint: availability === "read" ? t("messageAlreadyRead") : undefined,
+      disabled: availability === "emailed" ? t("messageAlreadyEmailed") : undefined,
       run: () => onEdit(message),
     });
   }

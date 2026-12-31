@@ -3,12 +3,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { t } from "../../operator/src/text.ts";
 import { ApiError, ConnectionError } from "./api";
 import { DraftCards } from "./draft-cards";
-import { TextEditor } from "./edit-composer";
+import { EditComposer, TextEditor } from "./edit-composer";
 import { SaveArticleSheet } from "./save-article-sheet";
 import { SavedReplyList } from "./saved-reply-list";
 import { render, resetHooks } from "./test-hooks";
 import { InfoSheet, ThreadMessage } from "./thread-message";
-import type { Message } from "./types";
+import type { Message, ReplyReceipts } from "./types";
 
 vi.mock("react", async () => ({
   ...(await import("./test-hooks")).hooks,
@@ -242,6 +242,24 @@ function row(one: Partial<Message>, more: Record<string, unknown> = {}) {
   );
   return { screen, onOpenQuote };
 }
+
+test("the phone still lets the author save a read reply unless an email carried it", () => {
+  const original = { ...message, seq: "1", fromVisitor: false, via: null, authorOperatorId: "me" };
+  const editor = (emails: ReplyReceipts["emails"]) =>
+    render(() =>
+      EditComposer({
+        original,
+        current: original,
+        meId: "me",
+        lockedReason: null,
+        receipts: { readSeq: "1", emails, notEmailed: [] },
+      } as never),
+    );
+  expect(editor([]).props.conflict).toBe("");
+  expect(editor([{ fromSeq: "1", toSeq: "1", sent: true }]).props.conflict).toBe(
+    t("mobileEditTooLate"),
+  );
+});
 
 test("a reply from another address names it, on screen, to VoiceOver and in the info", () => {
   const from = t("repliedByEmailFrom", { address: "assistant@example.net" });

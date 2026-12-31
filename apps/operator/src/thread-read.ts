@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import type { ReplyReceipts, WorkspaceApi } from "./api.ts";
 import { useTabVisible } from "./live.ts";
 import type { InfoLine } from "./message.tsx";
-import { hasReceipt, receiptOf } from "./receipts.tsx";
+import { receiptOf } from "./receipt-state.ts";
+import { hasReceipt } from "./receipts.tsx";
 import type { Line } from "./thread-lines.ts";
 
 /**

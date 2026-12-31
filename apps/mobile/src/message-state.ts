@@ -1,6 +1,12 @@
+import {
+  type EditReceipt,
+  editReceipt,
+  type Receipt as ReceiptState,
+  receiptOf,
+} from "../../operator/src/receipt-state.ts";
 import type { Message, ReplyReceipts } from "./types";
 
-export type ReceiptState = "sent" | "emailed" | "emailFailed" | "read";
+export type { Receipt as ReceiptState } from "../../operator/src/receipt-state.ts";
 
 export function hasReceipt(message: Message): boolean {
   return (
@@ -9,17 +15,6 @@ export function hasReceipt(message: Message): boolean {
     message.kind !== "closed" &&
     message.kind !== "reopened"
   );
-}
-
-export function receiptOf(seq: string, receipts: ReplyReceipts): ReceiptState {
-  const position = BigInt(seq);
-  if (position <= BigInt(receipts.readSeq)) return "read";
-  if (receipts.notEmailed.includes(seq)) return "sent";
-  const carried = receipts.emails.filter(
-    (email) => BigInt(email.fromSeq) <= position && position <= BigInt(email.toSeq),
-  );
-  if (carried.some((email) => email.sent)) return "emailed";
-  return carried.length > 0 ? "emailFailed" : "sent";
 }
 
 export function shownReceipts(
@@ -32,7 +27,7 @@ export function shownReceipts(
   let last: [string, ReceiptState] | null = null;
   for (const message of messages) {
     if (!hasReceipt(message)) continue;
-    const receipt = receiptOf(message.seq, receipts);
+    const receipt = receiptOf(BigInt(message.seq), receipts);
     if (receipt === "emailFailed") shown.set(message.id, receipt);
     if (receipt === "read") lastRead = message.id;
     last = [message.id, receipt];
@@ -42,7 +37,7 @@ export function shownReceipts(
   return shown;
 }
 
-export type EditAvailability = "available" | "read" | "emailed" | "unavailable";
+export type EditAvailability = "available" | EditReceipt | "unavailable";
 
 export function editAvailability(
   message: Message,
@@ -55,10 +50,7 @@ export function editAvailability(
     return "unavailable";
   }
   if (message.kind === "note" || receipts === null) return "available";
-  const receipt = receiptOf(message.seq, receipts);
-  if (receipt === "read") return "read";
-  if (receipt === "emailed") return "emailed";
-  return "available";
+  return editReceipt(BigInt(message.seq), receipts) ?? "available";
 }
 
 export function canDeleteMessage(

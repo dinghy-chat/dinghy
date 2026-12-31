@@ -255,7 +255,6 @@ async function lockChatLine(
       metadata: message.metadata,
       deletedAt: message.deletedAt,
       createdAt: message.createdAt,
-      readAt: message.readAt,
     })
     .from(message)
     .where(
@@ -271,22 +270,18 @@ async function lockChatLine(
 }
 
 /**
- * Whether the visitor may have seen a reply: read it in the chat, or got an email that carried it,
- * sent or being sent now. The caller holds the visitor's row lock, which a read takes too, so a read
- * cannot slip in before the edit commits. An email that has not been planned reads the new body.
- * The record of an email is pruned after RETENTION_MS, and an email always goes after the reply it
- * carries, so a reply older than that counts as seen.
+ * A sent or in-flight email locks the reply. A queued email reads the edited text when planned.
+ * Once email records expire, we can no longer rule out delivery.
  */
-async function visitorMaySee(
+async function mayHaveBeenEmailed(
   tx: Transaction,
   workspaceId: string,
   conversationId: string,
-  reader: { id: string; lastReadSeq: bigint },
-  line: { seq: bigint; createdAt: Date; readAt: Date | null; metadata: unknown },
+  visitorId: string,
+  line: { seq: bigint; createdAt: Date; metadata: unknown },
 ): Promise<boolean> {
-  if (line.readAt !== null || reader.lastReadSeq >= line.seq) return true;
   if (Date.now() - line.createdAt.getTime() >= RETENTION_MS) return true;
-  const coverage = await emailCoverage(tx, workspaceId, conversationId, reader.id);
+  const coverage = await emailCoverage(tx, workspaceId, conversationId, visitorId);
   return carrying(coverage, line).some((email) => email.state !== "failed");
 }
 
@@ -316,9 +311,8 @@ async function changedMentions(
 }
 
 /**
- * Changes the text of an operator's own reply while the visitor cannot have seen it, or of their own
- * note at any time, as the visitor never sees one. A note's mentions change with it, and a reply has
- * none. Its event tells the widget, the other operators and the webhooks, in the same transaction.
+ * Changes an operator's own reply or note. A note's mentions change with it. The event tells the
+ * widget, the other operators and the webhooks in the same transaction.
  */
 export async function editMessage(
   tx: Transaction,
@@ -340,7 +334,7 @@ export async function editMessage(
   if (line.authorOperatorId !== operatorId || !(line.kind === "text" || isNote)) {
     return { kind: "not_yours" };
   }
-  if (!isNote && (await visitorMaySee(tx, workspaceId, conversationId, reader, line))) {
+  if (!isNote && (await mayHaveBeenEmailed(tx, workspaceId, conversationId, reader.id, line))) {
     return { kind: "seen" };
   }
   const mentions =

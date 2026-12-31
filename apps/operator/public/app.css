@@ -3095,6 +3095,8 @@ img.ws-tile {
   width: 32px;
   height: 32px;
   color: var(--text-strong);
+}
+.panel-who .icon-button:not(.copy-icon) {
   background: color-mix(in srgb, var(--surface) 65%, transparent);
 }
 .panel-who .icon-button:hover {

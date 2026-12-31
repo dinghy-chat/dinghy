@@ -30,7 +30,7 @@ import {
 } from "./identity.ts";
 import { createReplyAddress } from "./inbound-email.ts";
 import { noLive } from "./live.ts";
-import { editMessage } from "./message-changes.ts";
+import { replyReceipts } from "./message-changes.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { createTracking, RECENT_IDS_KEPT } from "./track.ts";
 import { tokenKind, widgetToken } from "./widget.ts";
@@ -714,15 +714,10 @@ describe("signing in where the visitor chatted", () => {
 
     const response = await merge(token, anonymous.token);
     expect(await response.json()).toMatchObject({ unread: 1 });
-    const edited = await withWorkspace(db, a.id, async (tx) => {
-      const found = await tx.execute<{ id: string }>(
-        sql`select id from message where workspace_id = ${a.id} and seq = ${read}`,
-      );
-      const reply = found.rows[0];
-      if (reply === undefined) throw new Error("No reply");
-      return editMessage(tx, a.id, signedInChat.id, reply.id, OPERATOR, { body: "Changed" });
-    });
-    expect(edited.kind).toBe("seen");
+    const receipts = await withWorkspace(db, a.id, (tx) =>
+      replyReceipts(tx, a.id, signedInChat.id, visitorId),
+    );
+    expect(receipts.readSeq).toBe(read);
   });
 
   test("only a host token merges: a browser token never takes another browser's visitor", async () => {

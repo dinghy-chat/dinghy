@@ -23,6 +23,7 @@ export type MenuItem = {
   icon(color: string): ReactNode;
   /** Why the item cannot run now. The item shows, greyed, with this under its label. */
   disabled?: string | undefined;
+  hint?: string | undefined;
   danger?: boolean;
   /** Items of the second group follow a thicker divider: the actions that change the message. */
   group?: 0 | 1;
@@ -42,7 +43,7 @@ function runAfterClose(afterClose: { current: (() => void) | null }) {
 }
 
 const estimatedHeight = (items: MenuItem[]) =>
-  items.reduce((sum, item) => sum + (item.disabled ? ROW_WITH_REASON : ROW), 0) +
+  items.reduce((sum, item) => sum + (item.disabled || item.hint ? ROW_WITH_REASON : ROW), 0) +
   (items.some((item) => item.group === 1) && items.some((item) => item.group !== 1) ? DIVIDER : 0);
 
 /**
@@ -194,6 +195,7 @@ export function AnchoredMenu({
             {items.map((item, index) => {
               const divider = shownGroup !== undefined && (item.group ?? 0) !== shownGroup;
               shownGroup = item.group ?? 0;
+              const hint = item.disabled ?? item.hint;
               const color = item.disabled
                 ? palette.sub
                 : item.danger
@@ -206,7 +208,7 @@ export function AnchoredMenu({
                     <View style={[menuStyles.divider, { backgroundColor: palette.wash }]} />
                   )}
                   <Pressable
-                    accessibilityHint={item.disabled}
+                    accessibilityHint={hint}
                     accessibilityRole="menuitem"
                     accessibilityState={{ disabled: Boolean(item.disabled) }}
                     disabled={Boolean(item.disabled)}
@@ -227,14 +229,14 @@ export function AnchoredMenu({
                       <Text style={[menuStyles.itemLabel, { color, fontFamily: fonts.medium }]}>
                         {item.label}
                       </Text>
-                      {item.disabled && (
+                      {hint && (
                         <Text
                           style={[
                             menuStyles.reason,
                             { color: palette.sub, fontFamily: fonts.body },
                           ]}
                         >
-                          {item.disabled}
+                          {hint}
                         </Text>
                       )}
                     </View>
