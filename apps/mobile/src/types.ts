@@ -13,8 +13,12 @@ export type Workspace = {
   name: string;
   logoUrl: string | null;
   active: boolean;
+  waiting?: boolean;
   readOnly: boolean;
   suspended: boolean;
+  botsPaused?: boolean;
+  botsPausedBy?: string | null;
+  trial?: { endsAt?: string; emailsWaitUntil: string | null };
   /** This operator is the workspace's only owner. */
   soleOwner: boolean;
   /** For an only owner: who becomes the owner when they delete their account. Null when nobody. */
@@ -41,6 +45,9 @@ export type ReplyReceipts = {
 };
 
 export type Me = {
+  billing?: boolean;
+  contact?: string | null;
+  removalCompletesAt?: string | null;
   id: string;
   name: string;
   email: string;
@@ -62,10 +69,15 @@ export type FoundConversation = Conversation & { matchCount: number };
 
 export type Conversation = {
   id: string;
+  /** Cursor for the server's Longest wait order, including chats that are not waiting. */
+  queueAt?: string;
+  waitingSince?: string;
   status: "open" | "closed";
   updatedAt: string;
   subject?: string | null;
   hasReadyDraft?: boolean;
+  /** Dinghy Cloud's support chat, which takes text while the workspace is read-only. */
+  welcome?: boolean;
   assigneeOperatorId: string | null;
   bot?: { apiKeyId: string; name: string } | null;
   visitor: {
@@ -151,6 +163,7 @@ export type Message = {
   createdAt: string;
   deleted: boolean;
   via: "api" | "mcp" | "draft" | "email" | null;
+  /** The address a visitor's email came from, when it is not theirs. */
   fromAddress?: string | null;
 };
 
@@ -205,6 +218,15 @@ export type SavedReply = {
   updatedAt: string;
 };
 
+/** A help article that visitors can open. */
+export type HelpArticle = {
+  id: string;
+  title: string;
+  /** Its language, such as `en` or `pt-br`. */
+  locale: string;
+  url: string;
+};
+
 export type LabelColor =
   "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple";
 
@@ -215,10 +237,12 @@ export type PushProvider = "apns" | "fcm";
 export type AlertScope = "all" | "mine" | "mentions";
 
 /** One of the operator's own alert choices. */
-export type AlertChange = { email: boolean } | { scope: AlertScope } | { pauseAway: boolean };
+export type AlertChange =
+  { email: boolean } | { scope: AlertScope } | { pauseAway: boolean } | { productUpdates: boolean };
 
 export type AlertSettings = {
   email: boolean;
+  productUpdates?: boolean;
   /** Both are missing from a server older than 0.87. */
   scope?: AlertScope;
   pauseAway?: boolean;

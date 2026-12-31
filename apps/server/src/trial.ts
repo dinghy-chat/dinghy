@@ -20,7 +20,10 @@ const isUnpaidTrial = () =>
 /** The trial's state, or null for a workspace that paid or never had a trial. */
 export async function readTrial(tx: Transaction, workspaceId: string) {
   const [found] = await tx
-    .select({ emailsWaitUntil: subscription.trialEmailsWaitUntil })
+    .select({
+      endsAt: subscription.trialEndsAt,
+      emailsWaitUntil: subscription.trialEmailsWaitUntil,
+    })
     .from(subscription)
     .where(and(eq(subscription.workspaceId, workspaceId), isUnpaidTrial()));
   return found ?? null;

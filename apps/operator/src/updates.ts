@@ -32,6 +32,22 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-support-tools",
+    date: "2026-12-31",
+    kind: "feature",
+    title: "Find the longest waits and share help articles from your phone",
+    text: "Dinghy Chat 1.3.0 for iPhone and Android adds help article search, links from quotes to messages, team invitations, ratings and site traffic. Tap All chats to put the longest waits first. Android also lets you reply from an alert when the app is closed.",
+    docs: "operator-guide#answer-from-your-phone",
+  },
+  {
+    id: "mobile-reply-warnings",
+    date: "2026-12-31",
+    kind: "fix",
+    title: "Check who replied by email on your phone",
+    text: "The phone apps show the sender if a reply came from a different email address. They ask before sending an edited suggestion after a new message, explain when replies are off and let you cancel a request to remove two-step sign-in.",
+    docs: "operator-guide#answer-from-your-phone",
+  },
+  {
     id: "sender-address",
     date: "2026-12-31",
     kind: "feature",

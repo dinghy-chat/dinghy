@@ -6,6 +6,7 @@ import {
   pageName,
   pagePath,
   pageRuns,
+  shownVisitors,
   webLink,
 } from "./src/contact-logic.ts";
 
@@ -125,4 +126,24 @@ describe("details from the site", () => {
     expect(["id", "orgId", "account_id", "teamID"].every(isIdName)).toBe(true);
     expect(["idea", "paid", "width"].some(isIdName)).toBe(false);
   });
+});
+
+test("Waiting lists unanswered live visitors oldest first without changing the order in other filters", () => {
+  const visitors = [
+    { tab: "anonymous", visitor: null },
+    { tab: "chatting", visitor: { conversationId: "a", waitingSince: null } },
+    { tab: "known", visitor: { conversationId: null, waitingSince: null } },
+    { tab: "newer", visitor: { conversationId: "b", waitingSince: "2026-12-22T10:10:00.000Z" } },
+    { tab: "older", visitor: { conversationId: "c", waitingSince: "2026-12-22T10:03:00.000Z" } },
+    { tab: "old-server", visitor: { conversationId: "d" } },
+  ] as Parameters<typeof shownVisitors>[0];
+  expect(shownVisitors(visitors, "waiting").map((row) => row.tab)).toEqual(["older", "newer"]);
+  expect(shownVisitors(visitors, "chatting").map((row) => row.tab)).toEqual([
+    "chatting",
+    "newer",
+    "older",
+    "old-server",
+  ]);
+  expect(shownVisitors(visitors, "known")).toHaveLength(5);
+  expect(shownVisitors(visitors, "all")).toEqual(visitors);
 });

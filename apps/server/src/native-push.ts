@@ -53,6 +53,8 @@ const APNS_TOKEN_MS = 50 * MINUTE_MS;
 const APNS_IDLE_MS = MINUTE_MS;
 /** The app registers this category, which puts a Reply button on an alert. */
 const REPLY_CATEGORY = "conversation";
+/** The app creates this channel, which holds the operator's sound and pop-up choices. */
+const ANDROID_CHANNEL = "conversations";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -82,18 +84,28 @@ export function apnsBody(payload: NativePushPayload): string {
 }
 
 export function fcmBody(token: string, payload: NativePushPayload): string {
-  return JSON.stringify({
-    message: {
-      token,
-      notification: { title: payload.title, body: payload.body },
-      // Expo reads the category from the data on Android.
-      data: { ...routeData(payload), ...(payload.canReply ? { categoryId: REPLY_CATEGORY } : {}) },
-      android: {
-        priority: "high",
-        notification: { tag: payload.tag, channel_id: "conversations" },
-      },
-    },
-  });
+  // With a notification block, Android draws the alert itself while the app is in the background or
+  // closed, and leaves out Reply. With data alone, Expo draws it from these fields, with the button.
+  const alert = payload.canReply
+    ? {
+        data: {
+          ...routeData(payload),
+          title: payload.title,
+          message: payload.body,
+          categoryId: REPLY_CATEGORY,
+          channelId: ANDROID_CHANNEL,
+        },
+        android: { priority: "high" },
+      }
+    : {
+        notification: { title: payload.title, body: payload.body },
+        data: routeData(payload),
+        android: {
+          priority: "high",
+          notification: { tag: payload.tag, channel_id: ANDROID_CHANNEL },
+        },
+      };
+  return JSON.stringify({ message: { token, ...alert } });
 }
 
 type OpenApns = (origin: string) => ClientHttp2Session;

@@ -276,6 +276,7 @@ export function startWorker({
     logger,
     mailer: bounded,
     push,
+    nativePush,
     signals,
     publicUrl,
     secret,

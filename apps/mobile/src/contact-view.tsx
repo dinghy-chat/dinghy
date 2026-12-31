@@ -44,16 +44,19 @@ import { useHardwareBack } from "./tab-pane";
 import type { Palette } from "./theme";
 import type { Rect } from "./thread-logic";
 
-type Contact = components["schemas"]["Contact"];
 type ContactDetail = components["schemas"]["ContactDetail"];
 type ContactConversation = ContactDetail["conversations"][number];
 type OtherConversation = ContactConversation | ContactDetail["sameEmail"][number];
-export type ContactSort = "lastSeen" | "firstSeen";
-export type ContactPage = { contacts: Contact[]; next: string | null };
 
 export type ContactsApi = Pick<
   DinghyApi,
-  "changeContact" | "contact" | "contacts" | "sendOutbound" | "setBlocked"
+  | "changeContact"
+  | "contact"
+  | "contacts"
+  | "importedContacts"
+  | "importedContactLink"
+  | "sendOutbound"
+  | "setBlocked"
 >;
 
 /** Rows of pages and of details that the contact shows before "Show all". */

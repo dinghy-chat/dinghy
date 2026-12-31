@@ -49,8 +49,15 @@ import {
 } from "./rich-draft";
 import { SavedReplyList } from "./saved-reply-list";
 import type { Palette } from "./theme";
-import { matchMembers, matchSavedReplies, typedAfter } from "./thread-logic";
-import type { Conversation, Member, Message, SavedReply } from "./types";
+import {
+  articleLink,
+  matchArticles,
+  matchMembers,
+  matchSavedReplies,
+  searchSavedReplies,
+  typedAfter,
+} from "./thread-logic";
+import type { Conversation, HelpArticle, Member, Message, SavedReply } from "./types";
 import { useReduceMotion } from "./use-reduce-motion";
 
 type ComposerProps = {
@@ -58,7 +65,10 @@ type ComposerProps = {
   bottomInset: number;
   conversationId: string;
   initialDraft: ReplyDraft;
-  isClosed: boolean;
+  /** Nobody can reply here now. The draft stays for when they can. */
+  isOff: boolean;
+  /** Only text goes out, as in a read-only workspace's support chat. */
+  isTextOnly: boolean;
   isOffline: boolean;
   inputRef: RefObject<EnrichedTextInputInstance | null>;
   keyboardVisible: boolean;
@@ -80,6 +90,41 @@ type ComposerProps = {
 
 type Selection = { start: number; end: number };
 
+/** A list that loads once it is wanted, and again only when the operator asks after a failure. */
+function useListOnDemand<Item>(
+  load: () => Promise<Item[]>,
+  isWanted: boolean,
+  onError: (failure: unknown) => void,
+) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const isDue = isWanted && items === null && error === null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load and onError are new on each render.
+  useEffect(() => {
+    if (!isDue) return;
+    let isCurrent = true;
+    load().then(
+      (loaded) => {
+        if (isCurrent) setItems(loaded);
+      },
+      (failure: unknown) => {
+        if (!isCurrent) return;
+        setError(readableError(failure));
+        if (failure instanceof ApiError && failure.status === 401) onError(failure);
+      },
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [isDue]);
+  return {
+    items: items ?? [],
+    error,
+    isLoading: items === null && error === null,
+    retry: () => setError(null),
+  };
+}
+
 /**
  * A reply and a note keep separate drafts, so switching to Reply never turns note text into a message
  * the visitor receives. The reply draft is saved on the phone and sent through the outbox. A note
@@ -91,7 +136,8 @@ export function ThreadComposer({
   bottomInset,
   conversationId,
   initialDraft,
-  isClosed,
+  isOff,
+  isTextOnly,
   isOffline,
   inputRef,
   keyboardVisible,
@@ -127,10 +173,8 @@ export function ThreadComposer({
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const noteClientId = useRef<string | null>(null);
-  const [savedReplies, setSavedReplies] = useState<SavedReply[] | null>(null);
-  const [savedLoading, setSavedLoading] = useState(false);
-  const [savedError, setSavedError] = useState<string | null>(null);
   const [savedToolOpen, setSavedToolOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
   // Where the operator closed the `/` list. It stays closed until that slash is gone.
   const [dismissedSlash, setDismissedSlash] = useState<number | null>(null);
 
@@ -138,6 +182,7 @@ export function ThreadComposer({
   const reduceMotion = useReduceMotion();
   const chevronProgress = useRef(new Animated.Value(0)).current;
   const isNote = mode === "note";
+  const hasUploads = !isNote && !isTextOnly;
   const text = isNote ? noteDraft : replyDraft;
   const caret = selection.end;
   // A `/` in code is a path, not a saved reply.
@@ -183,30 +228,19 @@ export function ThreadComposer({
     if (quotedId !== null) switchMode("reply");
   }, [quotedId]);
 
-  const loadSavedReplies = async () => {
-    setSavedLoading(true);
-    setSavedError(null);
-    try {
-      const answer = await api.savedReplies();
-      setSavedReplies(answer.savedReplies);
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onError(failure);
-      else setSavedError(readableError(failure));
-    } finally {
-      setSavedLoading(false);
-    }
-  };
-  const wantsSavedReplies = listOpen && savedReplies === null && !savedLoading && !savedError;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Loads once, when the list first opens.
-  useEffect(() => {
-    if (wantsSavedReplies) void loadSavedReplies();
-  }, [wantsSavedReplies]);
+  const savedReplies = useListOnDemand(
+    async () => (await api.savedReplies()).savedReplies,
+    listOpen,
+    onError,
+  );
+  // A typed `/` finds saved replies only, as on the web, so the articles wait for the Saved tool.
+  const articles = useListOnDemand(() => api.articles(), savedToolOpen, onError);
 
   const linkPreview = useLinkPreview({
     ask: (url) => api.linkPreview(conversationId, url),
     draft: replyDraft,
-    // Closed conversations return an empty preview that would stick after reopening.
-    isActive: !isClosed && !isNote,
+    // Closed conversations and read-only workspaces return an empty preview that would stick after reopening.
+    isActive: !isOff && !isNote,
     removedLinks,
     setRemovedLinks: (links) => {
       setRemovedLinks(links);
@@ -277,12 +311,17 @@ export function ThreadComposer({
     );
   };
 
+  const closeSavedTool = () => {
+    setSavedToolOpen(false);
+    setPickerQuery("");
+  };
+
   const switchMode = (next: Mode) => {
     if (next === field.current.mode) return;
     animateControls(reduceMotion);
     setMode(next);
     field.current.mode = next;
-    setSavedToolOpen(false);
+    closeSavedTool();
     showHtml(draftHtml(drafts.current[next]));
     if (next === "note") AccessibilityInfo.announceForAccessibility(t("mobileNoteModeHint"));
   };
@@ -310,7 +349,19 @@ export function ThreadComposer({
       place,
     );
     changeText(showHtml(next.html, next.caret, next.ended));
-    setSavedToolOpen(false);
+    closeSavedTool();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  /** Puts a link to the article at the caret, or in place of the selected words. */
+  const pickArticle = (article: HelpArticle) => {
+    const end = Math.min(selection.end, fieldText.length);
+    const from = Math.min(selection.start, end);
+    const isAfterWord = /[^\s\u200B]$/.test(fieldText.slice(0, from));
+    const link = `${isAfterWord ? " " : ""}${articleLink(article)}`;
+    const next = insertSaved(field.current.html, link, { from, to: end });
+    changeText(showHtml(next.html, next.caret, next.ended));
+    closeSavedTool();
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
@@ -352,6 +403,7 @@ export function ThreadComposer({
   const toggleSavedReplies = () => {
     // Give the expanded list room above large accessibility text.
     if (!savedToolOpen && fontScale >= 2) inputRef.current?.blur();
+    setPickerQuery("");
     setSavedToolOpen((open) => !open);
   };
 
@@ -389,8 +441,11 @@ export function ThreadComposer({
     clearSent("note", body);
   };
 
-  const allReplies = [...(savedReplies ?? [])].sort((a, b) => a.shortcut.localeCompare(b.shortcut));
-  const shown = slashOpen && typed ? matchSavedReplies(allReplies, typed.word) : allReplies;
+  const allReplies = [...savedReplies.items].sort((a, b) => a.shortcut.localeCompare(b.shortcut));
+  const shown =
+    slashOpen && typed
+      ? matchSavedReplies(allReplies, typed.word)
+      : searchSavedReplies(allReplies, pickerQuery);
   const ink = isNote ? palette.noteInk : palette.ink;
 
   return (
@@ -406,17 +461,30 @@ export function ThreadComposer({
     >
       {listOpen && (
         <SavedReplyList
-          error={savedError}
+          error={savedReplies.error}
           highlightFirst={slashOpen}
-          loading={savedLoading && savedReplies === null}
+          loading={savedReplies.isLoading}
           onClose={() => {
-            setSavedToolOpen(false);
+            closeSavedTool();
             if (typed) setDismissedSlash(typed.from);
           }}
           onPick={pickSaved}
-          onRetry={() => void loadSavedReplies()}
+          onRetry={savedReplies.retry}
           palette={palette}
           replies={shown}
+          search={
+            slashOpen
+              ? null
+              : {
+                  articles: matchArticles(articles.items, pickerQuery, visitor.locale),
+                  error: articles.error,
+                  isLoading: articles.isLoading,
+                  onPick: pickArticle,
+                  onQuery: setPickerQuery,
+                  onRetry: articles.retry,
+                  query: pickerQuery,
+                }
+          }
           total={allReplies.length}
         />
       )}
@@ -455,7 +523,7 @@ export function ThreadComposer({
         {toolsOpen && (
           <ComposerToolbar
             palette={palette}
-            isNote={isNote}
+            hasUploads={hasUploads}
             isOffline={isOffline}
             formatting={formatting}
             listOpen={listOpen}
@@ -468,7 +536,7 @@ export function ThreadComposer({
             toggleSavedReplies={toggleSavedReplies}
           />
         )}
-        {toolsOpen && !formatting && !isNote && isOffline && (
+        {toolsOpen && !formatting && hasUploads && isOffline && (
           <Text style={[styles.connectionHint, { color: palette.amber }]}>
             {t("mobileOfflinePhotoHint")}
           </Text>
@@ -487,7 +555,7 @@ export function ThreadComposer({
             </Animated.View>
           </Pressable>
           <EnrichedTextInput
-            editable={!isClosed}
+            editable={!isOff}
             accessibilityLabel={isNote ? t("mobilePrivateNoteTitle") : t("mobileReplyTo", { name })}
             defaultValue={initialHtml}
             htmlStyle={{

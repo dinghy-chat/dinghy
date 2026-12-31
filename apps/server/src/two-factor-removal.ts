@@ -47,6 +47,7 @@ import {
 import { OPERATORS, type Signals } from "./live.ts";
 import { type Mail, type Mailer, sendQuietly } from "./mailer.ts";
 import { recordTeamChange } from "./messages.ts";
+import type { NativePush } from "./native-push.ts";
 import type { Push } from "./push.ts";
 import { retryDelayMs } from "./retry.ts";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time.ts";
@@ -463,6 +464,7 @@ interface RemovalStepOptions {
   logger: Logger;
   mailer: Mailer | undefined;
   push: Push | undefined;
+  nativePush: NativePush | undefined;
   signals: Signals;
   publicUrl: string;
   /** AUTH_SECRET, which the cancel tokens derive from. */
@@ -490,6 +492,7 @@ export function removalWorkerStep({
   logger,
   mailer,
   push,
+  nativePush,
   signals,
   publicUrl,
   secret,
@@ -545,11 +548,14 @@ export function removalWorkerStep({
   ): Promise<boolean> => {
     const managers = await managersOf(db, row.operatorId);
     if (managers.length === 0 && !(await hasCheckedSession(db, row.operatorId))) return false;
-    if (push !== undefined) {
+    if (push !== undefined || nativePush !== undefined) {
       const payload = { title: text.pushTitle, body: text.pushBody, tag: "two-factor-removal" };
       // An extra channel: its failure does not hold the warning back.
-      await sendToOperator(db, { push }, row.operatorId, { ...payload, url: "/" }).catch(
-        (err: unknown) => logger.warn(safeErrorFields(err), "could not push a removal warning"),
+      await sendToOperator(db, { push, nativePush }, row.operatorId, {
+        ...payload,
+        url: "/",
+      }).catch((err: unknown) =>
+        logger.warn(safeErrorFields(err), "could not push a removal warning"),
       );
     }
     const url = confirmUrl(publicUrl, "cancel-removal", cancelToken(key, row.id));

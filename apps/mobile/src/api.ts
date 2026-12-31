@@ -1,6 +1,7 @@
 import { fetch } from "expo/fetch";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { retryAfterMs } from "../../../packages/widget/src/stream.ts";
+import type { ReportGroup, SenderAddress, WorkspaceApi } from "../../operator/src/api.ts";
 import { type InboxPage, type ListPosition, listQuery } from "../../operator/src/inbox-pages.ts";
 import { type LinkPreview, sentPreview } from "../../operator/src/link-preview.ts";
 import { type ForwardPosition, readMessageChanges } from "../../operator/src/message-history.ts";
@@ -13,6 +14,7 @@ import type {
   Conversation,
   FileUpload,
   FoundConversation,
+  HelpArticle,
   Label,
   LabelColor,
   Me,
@@ -28,6 +30,10 @@ import type {
   Thread,
   ThreadUpdate,
 } from "./types";
+import { workspaceUrl } from "./workspace-links";
+
+type PendingInvite = components["schemas"]["PendingInvite"];
+type UsageReports = Awaited<ReturnType<WorkspaceApi["setTelemetry"]>>;
 
 export const INBOX_PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -189,6 +195,17 @@ export class DinghyApi {
     return Object.fromEntries(workspaces.map((one) => [one.workspaceId, one.waiting]));
   }
 
+  cancelRemoval(): Promise<{ ok: true }> {
+    return this.call("/v1/operator/two-factor/removal/cancel", { method: "POST", body: "{}" });
+  }
+
+  resumeBots(): Promise<{ paused: boolean }> {
+    return this.call(this.workspace("/bots-paused"), {
+      method: "PUT",
+      body: JSON.stringify({ paused: false }),
+    });
+  }
+
   updateName(name: string): Promise<unknown> {
     return this.call("/v1/auth/update-user", { method: "POST", body: JSON.stringify({ name }) });
   }
@@ -269,11 +286,16 @@ export class DinghyApi {
   ): Promise<InboxPage<Conversation>> {
     const query = listQuery(INBOX_PAGE_SIZE, position);
     query.set("status", scope === "closed" ? "closed" : "open");
+    if (scope === "wait") query.set("sort", "wait");
     if (scope === "mine") query.set("assignee", "me");
     if (scope === "unassigned") query.set("assignee", "none");
     const page = await this.call<InboxPage<Conversation>>(
       this.workspace(`/conversations?${query}`),
     );
+    // A server before 0.88 ignores sort=wait. Its activity cursor belongs to a different order.
+    if (scope === "wait" && page.conversations.some((row) => row.queueAt === undefined)) {
+      throw new Error(t("mobileWaitUnsupported"));
+    }
     return {
       ...page,
       conversations: page.conversations.map((item) => this.withVisitorPicture(item)),
@@ -501,6 +523,29 @@ export class DinghyApi {
     return this.call(this.workspace(`/saved-replies/${id}`), { method: "DELETE" });
   }
 
+  /** The help articles with a public page. An older server has no pages, or no articles at all. */
+  async articles(): Promise<HelpArticle[]> {
+    try {
+      const { articles } = await this.call<{
+        articles: (Omit<HelpArticle, "url"> & { url?: string | null })[];
+      }>(this.workspace("/articles"));
+      return articles.flatMap(({ id, title, locale, url }) =>
+        url ? [{ id, title, locale, url }] : [],
+      );
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 404) return [];
+      throw failure;
+    }
+  }
+
+  /** Starts a help article that no visitor sees until someone publishes it. */
+  addArticleDraft(title: string, body: string): Promise<unknown> {
+    return this.call(this.workspace("/articles"), {
+      method: "POST",
+      body: JSON.stringify({ title, body, isPublished: false }),
+    });
+  }
+
   changeContact(
     visitorId: string,
     change: { note?: string | null; name?: string | null; email?: string | null },
@@ -535,6 +580,24 @@ export class DinghyApi {
     return this.call(this.workspace(`/contacts?${search}`));
   }
 
+  importedContacts(
+    q: string,
+    before: string | null,
+  ): Promise<{ contacts: components["schemas"]["ImportedContact"][]; next: string | null }> {
+    const search = new URLSearchParams();
+    if (q.trim()) search.set("q", q.trim());
+    if (before !== null) search.set("before", before);
+    return this.call(this.workspace(`/imported-contacts?${search}`));
+  }
+
+  importedContactLink(id: string) {
+    return workspaceUrl(
+      this.auth.origin,
+      this.auth.workspace.id,
+      `/contacts/imported-${encodeURIComponent(id)}`,
+    );
+  }
+
   liveVisitors(): Promise<{ visitors: components["schemas"]["LiveVisitor"][] | null }> {
     return this.call(this.workspace("/visitors/live"));
   }
@@ -549,6 +612,33 @@ export class DinghyApi {
   analytics(days: 7 | 30 | 90, timeZone: string): Promise<components["schemas"]["Analytics"]> {
     const query = new URLSearchParams({ days: String(days), tz: timeZone });
     return this.call(this.workspace(`/analytics?${query}`));
+  }
+
+  visitorStats(
+    days: 7 | 30 | 90,
+    timeZone: string,
+  ): Promise<components["schemas"]["VisitorStats"]> {
+    const query = new URLSearchParams({ days: String(days), tz: timeZone });
+    return this.call(this.workspace(`/visitors/stats?${query}`));
+  }
+
+  reportConversations(
+    {
+      days,
+      timeZone,
+      asOf,
+    }: Pick<components["schemas"]["Analytics"], "days" | "timeZone" | "asOf">,
+    group: ReportGroup,
+    offset: number,
+  ): ReturnType<WorkspaceApi["reportConversations"]> {
+    const query = new URLSearchParams({
+      group,
+      days: String(days),
+      tz: timeZone,
+      asOf,
+      offset: String(offset),
+    });
+    return this.call(this.workspace(`/analytics/conversations?${query}`));
   }
 
   setStatus(conversationId: string, status: "open" | "closed"): Promise<{ ok: true }> {
@@ -669,6 +759,43 @@ export class DinghyApi {
       method: "PATCH",
       body: JSON.stringify({ name }),
     });
+  }
+
+  invites(): Promise<{ invites: PendingInvite[] }> {
+    return this.call(this.workspace("/invites"));
+  }
+
+  async createInvite(email: string, role: PendingInvite["role"]) {
+    const result = await this.call<PendingInvite & { token: string | null }>(
+      this.workspace("/invites"),
+      { method: "POST", body: JSON.stringify({ email, role }) },
+    );
+    const { token, ...invite } = result;
+    const link =
+      token === null
+        ? null
+        : new URL(`/invite?token=${encodeURIComponent(token)}`, this.auth.origin).href;
+    return { invite, link };
+  }
+
+  revokeInvite(id: string): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/invites/${encodeURIComponent(id)}`), { method: "DELETE" });
+  }
+
+  usageReports(preview = false): Promise<UsageReports | null> {
+    return this.call(this.workspace(preview ? "/telemetry?preview=true" : "/telemetry"));
+  }
+
+  setUsageReports(enabled: boolean): Promise<UsageReports> {
+    return this.call(this.workspace("/telemetry"), {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    });
+  }
+
+  async canSetSender(): Promise<boolean> {
+    const result = await this.call<SenderAddress>(this.workspace("/sender-address"));
+    return result.isAvailable || result.sender !== null;
   }
 
   alerts(): Promise<AlertSettings> {

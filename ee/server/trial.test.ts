@@ -259,7 +259,9 @@ test("a trial turns the workspace on, and its $0 invoice is not a payment", asyn
   expect(await billingOf(trial)).toMatchObject({ state: "trial", date: end.toISOString() });
   const me = await meOf(trial);
   expect(me.canTry).toBeUndefined();
-  expect(me.workspaces).toMatchObject([{ active: true, trial: { emailsWaitUntil: null } }]);
+  expect(me.workspaces).toMatchObject([
+    { active: true, trial: { endsAt: end.toISOString(), emailsWaitUntil: null } },
+  ]);
   expect(mailsTo(trial.email)).toHaveLength(1);
   expect(mails[0]?.text).toContain(`Your ${TRIAL_DAYS}-day free trial has started`);
   expect(mails[0]?.text).toContain("The trial runs until March 15, 2027.");

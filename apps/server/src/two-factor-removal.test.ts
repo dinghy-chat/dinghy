@@ -20,6 +20,7 @@ import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import {
   event,
+  nativePushDevice,
   operator,
   operatorTwoFactor,
   pushSubscription,
@@ -61,6 +62,7 @@ const workerMail: Mailer = {
 const woken: string[] = [];
 const RETRY_MS = 60_000;
 
+const phoneWarnings: { token: string; tag: string; canReply: boolean }[] = [];
 const pushes: string[] = [];
 const push: Push = {
   publicKey: "test",
@@ -98,6 +100,13 @@ beforeAll(async () => {
     logger,
     mailer: workerMail,
     push,
+    nativePush: {
+      providers: ["apns", "fcm"],
+      async send({ token }, { tag, canReply }) {
+        phoneWarnings.push({ token, tag, canReply });
+        return "sent";
+      },
+    },
     signals: {
       wake: (workspaceId) => woken.push(workspaceId),
       revoke() {},
@@ -367,6 +376,16 @@ describe("the warnings", () => {
     const { space, lost, coOwner } = await team();
     const admin = await member(space.id, "admin");
     const plain = await member(space.id, "member");
+    const devices = await owner.select().from(session).where(eq(session.userId, lost.id));
+    expect(devices).toHaveLength(2);
+    await owner.insert(nativePushDevice).values(
+      devices.map((device) => ({
+        operatorId: lost.id,
+        sessionId: device.id,
+        provider: "fcm" as const,
+        token: device.id,
+      })),
+    );
     const endpoint = `https://fcm.googleapis.com/fcm/send/${lost.id}`;
     await owner
       .insert(pushSubscription)
@@ -390,6 +409,15 @@ describe("the warnings", () => {
     }
     expect(subjectsTo(plain.email)).toEqual([]);
     expect(pushes).toContain(endpoint);
+    expect(
+      phoneWarnings.filter((warning) => devices.some(({ id }) => id === warning.token)),
+    ).toEqual([
+      {
+        token: devices.find((device) => device.twoFactorAt !== null)?.id,
+        tag: "two-factor-removal",
+        canReply: false,
+      },
+    ]);
     const [request] = await requestOf(lost.id);
     expect(request?.warnedAt).toBeInstanceOf(Date);
     // The wait counts from the warning.

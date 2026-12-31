@@ -19,6 +19,8 @@ const COMPACT_HEIGHT = 110;
 type CardProps = {
   /** The conversation is open and replies are on. */
   canSend: boolean;
+  /** The workspace takes changes, so a suggestion can go away. */
+  canDiscard: boolean;
   onEdit(draft: SuggestedReply): void;
   palette: Palette;
   replies: SuggestedReplies;
@@ -186,6 +188,7 @@ function AskForm({
 }
 
 function DraftCard({
+  canDiscard,
   canSend,
   draft,
   isCompact,
@@ -221,12 +224,14 @@ function DraftCard({
       </Text>
       <DraftBody body={draft.body} isCompact={isCompact} palette={palette} />
       <View style={s.actions}>
-        <CardButton
-          isDisabled={isBusy}
-          label={t("draftDiscard")}
-          onPress={() => void run(replies.discard(draft))}
-          palette={palette}
-        />
+        {canDiscard && (
+          <CardButton
+            isDisabled={isBusy}
+            label={t("draftDiscard")}
+            onPress={() => void run(replies.discard(draft))}
+            palette={palette}
+          />
+        )}
         {canSend && (
           <>
             <CardButton

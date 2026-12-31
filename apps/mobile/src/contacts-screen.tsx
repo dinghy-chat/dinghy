@@ -1,158 +1,126 @@
 import { type ComponentRef, memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Keyboard,
+  Linking,
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
+import { fromTool } from "../../operator/src/import-tools.ts";
 import { flag } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
-import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
-import { countryName } from "./contact-logic";
-import {
-  type ContactPage,
-  type ContactSort,
-  type ContactsApi,
-  ContactView,
-  ScreenError,
-} from "./contact-view";
+import { countryName, detailRows } from "./contact-logic";
+import { type ContactsApi, ContactView, ScreenError } from "./contact-view";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { ListMenu } from "./list-menu";
 import { NativeSearchField, nativeSearchFieldAvailable } from "./native-tab-bar";
 import { usePinnedHeaderLayout } from "./pinned-header";
 import { SceneHeader } from "./scene-header";
+import { Sheet } from "./sheet";
 import { useTabBarInset } from "./tab-bar-inset";
 import { useRefreshOnReturn } from "./tab-pane";
 import { night, type Palette } from "./theme";
-import type { Rect } from "./thread-logic";
 
-type Contact = components["schemas"]["Contact"];
+type ImportedContact = components["schemas"]["ImportedContact"];
+type Contact = components["schemas"]["Contact"] | ImportedContact;
+type ContactPage = { contacts: Contact[]; next: string | null };
+type ContactFilter = "chatted" | "everyone" | "imported";
+type ContactSort = "lastSeen" | "firstSeen";
 
 /**
  * The list's count, honest about pages: with more to load, the total is not known, so it reads
  * "50+". While a search runs, it counts matches.
  */
-function countLine(page: ContactPage, hasChatted: boolean, query: string): string {
+function countLine(page: ContactPage, filter: ContactFilter, query: string): string {
   const shown = page.contacts.length;
   const count = page.next === null ? String(shown) : `${shown}+`;
   const one = shown === 1 && page.next === null;
   if (query) return t(one ? "mobileContactsMatchOne" : "mobileContactsMatchMany", { count });
-  if (hasChatted)
+  if (filter === "imported") return t("contactsImported");
+  if (filter === "chatted")
     return t(one ? "mobileContactsChattedOne" : "mobileContactsChattedMany", { count });
   return t(one ? "mobileContactsAllOne" : "mobileContactsAllMany", { count });
 }
 
-function FilterChips({
-  hasChatted,
-  onChange,
-  palette,
-}: {
-  hasChatted: boolean;
-  onChange(hasChatted: boolean): void;
-  palette: Palette;
-}) {
-  const options = [
-    { value: true, label: t("mobileContactsChatted") },
-    { value: false, label: t("contactsEveryone") },
-  ];
-  return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={t("contactsShown")} style={s.chips}>
-      {options.map((option) => {
-        const selected = option.value === hasChatted;
-        return (
-          <Pressable
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            key={option.label}
-            onPress={() => onChange(option.value)}
-            style={({ pressed }) => [
-              s.chip,
-              {
-                backgroundColor: selected ? palette.ink : palette.paper,
-                borderColor: selected ? palette.ink : palette.line,
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <Text style={[s.chipText, { color: selected ? palette.paper : palette.ink }]}>
-              {option.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+function importedName(contact: ImportedContact) {
+  return contact.name ?? contact.email ?? t("importedContact");
 }
 
-function SortButton({
-  onChange,
+/** These contacts have no visitor ID. Only the imported profile and earlier chats exist. */
+function ImportedDetails({
+  contact,
   palette,
-  sort,
+  url,
 }: {
-  onChange(sort: ContactSort): void;
+  contact: ImportedContact;
   palette: Palette;
-  sort: ContactSort;
+  url: string;
 }) {
-  const button = useRef<ComponentRef<typeof View>>(null);
-  const [anchor, setAnchor] = useState<Rect | null>(null);
-  const [open, setOpen] = useState(false);
-  const label = t(sort === "lastSeen" ? "sortLastSeen" : "sortFirstSeen");
-  const items: MenuItem[] = (["lastSeen", "firstSeen"] as const).map((value) => ({
-    label: t(value === "lastSeen" ? "sortLastSeen" : "sortFirstSeen"),
-    icon: (color: string) =>
-      value === sort ? <Icon name="check" size={19} color={color} /> : null,
-    run: () => onChange(value),
-  }));
+  const name = importedName(contact);
+  const from = fromTool(contact.source);
+  const details = detailRows({
+    userId: contact.appUserId,
+    attributes: contact.attributes,
+    pageContext: null,
+  });
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${t("contactsSort")}: ${label}`}
-        hitSlop={4}
-        onPress={() =>
-          button.current?.measureInWindow((x, y, width, height) => {
-            setAnchor({ x, y, width, height });
-            setOpen(true);
-          })
-        }
-        style={({ pressed }) => [s.sort, { opacity: pressed ? 0.6 : 1 }]}
-      >
-        <View collapsable={false} ref={button} style={s.sortInner}>
-          <Text style={[s.sortText, { color: palette.ink }]}>{label}</Text>
-          <Icon name="down" size={16} color={palette.sub} />
+    <ScrollView contentContainerStyle={s.imported}>
+      <Text selectable style={[s.contactName, { color: palette.ink }]}>
+        {name}
+      </Text>
+      {contact.email !== null && contact.email !== name && (
+        <Text selectable style={[s.contactEmail, { color: palette.ink }]}>
+          {contact.email}
+        </Text>
+      )}
+      <Text style={[s.meta, { color: palette.sub }]}>
+        {[from ? t(from) : contact.source, new Date(contact.createdAt).toLocaleDateString()].join(
+          " · ",
+        )}
+      </Text>
+      <Text style={[s.meta, { color: palette.sub }]}>{t("importedNotVisited")}</Text>
+      {details.map(({ key, value, userId }) => (
+        <View key={userId ? "id" : `attribute-${key}`} style={s.importedDetail}>
+          <Text style={[s.meta, { color: palette.sub }]}>{userId ? t("userIdTitle") : key}</Text>
+          <Text selectable style={[s.contactEmail, { color: palette.ink }]}>
+            {value}
+          </Text>
         </View>
+      ))}
+      <Pressable
+        accessibilityRole="link"
+        style={s.textButton}
+        onPress={() => void Linking.openURL(url).catch(() => Alert.alert(t("mobileBrowserFailed")))}
+      >
+        <Text style={[s.moreText, { color: palette.blue }]}>{t("mobileOnWeb")}</Text>
       </Pressable>
-      <AnchoredMenu
-        anchor={anchor}
-        items={items}
-        label={t("contactsSort")}
-        onClose={() => setOpen(false)}
-        palette={palette}
-        side="end"
-        visible={open}
-      />
-    </>
+    </ScrollView>
   );
 }
 
-/** An iOS-style filled search field that stays with the Contacts list as it scrolls. */
 function ContactSearch({
+  imported,
   onChange,
   palette,
   query,
 }: {
+  imported: boolean;
   onChange(value: string): void;
   palette: Palette;
   query: string;
 }) {
+  const hint = t(imported ? "contactsImportedSearch" : "contactsSearchPlaceholder");
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const clear = () => {
     onChange("");
@@ -164,7 +132,7 @@ function ContactSearch({
         <NativeSearchField
           dark={palette === night}
           label={t("contactsSearch")}
-          placeholder={t("contactsSearchPlaceholder")}
+          placeholder={hint}
           query={query}
           onQuery={onChange}
         />
@@ -181,8 +149,8 @@ function ContactSearch({
         autoCorrect={false}
         clearButtonMode="while-editing"
         onChangeText={onChange}
-        accessibilityHint={t("contactsSearchPlaceholder")}
-        placeholder={t("contactsSearch")}
+        accessibilityHint={hint}
+        placeholder={imported ? hint : t("contactsSearch")}
         placeholderTextColor={palette.sub}
         returnKeyType="search"
         style={[s.searchInput, { color: palette.ink }]}
@@ -203,31 +171,43 @@ function ContactSearch({
   );
 }
 
+function contactMeta(contact: Contact) {
+  if ("source" in contact) {
+    const from = fromTool(contact.source);
+    return [from ? t(from) : contact.source, t("importedNotVisited")];
+  }
+  const place = contact.country ? `${flag(contact.country)} ${countryName(contact.country)}` : null;
+  const chats = t(contact.conversationCount === 1 ? "mobileChatOne" : "mobileChatMany", {
+    count: contact.conversationCount,
+  });
+  return [contact.company, place, chats].filter((part): part is string => Boolean(part));
+}
+
 const ContactRow = memo(function ContactRow({
   contact,
   onOpen,
   palette,
 }: {
   contact: Contact;
-  onOpen(id: string): void;
+  onOpen(contact: Contact): void;
   palette: Palette;
 }) {
-  const name = visitorName(contact);
-  const place = contact.country ? `${flag(contact.country)} ${countryName(contact.country)}` : null;
-  const chats = t(contact.conversationCount === 1 ? "mobileChatOne" : "mobileChatMany", {
-    count: contact.conversationCount,
-  });
-  const meta = [contact.company, place, chats].filter((part): part is string => Boolean(part));
+  const imported = "source" in contact;
+  const name = imported ? importedName(contact) : visitorName(contact);
+  const blocked = !imported && contact.blocked;
+  const seen = imported ? contact.createdAt : contact.lastSeenAt;
+  const meta = contactMeta(contact);
+
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[name, contact.blocked ? t("contactBlocked") : null, ...meta]
+      accessibilityLabel={[name, blocked ? t("contactBlocked") : null, ...meta]
         .filter(Boolean)
         .join(", ")}
       accessibilityHint={t("mobileOpenVisitorDetails", { name })}
       onPress={() => {
         Keyboard.dismiss();
-        onOpen(contact.id);
+        onOpen(contact);
       }}
       style={({ pressed }) => [
         s.contactRow,
@@ -240,10 +220,8 @@ const ContactRow = memo(function ContactRow({
           <Text numberOfLines={1} style={[s.contactName, { color: palette.ink }]}>
             {name}
           </Text>
-          {contact.lastSeenAt !== null && (
-            <Text style={[s.contactTime, { color: palette.sub }]}>
-              {elapsedLabel(contact.lastSeenAt)}
-            </Text>
+          {seen !== null && (
+            <Text style={[s.contactTime, { color: palette.sub }]}>{elapsedLabel(seen)}</Text>
           )}
         </View>
         {contact.email !== null && contact.email !== name && (
@@ -252,9 +230,7 @@ const ContactRow = memo(function ContactRow({
           </Text>
         )}
         <Text numberOfLines={1} style={[s.meta, { color: palette.sub }]}>
-          {contact.blocked && (
-            <Text style={{ color: palette.amber }}>{`${t("contactBlocked")} · `}</Text>
-          )}
+          {blocked && <Text style={{ color: palette.amber }}>{`${t("contactBlocked")} · `}</Text>}
           {meta.join(" · ")}
         </Text>
       </View>
@@ -285,7 +261,9 @@ export function ContactsList({
   const dockInset = useTabBarInset();
   const [query, setQuery] = useState(typed.trim());
   const [sort, setSort] = useState<ContactSort>("lastSeen");
-  const [hasChatted, setHasChatted] = useState(true);
+  const [filter, setFilter] = useState<ContactFilter>("chatted");
+  const imported = filter === "imported";
+  const [opened, setOpened] = useState<ImportedContact | null>(null);
   const [page, setPage] = useState<ContactPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -299,6 +277,14 @@ export function ContactsList({
     return () => clearTimeout(timer);
   }, [typed]);
 
+  const loadPage = useCallback(
+    (before: string | null) =>
+      filter === "imported"
+        ? api.importedContacts(query, before)
+        : api.contacts({ q: query, sort, before, hasChatted: filter === "chatted" }),
+    [api, filter, query, sort],
+  );
+
   useEffect(() => {
     void reload;
     const request = ++listRequest.current;
@@ -306,8 +292,7 @@ export function ContactsList({
     setLoading(true);
     setError("");
     setMoreError("");
-    void api
-      .contacts({ q: query, sort, before: null, hasChatted })
+    void loadPage(null)
       .then((answer) => {
         if (request === listRequest.current) setPage(answer);
       })
@@ -326,7 +311,7 @@ export function ContactsList({
     return () => {
       listRequest.current += 1;
     };
-  }, [api, hasChatted, query, reload, sort]);
+  }, [loadPage, reload]);
 
   useRefreshOnReturn(() => setReload((value) => value + 1));
 
@@ -336,7 +321,7 @@ export function ContactsList({
     setMoreBusy(true);
     setMoreError("");
     try {
-      const answer = await api.contacts({ q: query, sort, before: page.next, hasChatted });
+      const answer = await loadPage(page.next);
       if (request === listRequest.current) {
         setPage({ contacts: [...page.contacts, ...answer.contacts], next: answer.next });
       }
@@ -347,15 +332,20 @@ export function ContactsList({
     }
   }
 
+  const open = useCallback(
+    (contact: Contact) => {
+      if ("source" in contact) setOpened(contact);
+      else onOpen(contact.id);
+    },
+    [onOpen],
+  );
   const renderContact = useCallback(
-    ({ item }: { item: Contact }) => (
-      <ContactRow contact={item} onOpen={onOpen} palette={palette} />
-    ),
-    [onOpen, palette],
+    ({ item }: { item: Contact }) => <ContactRow contact={item} onOpen={open} palette={palette} />,
+    [open, palette],
   );
   const empty = page !== null && page.contacts.length === 0;
   const subtitle =
-    page === null || (empty && !query) ? t("contactsContext") : countLine(page, hasChatted, query);
+    page === null || (empty && !query) ? t("contactsContext") : countLine(page, filter, query);
   return (
     <View style={[s.screen, { backgroundColor: palette.paper }]}>
       <View>
@@ -368,12 +358,41 @@ export function ContactsList({
           />
         )}
       </View>
-      <ContactSearch onChange={onQuery} palette={palette} query={typed} />
+      <ContactSearch imported={imported} onChange={onQuery} palette={palette} query={typed} />
       <View style={[s.tools, hasLargeText && s.largeTools]}>
-        <FilterChips hasChatted={hasChatted} onChange={setHasChatted} palette={palette} />
-        <SortButton onChange={setSort} palette={palette} sort={sort} />
+        <ListMenu<ContactFilter>
+          label={t("contactsShown")}
+          value={filter}
+          side="start"
+          palette={palette}
+          options={[
+            { value: "chatted", label: t("mobileContactsChatted") },
+            { value: "everyone", label: t("contactsEveryone") },
+            { value: "imported", label: t("contactsImported") },
+          ]}
+          onChange={(next) => {
+            if (next === filter) return;
+            setPage(null);
+            setLoading(true);
+            setFilter(next);
+          }}
+        />
+        {!imported && (
+          <ListMenu<ContactSort>
+            label={t("contactsSort")}
+            value={sort}
+            side="end"
+            palette={palette}
+            options={[
+              { value: "lastSeen", label: t("sortLastSeen") },
+              { value: "firstSeen", label: t("sortFirstSeen") },
+            ]}
+            onChange={setSort}
+          />
+        )}
       </View>
       <FlatList
+        key={filter}
         alwaysBounceVertical
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={[s.listContent, { paddingBottom: 16 + dockInset }]}
@@ -397,9 +416,9 @@ export function ContactsList({
           ) : (
             <View style={s.centerState}>
               <Text style={[s.stateTitle, { color: palette.ink }]}>
-                {t(query ? "contactsNone" : "contactsEmpty")}
+                {t(query ? "contactsNone" : imported ? "importedContactsEmpty" : "contactsEmpty")}
               </Text>
-              {!query && (
+              {!query && !imported && (
                 <Text style={[s.stateCopy, { color: palette.sub }]}>{t("contactsEmptyHint")}</Text>
               )}
             </View>
@@ -452,6 +471,20 @@ export function ContactsList({
         scrollIndicatorInsets={{ bottom: dockInset }}
         style={s.list}
       />
+      <Sheet
+        visible={opened !== null}
+        onClose={() => setOpened(null)}
+        title={t("importedContact")}
+        palette={palette}
+      >
+        {opened && (
+          <ImportedDetails
+            contact={opened}
+            palette={palette}
+            url={api.importedContactLink(opened.id)}
+          />
+        )}
+      </Sheet>
     </View>
   );
 }
@@ -540,24 +573,8 @@ const s = StyleSheet.create({
     paddingBottom: 6,
   },
   largeTools: { flexDirection: "column", alignItems: "flex-start", gap: 2 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    minHeight: 38,
-    justifyContent: "center",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 19,
-    paddingHorizontal: 14,
-  },
-  chipText: { fontFamily: fonts.semibold, fontSize: 13.5, lineHeight: 18 },
-  sort: { minHeight: 44, justifyContent: "center" },
-  sortInner: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 8,
-  },
-  sortText: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 19 },
+  imported: { paddingHorizontal: 20, paddingBottom: 20, gap: 5 },
+  importedDetail: { paddingVertical: 5, gap: 2 },
   loader: { paddingVertical: 72 },
   centerState: {
     alignItems: "center",

@@ -31,7 +31,7 @@ function phone(...workspaceIds: string[]) {
   };
   const cache = { inbox: () => null, saveInbox: () => undefined } as unknown as LocalCache;
   const scope = { current: "scope" };
-  const setMe = () => undefined;
+  const setMe = vi.fn();
   const handleFailure = async () => undefined;
   const render = () =>
     rerender(() => {
@@ -55,8 +55,17 @@ function phone(...workspaceIds: string[]) {
     render();
     return vi.mocked(setIconCount).mock.calls.map(([count]) => count);
   };
-  return { api, refresh, render };
+  return { api, refresh, render, setMe };
 }
+
+test("the account warning reaches the phone even if the inbox cannot load", async () => {
+  const { api, refresh, setMe } = phone("support");
+  const account = { workspaces: [], removalCompletesAt: "2027-01-02T10:00:00Z" };
+  api.me.mockResolvedValueOnce(account);
+  api.conversations.mockRejectedValueOnce(new Error("inbox unavailable"));
+  expect(await refresh()).toEqual([]);
+  expect(setMe).toHaveBeenCalledWith(account);
+});
 
 test("each refresh sets the icon again, also with the same count, as an alert may have set it", async () => {
   const { refresh } = phone("support");

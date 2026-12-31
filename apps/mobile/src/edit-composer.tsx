@@ -2,7 +2,7 @@ import { type Ref, useImperativeHandle, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedTextInput } from "react-native-enriched-html";
 import { mentionsIn } from "../../operator/src/mentions.ts";
-import { t } from "../../operator/src/text.ts";
+import { type TextId, t } from "../../operator/src/text.ts";
 import { ApiError, type DinghyApi } from "./api";
 import { readableError } from "./common";
 import { useCopy } from "./contact-parts";
@@ -24,6 +24,7 @@ export function TextEditor({
   bottomInset,
   busyText,
   conflict,
+  isOutdated = false,
   icon,
   initial,
   isNote = false,
@@ -41,6 +42,8 @@ export function TextEditor({
   busyText: string;
   /** Why the text cannot be saved any more, or empty. The button then copies it. */
   conflict: string;
+  /** A message came in since the edit started, so the button asks before it sends. */
+  isOutdated?: boolean;
   icon: "lock" | "pencil" | "bot";
   initial: string;
   isNote?: boolean;
@@ -75,8 +78,15 @@ export function TextEditor({
     ]);
   };
   useImperativeHandle(ref, () => cancel);
-  const save = async () => {
+  const save = async (isConfirmed = false) => {
     if (blocked) return;
+    if (isOutdated && !isConfirmed) {
+      Alert.alert(t("draftMessageWhileEditing"), t("draftConfirmEditedReply"), [
+        { text: t("draftKeepEditing"), style: "cancel" },
+        { text: t("draftSendAnyway"), onPress: () => void save(true) },
+      ]);
+      return;
+    }
     setSaving(true);
     setError("");
     const problem = await onSave(body);
@@ -163,7 +173,7 @@ export function EditComposer({
   receipts,
   meId,
   members,
-  canWrite,
+  lockedReason,
   palette,
   onChanged,
   onClose,
@@ -178,7 +188,8 @@ export function EditComposer({
   receipts: ReplyReceipts | null;
   meId: string;
   members: Member[];
-  canWrite: boolean;
+  /** Why the workspace takes no changes, or null. */
+  lockedReason: TextId | null;
   palette: Palette;
   /** The message is not what the thread shows, so the thread loads again. */
   onChanged(): void;
@@ -189,15 +200,15 @@ export function EditComposer({
   const initial = original.body ?? "";
   const isNote = original.kind === "note";
   const [tooLate, setTooLate] = useState(false);
-  const availability = current
-    ? editAvailability(current, meId, receipts, canWrite)
-    : "unavailable";
+  const availability = current ? editAvailability(current, meId, receipts, true) : "unavailable";
   const conflict =
-    tooLate || availability === "read" || availability === "emailed"
-      ? t("mobileEditTooLate")
-      : availability === "unavailable" || current?.body !== initial
-        ? t("mobileEditChanged")
-        : "";
+    lockedReason !== null
+      ? t(lockedReason)
+      : tooLate || availability === "read" || availability === "emailed"
+        ? t("mobileEditTooLate")
+        : availability === "unavailable" || current?.body !== initial
+          ? t("mobileEditChanged")
+          : "";
   const save = async (body: string) => {
     if (!current) return null;
     try {

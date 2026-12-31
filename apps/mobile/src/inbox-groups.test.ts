@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Group, type InboxRow, inboxRows } from "./inbox-groups";
+import { type Group, type InboxRow, inboxRows, rowTime } from "./inbox-groups";
 import type { Conversation } from "./types";
 
 const ME = "me";
@@ -72,4 +72,21 @@ test("closed chats are one list in the server's order", () => {
     conversation("first", 40, { status: "closed" }),
   ];
   expect(named(inboxRows(closed, "closed", ME, all))).toEqual(["second", "first"]);
+});
+
+test("Longest wait keeps the server's order across teammates and snoozes", () => {
+  const hers = conversation("hers", 26, {
+    assigneeOperatorId: "ana",
+    waitingSince: "2026-12-22T10:01:00.000Z",
+  });
+  const mine = conversation("mine", 3);
+  const later = conversation("later", 15, { snooze: { until: null } });
+  const rows = inboxRows([hers, mine, later], "wait", ME, {
+    ...all,
+    teammates: false,
+    snoozed: false,
+  });
+  expect(named(rows)).toEqual(["hers", "mine", "later"]);
+  expect(rowTime(hers)).toBe("2026-12-22T10:01:00.000Z");
+  expect(rowTime(mine)).toBe(mine.lastMessage?.createdAt);
 });

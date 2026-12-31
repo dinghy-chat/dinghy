@@ -61,6 +61,7 @@ export function inboxLists(api: DinghyApi) {
   });
   const lists = {
     all: create("all"),
+    wait: create("wait"),
     mine: create("mine"),
     unassigned: create("unassigned"),
     closed: create("closed"),
@@ -151,12 +152,19 @@ export function useInbox(
             if (moved()) return;
             list.page = preserveReads(start, list.page, page);
           } else {
-            const [account, page] = await Promise.all([
+            const [account, page] = await Promise.allSettled([
               queued.isRowsOnly ? null : api.me(),
               refreshInboxPages(start, INBOX_PAGE_SIZE, list.read, moved, queued.isRowsOnly),
             ]);
             if (moved()) return;
-            list.page = preserveReads(start, list.page, page);
+            // Account warnings still matter if the conversation list fails.
+            if (account.status === "rejected") throw account.reason;
+            if (account.value !== null) {
+              setMe(account.value);
+              hasOtherWorkspaces.current = account.value.workspaces.length > 1;
+            }
+            if (page.status === "rejected") throw page.reason;
+            list.page = preserveReads(start, list.page, page.value);
             if (list === lists.all) {
               cache.saveInbox({
                 ...list.page,
@@ -164,13 +172,9 @@ export function useInbox(
                 hasMore: list.page.hasMore || list.page.conversations.length > INBOX_PAGE_SIZE,
               });
             }
-            if (account !== null) {
-              setMe(account);
-              hasOtherWorkspaces.current = account.workspaces.length > 1;
-            }
             // With other workspaces, the total is fresh only once their counts are here too.
             if (!hasOtherWorkspaces.current) setCountsVersion((current) => current + 1);
-            else if (account !== null) refreshWaiting();
+            else if (account.value !== null) refreshWaiting();
           }
           setShown({ list, page: list.page });
         } catch (failure) {

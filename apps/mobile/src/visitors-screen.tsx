@@ -16,7 +16,16 @@ import { t } from "../../operator/src/text.ts";
 import { visitorName } from "../../operator/src/visitor.ts";
 import type { DinghyApi } from "./api";
 import { Avatar, readableError } from "./common";
-import { bare, countryName, pageName, pagePath, webLink } from "./contact-logic";
+import {
+  bare,
+  countryName,
+  pageName,
+  pagePath,
+  shownVisitors,
+  showsVisitor,
+  type VisitorFilter,
+  webLink,
+} from "./contact-logic";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { usePinnedHeaderLayout } from "./pinned-header";
@@ -29,25 +38,25 @@ import { useStableCallback } from "./use-stable-callback";
 
 const REFRESH_MS = 15_000;
 const HOUR_MINUTES = 60;
+// Leave room for the four filter counts and for a waiting time beside the visitor's name.
+const FILTERS_WIDTH_PT = 480;
+const WAIT_ROW_WIDTH_PT = 390;
 
 type LiveVisitor = components["schemas"]["LiveVisitor"];
-type Show = "all" | "chatting" | "known";
 type VisitorList =
   | { state: "loading" }
   | { state: "unknown" }
   | { state: "error"; message: string }
   | { state: "ready"; visitors: LiveVisitor[]; warning: string | null };
 
-function onSite(startedAt: string, now: number): string {
+function duration(startedAt: string, now: number): string {
   const minutes = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000));
-  const time =
-    minutes < HOUR_MINUTES
-      ? t("timeMinutes", { count: minutes })
-      : t("timeHours", {
-          hours: Math.floor(minutes / HOUR_MINUTES),
-          minutes: minutes % HOUR_MINUTES,
-        });
-  return t("onSite", { time });
+  return minutes < HOUR_MINUTES
+    ? t("timeMinutes", { count: minutes })
+    : t("timeHours", {
+        hours: Math.floor(minutes / HOUR_MINUTES),
+        minutes: minutes % HOUR_MINUTES,
+      });
 }
 
 /** "5 on your site now", with the number in bold. */
@@ -68,12 +77,6 @@ function personName(visitor: LiveVisitor): string {
   return t("visitorFrom", { country: countryName(visitor.country) });
 }
 
-function shows(visitor: LiveVisitor, show: Show): boolean {
-  if (show === "chatting") return visitor.visitor?.conversationId != null;
-  if (show === "known") return visitor.visitor !== null;
-  return true;
-}
-
 function FilterTabs({
   palette,
   show,
@@ -81,38 +84,35 @@ function FilterTabs({
   onShow,
 }: {
   palette: Palette;
-  show: Show;
+  show: VisitorFilter;
   visitors: LiveVisitor[];
-  onShow(show: Show): void;
+  onShow(show: VisitorFilter): void;
 }) {
-  const largeText = useWindowDimensions().fontScale > 1.35;
-  const options: { value: Show; label: string; count: number }[] = [
-    { value: "all", label: t("visitorsEveryone"), count: visitors.length },
-    {
-      value: "chatting",
-      label: t("chatting"),
-      count: visitors.filter((visitor) => visitor.visitor?.conversationId != null).length,
-    },
-    {
-      value: "known",
-      label: t("visitorsKnown"),
-      count: visitors.filter((visitor) => visitor.visitor !== null).length,
-    },
-  ];
+  const { width, fontScale } = useWindowDimensions();
+  const options = [
+    { value: "all", label: t("visitorsEveryone") },
+    { value: "chatting", label: t("chatting") },
+    { value: "waiting", label: t("visitorsWaiting") },
+    { value: "known", label: t("visitorsKnown") },
+  ] as const;
   return (
-    <View accessibilityRole="tablist" style={[screen.filters, largeText && screen.wrapped]}>
+    <View accessibilityRole="tablist" style={[screen.filters, screen.wrapped]}>
       {options.map((option) => {
         const selected = option.value === show;
+        const count =
+          option.value === "all"
+            ? visitors.length
+            : visitors.filter((one) => showsVisitor(one, option.value)).length;
         return (
           <Pressable
             accessibilityRole="tab"
-            accessibilityLabel={`${option.label}, ${option.count}`}
+            accessibilityLabel={`${option.label}, ${count}`}
             accessibilityState={{ selected }}
             key={option.value}
             onPress={() => onShow(option.value)}
             style={({ pressed }) => [
               screen.filter,
-              largeText && screen.naturalFilter,
+              width / fontScale < FILTERS_WIDTH_PT && screen.narrowFilter,
               {
                 backgroundColor: selected ? palette.ink : palette.paper,
                 borderColor: selected ? palette.ink : palette.line,
@@ -120,14 +120,11 @@ function FilterTabs({
               },
             ]}
           >
-            <Text
-              numberOfLines={1}
-              style={[screen.filterText, { color: selected ? palette.paper : palette.ink }]}
-            >
+            <Text style={[screen.filterText, { color: selected ? palette.paper : palette.ink }]}>
               {option.label}
             </Text>
             <Text style={[screen.filterCount, { color: selected ? palette.paper : palette.sub }]}>
-              {option.count}
+              {count}
             </Text>
           </Pressable>
         );
@@ -178,18 +175,22 @@ const VisitorRow = memo(function VisitorRow({
   onOpenConversation(id: string): void;
   onOpenError(error: unknown): void;
 }) {
-  const largeText = useWindowDimensions().fontScale > 1.35;
+  const { width, fontScale } = useWindowDimensions();
+  const largeText =
+    fontScale > 1.35 ||
+    (visitor.visitor?.waitingSince != null && width / fontScale < WAIT_ROW_WIDTH_PT);
   const link = webLink(visitor.page);
   const name = personName(visitor);
   const title = pageName(visitor.title, visitor.page);
   const path = pagePath(visitor.page);
   const time = visitor.timeZone === null ? null : clockIn(visitor.timeZone, now);
   const conversationId = visitor.visitor?.conversationId ?? null;
+  const waitingSince = visitor.visitor?.waitingSince;
   // An unknown visitor's country is already in the name, as in "Visitor from Spain".
   const place =
     visitor.visitor !== null && visitor.country !== null ? countryName(visitor.country) : null;
   const meta = [
-    onSite(visitor.startedAt, now),
+    t("onSite", { time: duration(visitor.startedAt, now) }),
     visitor.referrer === null ? null : t("cameFrom", { site: bare(visitor.referrer) }),
     place,
     time === null ? null : t("mobileVisitorTimeThere", { time }),
@@ -221,8 +222,22 @@ const VisitorRow = memo(function VisitorRow({
             {name}
           </Text>
           {conversationId !== null && (
-            <View style={[screen.chatting, { backgroundColor: palette.tint }]}>
-              <Text style={[screen.chattingText, { color: palette.blue }]}>{t("chatting")}</Text>
+            <View
+              style={[
+                screen.chatting,
+                { backgroundColor: waitingSince ? palette.warm : palette.tint },
+              ]}
+            >
+              <Text
+                style={[
+                  screen.chattingText,
+                  { color: waitingSince ? palette.amber : palette.blue },
+                ]}
+              >
+                {waitingSince
+                  ? t("waitingFor", { time: duration(waitingSince, now) })
+                  : t("chatting")}
+              </Text>
             </View>
           )}
         </View>
@@ -303,7 +318,7 @@ export function VisitorsScreen({
   const { hideScene } = usePinnedHeaderLayout();
   const dockInset = useTabBarInset();
   const [list, setList] = useState<VisitorList>({ state: "loading" });
-  const [show, setShow] = useState<Show>("all");
+  const [show, setShow] = useState<VisitorFilter>("all");
   const [now, setNow] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(false);
   const isActive = useForeground();
@@ -369,7 +384,7 @@ export function VisitorsScreen({
   }, [api, isActive, isCovered, onCount]);
 
   const visitors = list.state === "ready" ? list.visitors : NO_VISITORS;
-  const shown = useMemo(() => visitors.filter((visitor) => shows(visitor, show)), [show, visitors]);
+  const shown = useMemo(() => shownVisitors(visitors, show), [show, visitors]);
   const retry = () => refreshRef.current?.();
   const openRow = useStableCallback(onOpenConversation);
   const showOpenError = useCallback((error: unknown) => setOpenError(readableError(error)), []);
@@ -503,7 +518,7 @@ const screen = StyleSheet.create({
     paddingHorizontal: 9,
   },
   wrapped: { flexWrap: "wrap" },
-  naturalFilter: { flex: 0, paddingVertical: 2, paddingHorizontal: 12 },
+  narrowFilter: { flexBasis: "45%", minWidth: "45%" },
   filterText: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 13.5, lineHeight: 18 },
   filterCount: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17 },
   warning: {

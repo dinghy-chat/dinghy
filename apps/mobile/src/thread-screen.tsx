@@ -27,7 +27,7 @@ import type { EnrichedTextInputInstance } from "react-native-enriched-html";
 import { dayTime } from "../../operator/src/format.ts";
 import type { LinkPreview } from "../../operator/src/link-preview.ts";
 import { SNOOZE_CHOICES } from "../../operator/src/snooze.ts";
-import { plural, t } from "../../operator/src/text.ts";
+import { plural, type TextId, t } from "../../operator/src/text.ts";
 import type { PendingReply, ReplyDraft } from "../outbox";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
@@ -44,10 +44,18 @@ import { LabelsSheet } from "./labels";
 import { MessageIcon } from "./message-icon";
 import { MessageMarkdown } from "./message-markdown";
 import { editAvailability, shownReceipts } from "./message-state";
+import { SaveArticleSheet } from "./save-article-sheet";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
 import { FindBar, type Finding, NewestArrow, useNewestArrow, useThreadFind } from "./thread-find";
-import { ownershipOf, type Rect, visitorContext } from "./thread-logic";
+import {
+  isEditOutdated,
+  latestChatSeq,
+  ownershipOf,
+  type Rect,
+  repliesOffReason,
+  visitorContext,
+} from "./thread-logic";
 import { MessageQuote, ThreadMessage } from "./thread-message";
 import { ThreadLabels, ThreadNotice, TypingLine } from "./thread-notices";
 import type {
@@ -74,6 +82,8 @@ const OLDER_PREFETCH_SCREENS = 2;
 const FIND_PAGES = 10;
 /** How many times the find tries again to scroll to a row the list had not measured. */
 const SHOW_TRIES = 3;
+/** How long the message that a tapped quote leads to stays lit. */
+const LIT_MS = 1_800;
 const NO_MESSAGES: Message[] = [];
 
 /** At the top of the log: the visitor's other conversations, which open in a sheet. */
@@ -394,10 +404,12 @@ function PendingBubble({
   palette,
   isOffline,
   isClosed,
+  offReason,
   sendingId,
   onDiscard,
   onRetry,
   onImageError,
+  onOpenQuote,
   quote,
   visitor,
 }: {
@@ -405,33 +417,39 @@ function PendingBubble({
   palette: Palette;
   isOffline: boolean;
   isClosed: boolean;
+  /** Why the workspace takes no reply here, or null. */
+  offReason: TextId | null;
   sendingId: string | null;
   onDiscard(): void;
   onRetry(): void;
   onImageError(): void;
+  onOpenQuote(id: string): void;
   quote: Message["replyTo"];
   visitor: string;
 }) {
   const issue = reply.deliveryIssue;
   const isSending = sendingId === reply.clientId;
+  const isBlocked = isClosed || offReason !== null;
   const canRetry =
-    !sendingId && !isOffline && !isClosed && (issue === "retry" || issue === "reopen");
+    !sendingId && !isOffline && !isBlocked && (issue === "retry" || issue === "reopen");
   const state = isSending
     ? "mobileReplySending"
-    : issue || isClosed
+    : issue || isBlocked
       ? "mobileReplyFailed"
       : isOffline
         ? "mobileReplyWaiting"
         : "mobileReplyQueued";
   const detail = isSending
     ? null
-    : issue === "rejected"
-      ? "mobileReplyRejectedHelp"
-      : isClosed
-        ? "mobileReopenRetry"
-        : issue
-          ? "mobileReplyFailedHelp"
-          : null;
+    : offReason !== null
+      ? offReason
+      : issue === "rejected"
+        ? "mobileReplyRejectedHelp"
+        : isClosed
+          ? "mobileReopenRetry"
+          : issue
+            ? "mobileReplyFailedHelp"
+            : null;
   const statusColor = issue || isOffline ? palette.amber : palette.sub;
   return (
     <View style={[screenStyles.pending, { backgroundColor: palette.wash }]}>
@@ -450,6 +468,7 @@ function PendingBubble({
       {quote && (
         <MessageQuote
           onImageError={onImageError}
+          onOpen={onOpenQuote}
           palette={palette}
           quote={quote}
           visitorName={visitor}
@@ -474,10 +493,10 @@ function PendingBubble({
           {t(detail)}
         </Text>
       )}
-      {!isSending && (issue !== null || isOffline || isClosed) && (
+      {!isSending && (issue !== null || isOffline || isBlocked) && (
         <View style={screenStyles.pendingActions}>
           {canRetry && <SmallAction label={t("mobileRetry")} onPress={onRetry} palette={palette} />}
-          {issue === "rejected" && (
+          {(issue === "rejected" || offReason !== null) && (
             <SmallAction
               label={t("messageCopyText")}
               onPress={() => void Clipboard.setStringAsync(reply.body)}
@@ -647,7 +666,12 @@ export function ThreadScreen({
     return () => back.remove();
   }, [keyboardVisible, onBack]);
   const [editing, setEditing] = useState<Message | null>(null);
-  const [editingDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
+  const [editingDraft, setEditingDraft] = useState<{
+    draft: SuggestedReply;
+    /** The newest message when the edit started. */
+    afterSeq: bigint;
+  } | null>(null);
+  const [articleBody, setArticleBody] = useState<string | null>(null);
   const isEditing = editing !== null || editingDraft !== null;
   useEffect(() => {
     if (!isEditing) return;
@@ -675,11 +699,17 @@ export function ThreadScreen({
   const [followClientId, setFollowClientId] = useState<string>();
   const current = thread?.conversation ?? conversation;
   const isClosed = current.status === "closed";
-  const hideComposer = isClosed || isEditing;
+  const canWrite =
+    workspace === null || (workspace.active && !workspace.readOnly && !workspace.suspended);
+  const offReason = repliesOffReason(workspace, current.welcome === true);
+  // Why the workspace takes no change at all, which holds in the support chat too.
+  const lockedReason: TextId | null = canWrite ? null : (offReason ?? "readOnlyRefused");
+  const isComposerOff = isClosed || offReason !== null;
+  const hideComposer = isComposerOff || isEditing;
   useEffect(() => {
     // On Android, blurring the reply field hides the keyboard for the edit field too.
-    if (isClosed && !isEditing) input.current?.blur();
-  }, [isClosed, isEditing]);
+    if (isComposerOff && !isEditing) input.current?.blur();
+  }, [isComposerOff, isEditing]);
   const name = visitorName(current.visitor);
   const visitorId = current.visitor.id;
   const contact = loadedContact?.id === visitorId ? loadedContact : null;
@@ -725,6 +755,20 @@ export function ThreadScreen({
     showing.current = { id, tries: 0 };
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: animated && !reduceMotion });
   };
+  // The original of a tapped quote, while older pages load to reach it.
+  const [soughtId, setSoughtId] = useState<string | null>(null);
+  const [litId, setLitId] = useState<string | null>(null);
+  useEffect(() => {
+    if (litId === null) return;
+    const timer = setTimeout(() => setLitId(null), LIT_MS);
+    return () => clearTimeout(timer);
+  }, [litId]);
+  const showOriginal = (id: string, animated: boolean) => {
+    if (!messages.some((message) => message.id === id)) return false;
+    showMessage(id, animated);
+    setLitId(id);
+    return true;
+  };
   // Offline, the find has what is on the phone.
   const found = useThreadFind(
     finding,
@@ -735,11 +779,35 @@ export function ThreadScreen({
   );
   // The find counts every match, so it needs the whole conversation.
   const isSeeking = found.words !== "";
-  const loadOlder = useStableCallback(() => onOlder(isSeeking ? FIND_PAGES : 1));
+  const loadOlder = useStableCallback(() =>
+    onOlder(isSeeking || soughtId !== null ? FIND_PAGES : 1),
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: a page that could not start yet starts after the next load.
   useEffect(() => {
     if (isSeeking && older === "ready" && !isOffline) loadOlder();
   }, [isSeeking, older, isOffline, thread, loadOlder]);
+  const openQuote = useStableCallback((id: string) => {
+    setSoughtId(null);
+    if (showOriginal(id, true)) return;
+    if (older === "done") Alert.alert(t("quoteMissing"));
+    else if (isOffline) Alert.alert(t("mobileThreadOffline"));
+    else {
+      setSoughtId(id);
+      // A page that failed waits for a tap, and this is one.
+      if (older === "failed") loadOlder();
+    }
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each load of the thread looks again.
+  useEffect(() => {
+    if (soughtId === null) return;
+    if (!showOriginal(soughtId, false)) {
+      if (older === "loading") return;
+      if (older === "ready" && !isOffline) return loadOlder();
+      // The app shows a lost connection or a failed page itself.
+      if (older === "done") Alert.alert(t("quoteMissing"));
+    }
+    setSoughtId(null);
+  }, [soughtId, older, isOffline, thread, loadOlder]);
   const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
   const marks = useMemo(
     () => ({
@@ -756,10 +824,8 @@ export function ThreadScreen({
   const newestArrow = useNewestArrow(messages.at(-1)?.seq ?? null);
 
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
-  const canWrite =
-    workspace === null || (workspace.active && !workspace.readOnly && !workspace.suspended);
   const canChange = canWrite && isLoaded;
-  const mayDeleteAnyone = workspace?.role === "owner" || workspace?.role === "admin";
+  const isAdmin = workspace?.role === "owner" || workspace?.role === "admin";
 
   // The header's place, page and local time come from the contact record. A new request also runs
   // when the details open, so both show the page the visitor is on now.
@@ -973,7 +1039,7 @@ export function ThreadScreen({
   if (canChange && isClosed) {
     menuItems.push({ label: t("reopen"), icon: icon("reopen"), run: confirmStatus });
   }
-  if (canChange && mayDeleteAnyone) {
+  if (canChange && isAdmin) {
     menuItems.push({
       label: t("deleteConversation"),
       icon: icon("trash"),
@@ -1169,6 +1235,15 @@ export function ThreadScreen({
           />
         </ControlEntrance>
       )}
+      {soughtId !== null && (
+        <ThreadNotice
+          action={{ label: t("cancel"), run: () => setSoughtId(null) }}
+          icon="search"
+          isCalm
+          palette={palette}
+          text={t("mobileQuoteSeeking")}
+        />
+      )}
       {isSeeking && older === "failed" && (
         <OlderMessagesLink older={older} onPress={loadOlder} palette={palette} />
       )}
@@ -1215,10 +1290,11 @@ export function ThreadScreen({
                 <TypingLine conversationId={conversation.id} live={typing} palette={palette} />
               )}
               <DraftCards
+                canDiscard={canWrite}
                 canSend={!isClosed && canWrite && !isOffline && !isEditing}
                 onEdit={(draft) => {
                   input.current?.blur();
-                  setEditingDraft(draft);
+                  setEditingDraft({ draft, afterSeq: latestChatSeq(messages) });
                 }}
                 palette={palette}
                 replies={suggested}
@@ -1262,10 +1338,12 @@ export function ThreadScreen({
                 <PendingBubble
                   isClosed={isClosed}
                   isOffline={isOffline}
+                  offReason={offReason}
                   sendingId={sendingId}
                   onDiscard={() => onDiscard(item)}
                   onRetry={() => void onRetry(item)}
                   onImageError={onReload}
+                  onOpenQuote={openQuote}
                   palette={palette}
                   reply={item}
                   quote={
@@ -1297,7 +1375,9 @@ export function ThreadScreen({
               new Date(previous.createdAt).toDateString() !==
                 new Date(item.createdAt).toDateString();
             return (
-              <View>
+              <View
+                style={item.id === litId && [screenStyles.lit, { backgroundColor: palette.mark }]}
+              >
                 {startsDay && (
                   <Text
                     style={[screenStyles.day, { color: palette.sub, fontFamily: fonts.semibold }]}
@@ -1314,17 +1394,19 @@ export function ThreadScreen({
                     !isEditing && canWrite,
                   )}
                   bottomInset={bottomInset}
-                  canReply={!isEditing && !isClosed && canWrite}
+                  canReply={!isEditing && !isComposerOff}
                   canWrite={!isEditing && canWrite}
                   conversationId={current.id}
-                  mayDeleteAnyone={mayDeleteAnyone}
+                  mayDeleteAnyone={isAdmin}
                   meId={meId}
                   message={item}
                   meta={messageMeta(messages, index, meId)}
                   onReload={reload}
                   onEdit={editMessage}
                   onError={reportError}
+                  onOpenQuote={openQuote}
                   onReply={replyTo}
+                  onSaveArticle={isAdmin && canWrite && !isEditing ? setArticleBody : null}
                   palette={palette}
                   receipt={receiptByMessage.get(item.id) ?? null}
                   visitorName={name}
@@ -1354,7 +1436,7 @@ export function ThreadScreen({
             receipts={thread?.receipts ?? null}
             meId={meId}
             members={members}
-            canWrite={canWrite}
+            lockedReason={lockedReason}
             palette={palette}
             onChanged={onReload}
             onClose={() => setEditing(null)}
@@ -1372,19 +1454,24 @@ export function ThreadScreen({
             bottomInset={keyboardVisible ? 6 : Math.max(bottomInset, 8)}
             busyText={t("mobileReplySending")}
             conflict={
-              suggested.drafts.some((draft) => draft.id === editingDraft.id)
-                ? ""
-                : t("mobileDraftGone")
+              lockedReason !== null
+                ? t(lockedReason)
+                : suggested.drafts.some((draft) => draft.id === editingDraft.draft.id)
+                  ? ""
+                  : t("mobileDraftGone")
             }
+            isOutdated={isEditOutdated(editingDraft, messages, suggested.drafts)}
             icon="bot"
-            initial={editingDraft.body}
+            initial={editingDraft.draft.body}
             onClose={() => setEditingDraft(null)}
             onSave={async (body) => {
-              if ((await suggested.send(editingDraft, body)) === "done") setEditingDraft(null);
+              if ((await suggested.send(editingDraft.draft, body)) === "done") {
+                setEditingDraft(null);
+              }
               return null;
             }}
             palette={palette}
-            title={t("draftEditing", { name: editingDraft.authorName })}
+            title={t("draftEditing", { name: editingDraft.draft.authorName })}
           />
         </ControlEntrance>
       )}
@@ -1408,6 +1495,20 @@ export function ThreadScreen({
           </Text>
         </Pressable>
       )}
+      {isComposerOff && !isEditing && lockedReason !== null && (
+        <View
+          accessibilityLiveRegion="polite"
+          style={[
+            screenStyles.repliesOff,
+            { borderTopColor: palette.line, paddingBottom: 12 + bottomInset },
+          ]}
+        >
+          <Icon color={palette.sub} name="lock" size={18} />
+          <Text style={[screenStyles.repliesOffText, { color: palette.sub }]}>
+            {t(lockedReason)}
+          </Text>
+        </View>
+      )}
       {/* display:none recycles the native editor on iOS, leaving a blank field with a sendable draft. */}
       <View
         collapsable={false}
@@ -1421,7 +1522,8 @@ export function ThreadScreen({
           bottomInset={bottomInset}
           conversationId={current.id}
           initialDraft={initialDraft}
-          isClosed={isClosed}
+          isOff={isComposerOff}
+          isTextOnly={!canWrite}
           isOffline={isOffline}
           inputRef={input}
           keyboardVisible={keyboardVisible}
@@ -1453,6 +1555,16 @@ export function ThreadScreen({
         palette={palette}
         side="end"
         visible={menuOpen}
+      />
+      <SaveArticleSheet
+        api={api}
+        body={articleBody}
+        bottomInset={bottomInset}
+        isOffline={isOffline}
+        lockedText={lockedReason === null ? null : t(lockedReason)}
+        onClose={() => setArticleBody(null)}
+        onError={onError}
+        palette={palette}
       />
       <Sheet
         bottomInset={bottomInset}
@@ -1655,5 +1767,14 @@ const screenStyles = StyleSheet.create({
     paddingHorizontal: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  lit: { borderRadius: 16 },
+  repliesOff: {
+    flexDirection: "row",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  repliesOffText: { flex: 1, fontFamily: fonts.body, fontSize: 14, lineHeight: 19 },
   reopenText: { flex: 1, fontSize: 14 },
 });

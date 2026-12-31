@@ -4,6 +4,7 @@ import type { DinghyApi } from "./api";
 import {
   dismissAlerts,
   listenForAlerts,
+  openColdStartAlert,
   registerForPush,
   setShownConversation,
 } from "./notifications";
@@ -26,6 +27,8 @@ vi.mock("expo-notifications", () => ({
   getPresentedNotificationsAsync: vi.fn(),
   dismissNotificationAsync: vi.fn(async () => undefined),
   setNotificationCategoryAsync: vi.fn(async () => undefined),
+  getLastNotificationResponseAsync: vi.fn(async () => null),
+  clearLastNotificationResponseAsync: vi.fn(async () => undefined),
 }));
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
@@ -40,7 +43,10 @@ const alertOf = (conversationId: string, identifier = conversationId) => ({
   },
 });
 
-beforeEach(() => setShownConversation(null));
+beforeEach(() => {
+  vi.clearAllMocks();
+  setShownConversation(null);
+});
 
 test("a message in the conversation on screen shows no alert, and any other one does", async () => {
   setShownConversation(OPEN);
@@ -109,4 +115,61 @@ test("a reply typed in an alert is sent once, and a tap opens the conversation o
     workspaceId: WORKSPACE,
     conversationId: OTHER,
   });
+});
+
+test("a reply that starts the closed Android app is sent once, and its alert goes away", async () => {
+  // Expo gives the FCM data as it came, with the alert's own fields beside the route.
+  const { request } = alertOf(OPEN, `${WORKSPACE}:42`);
+  const response = {
+    actionIdentifier: "reply",
+    notification: {
+      request: {
+        ...request,
+        content: {
+          data: {
+            ...request.content.data,
+            tag: `${WORKSPACE}:42`,
+            url: `/?workspace=${WORKSPACE}&conversation=${OPEN}`,
+            title: "Acme",
+            message: "Hello?",
+            categoryId: "conversation",
+            channelId: "conversations",
+          },
+        },
+      },
+    },
+    userText: "On it",
+  };
+  vi.mocked(Notifications.getLastNotificationResponseAsync).mockResolvedValue(
+    response as unknown as Notifications.NotificationResponse,
+  );
+  const handlers = { onReply: vi.fn(), onRoute: vi.fn() };
+  listenForAlerts(handlers);
+  await openColdStartAlert(handlers);
+  phone.respond?.(response);
+  expect(handlers.onReply).toHaveBeenCalledExactlyOnceWith({
+    operatorId: OPERATOR,
+    workspaceId: WORKSPACE,
+    conversationId: OPEN,
+    body: "On it",
+  });
+  expect(handlers.onRoute).not.toHaveBeenCalled();
+  expect(Notifications.dismissNotificationAsync).toHaveBeenCalledExactlyOnceWith(`${WORKSPACE}:42`);
+});
+
+test("opening an alert about the account starts no reply and opens no conversation", () => {
+  const handlers = { onReply: vi.fn(), onRoute: vi.fn() };
+  listenForAlerts(handlers);
+  phone.respond?.({
+    actionIdentifier: "default",
+    notification: {
+      request: {
+        identifier: "two-factor-removal",
+        content: { data: { tag: "two-factor-removal", url: "/", operatorId: OPERATOR } },
+      },
+    },
+  });
+  expect(handlers.onRoute).toHaveBeenCalledExactlyOnceWith({});
+  expect(handlers.onReply).not.toHaveBeenCalled();
+  expect(Notifications.dismissNotificationAsync).not.toHaveBeenCalled();
 });

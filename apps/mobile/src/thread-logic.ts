@@ -3,7 +3,8 @@
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { holdsWords } from "../../operator/src/find.ts";
-import type { Member, Message, SavedReply } from "./types";
+import type { TextId } from "../../operator/src/text.ts";
+import type { HelpArticle, Member, Message, SavedReply, SuggestedReply, Workspace } from "./types";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -117,6 +118,40 @@ export function matchSavedReplies(replies: SavedReply[], word: string): SavedRep
     .slice(0, SHOWN_MAX);
 }
 
+/** The saved replies whose shortcut or text holds the search, as on the web. */
+export function searchSavedReplies(replies: SavedReply[], query: string): SavedReply[] {
+  const words = query.trim().toLowerCase();
+  return replies.filter(
+    (reply) =>
+      `/${reply.shortcut.toLowerCase()}`.includes(words) ||
+      reply.body.toLowerCase().includes(words),
+  );
+}
+
+const languageOf = (locale: string) => locale.toLowerCase().split("-")[0];
+
+/** The articles whose title holds each word, those in the visitor's language first, as on the web. */
+export function matchArticles(
+  articles: HelpArticle[],
+  query: string,
+  visitorLocale: string | null,
+): HelpArticle[] {
+  const words = query.toLowerCase().split(/\s+/);
+  const wanted = visitorLocale === null ? null : languageOf(visitorLocale);
+  const isTheirs = (article: HelpArticle) => languageOf(article.locale) === wanted;
+  return articles
+    .filter(({ title }) => words.every((word) => title.toLowerCase().includes(word)))
+    .sort((a, b) => Number(isTheirs(b)) - Number(isTheirs(a)))
+    .slice(0, SHOWN_MAX);
+}
+
+/**
+ * A Markdown link to the article. The messages' Markdown has no escapes, so square brackets, which
+ * would end the link, become round ones, and the marks of bold, italic and code go.
+ */
+export const articleLink = ({ title, url }: HelpArticle) =>
+  `[${title.replaceAll("[", "(").replaceAll("]", ")").replace(/[*`]/g, "")}](${url})`;
+
 /** The teammates whose name holds the word typed after `@`, as on the web. */
 export function matchMembers(members: Member[], meId: string, word: string): Member[] {
   const typed = word.toLowerCase();
@@ -158,6 +193,42 @@ export const foundMessageIds = (messages: Message[], words: string): string[] =>
         holdsWords(message.body, words),
     )
     .map((message) => message.id);
+
+/** The position of the newest message that the visitor sees. A note leaves suggestions as they are. */
+export function latestChatSeq(messages: Message[]): bigint {
+  const isChat = ({ kind }: Message) => kind === "text" || kind === "image" || kind === "file";
+  return BigInt(messages.findLast(isChat)?.seq ?? 0);
+}
+
+/**
+ * Whether the chat went on after the operator started to edit a suggestion, with `afterSeq` as the
+ * newest message then. The message and the suggestion's new status can arrive in either order.
+ */
+export const isEditOutdated = (
+  { draft, afterSeq }: { draft: SuggestedReply; afterSeq: bigint },
+  messages: Message[],
+  drafts: SuggestedReply[],
+) =>
+  latestChatSeq(messages) > afterSeq ||
+  (draft.status === "open" && drafts.some((one) => one.id === draft.id && one.status === "stale"));
+
+/** Why nobody can reply here, or null. Dinghy Cloud's support chat also works while read-only. */
+export function repliesOffReason(
+  workspace: Workspace | null,
+  isSupportChat: boolean,
+): TextId | null {
+  if (workspace === null) return null;
+  if (workspace.suspended) return "suspendedHelp";
+  if (workspace.readOnly) {
+    if (isSupportChat) return null;
+    if (workspace.trial)
+      return workspace.role === "owner" ? "mobileTrialEnded" : "trialEndedMember";
+    return workspace.role === "owner" ? "mobileReadOnly" : "readOnlyMember";
+  }
+  if (workspace.active) return null;
+  if (workspace.waiting) return "waitingBannerShort";
+  return workspace.role === "owner" ? "mobileActivate" : "turnOnMember";
+}
 
 /** Who owns an open conversation. `unknown` until the app has read it, such as from an alert. */
 export type Ownership = "unknown" | "me" | "teammate" | "nobody";

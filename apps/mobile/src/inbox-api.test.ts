@@ -1,5 +1,6 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, expect, test, vi } from "vitest";
+import { nextInboxPage, refreshInboxPages } from "../../operator/src/inbox-pages.ts";
 import { DinghyApi, NoOlderPagesError, outdateAccounts } from "./api.ts";
 import type { Me } from "./types.ts";
 import { inboxLists } from "./use-inbox.ts";
@@ -189,4 +190,68 @@ test("an account asked for before an alert's reply cannot clear that reply", asy
   const { account, heard } = await askTooEarly(async () => outdateAccounts());
   expect(account).toEqual(["support", "sales"]);
   expect(heard).toEqual([["support", "sales"]]);
+});
+
+test("Longest wait pages by queue time and reorders changed chats without touching All chats", async () => {
+  const oldest = { ...conversation, id: "first", queueAt: "2026-11-24T00:00:00.000Z" };
+  const newer = { ...conversation, id: "second", queueAt: "2026-11-24T01:00:00.000Z" };
+  const answered = { ...oldest, queueAt: "9900-01-01T00:00:00.000Z" };
+  mockedFetch
+    .mockResolvedValueOnce(
+      answer({
+        conversations: [oldest],
+        hasMore: true,
+        snoozeEndsInMs: null,
+        sync: { cursor: "1.2" },
+      }),
+    )
+    .mockResolvedValueOnce(answer({ conversations: [newer], hasMore: false }))
+    .mockResolvedValueOnce(
+      answer({
+        conversations: [answered],
+        hasMore: false,
+        sync: { cursor: "1.3", changed: ["first"] },
+      }),
+    )
+    .mockResolvedValueOnce(answer({ conversations: [conversation], hasMore: false }));
+  const lists = inboxLists(api);
+  const read = lists.wait.read;
+  const first = await refreshInboxPages(null, 1, read, () => false, false);
+  const second = await nextInboxPage(first, read);
+  expect(second.conversations.map((row) => row.id)).toEqual(["first", "second"]);
+  lists.wait.page = await refreshInboxPages(second, 1, read, () => false, true);
+  expect(lists.wait.page.conversations.map((row) => row.id)).toEqual(["second", "first"]);
+  expect(lists.all.page).toBeNull();
+  await lists.all.read({ changesAfter: "0" });
+  expect(asked("sort")).toEqual(["wait", "wait", "wait", null]);
+  expect(asked("status")).toEqual(["open", "open", "open", "open"]);
+  expect(asked("beforeUpdatedAt")[1]).toBe(oldest.queueAt);
+  expect(asked("beforeId")[1]).toBe("first");
+  expect(asked("changedOnly")[2]).toBe("true");
+  expect(asked("changesAfter")[2]).toBe("1.2");
+});
+
+test("a server that ignores wait order cannot pass off newest activity as longest wait", async () => {
+  mockedFetch.mockResolvedValueOnce(answer({ conversations: [conversation] }));
+  await expect(inboxLists(api).wait.read({ changesAfter: "0" })).rejects.toThrow("Update Dinghy");
+});
+
+test("imported contacts have their own workspace list and history link", async () => {
+  const contacts = [{ id: "id", source: "crisp" }];
+  mockedFetch
+    .mockResolvedValueOnce(answer({ contacts, next: "cursor" }))
+    .mockResolvedValueOnce(answer({ contacts: [], next: null }));
+  const page = await api.importedContacts(" Ada & Jo ", null);
+  expect(page.contacts).toEqual(contacts);
+  await api.importedContacts(" Ada & Jo ", page.next);
+  expect(asked("q")).toEqual(["Ada & Jo", "Ada & Jo"]);
+  expect(asked("before")).toEqual([null, "cursor"]);
+  for (const [url] of mockedFetch.mock.calls) {
+    expect(new URL(String(url)).pathname).toBe(
+      "/v1/operator/workspaces/workspace/imported-contacts",
+    );
+  }
+  expect(api.importedContactLink("id")).toBe(
+    "https://chat.example.com/contacts/imported-id?workspace=workspace",
+  );
 });

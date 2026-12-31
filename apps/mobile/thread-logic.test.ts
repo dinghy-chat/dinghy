@@ -1,16 +1,23 @@
 import { describe, expect, test } from "vitest";
+import { draftMarkdown, insertSaved } from "./src/rich-draft.ts";
 import {
+  articleLink,
   displayLink,
   fillsRow,
   foundMessageIds,
+  isEditOutdated,
+  latestChatSeq,
+  matchArticles,
   matchMembers,
   matchSavedReplies,
   menuPlacement,
   ownershipOf,
+  repliesOffReason,
+  searchSavedReplies,
   typedAfter,
   visitorContext,
 } from "./src/thread-logic.ts";
-import type { Message, SavedReply } from "./src/types.ts";
+import type { HelpArticle, Message, SavedReply, SuggestedReply, Workspace } from "./src/types.ts";
 
 const screen = { width: 390, height: 844, top: 59, bottom: 34 };
 const menu = { width: 248, height: 4 * 46 };
@@ -82,6 +89,81 @@ describe("saved replies in the composer", () => {
     const found = matchSavedReplies([reply("mobile-sig"), reply("sig"), reply("sync")], "sig");
     expect(found.map((item) => item.shortcut)).toEqual(["sig", "mobile-sig"]);
   });
+});
+
+describe("help articles in the composer", () => {
+  const article = (id: string, title: string, locale = "en"): HelpArticle => ({
+    id,
+    title,
+    locale,
+    url: `https://help.example.org/${id}/`,
+  });
+
+  test("finds each word of the title, the visitor's language first", () => {
+    const articles = [
+      article("en", "Get a refund"),
+      article("other", "Billing"),
+      article("br", "Refund no Brasil", "pt-BR"),
+    ];
+    const found = (query: string, locale: string | null) =>
+      matchArticles(articles, query, locale).map(({ id }) => id);
+    expect(found("refund", "pt")).toEqual(["br", "en"]);
+    expect(found("REFUND get", "pt")).toEqual(["en"]);
+    expect(found("", null)).toEqual(["en", "other", "br"]);
+  });
+
+  test("a picked article is a link at the caret, also when its title has Markdown marks", () => {
+    const link = articleLink(article("a", "Use [tags] and *stars*"));
+    const { html } = insertSaved("<html><p>See  now</p></html>", link, { from: 4, to: 4 });
+    expect(html).toContain('<a href="https://help.example.org/a/">Use (tags) and stars</a>');
+    expect(draftMarkdown(html).markdown).toContain(link);
+  });
+
+  test("the search also reads the text of saved replies", () => {
+    const replies = [
+      { id: "1", shortcut: "Hello", body: "Welcome aboard", updatedAt: "" },
+      { id: "2", shortcut: "bye", body: "See you", updatedAt: "" },
+    ];
+    expect(searchSavedReplies(replies, " aboard ").map(({ id }) => id)).toEqual(["1"]);
+    expect(searchSavedReplies(replies, "/hel").map(({ id }) => id)).toEqual(["1"]);
+    expect(searchSavedReplies(replies, "")).toHaveLength(2);
+  });
+});
+
+test("a suggestion is outdated by a new chat message or by its new status, in either order", () => {
+  const message = (seq: string, kind: Message["kind"] = "text") => ({ seq, kind }) as Message;
+  const draft = { id: "a", status: "open" } as SuggestedReply;
+  const before = [message("7"), message("8", "note")];
+  const edit = { draft, afterSeq: latestChatSeq(before) };
+  expect(edit.afterSeq).toBe(7n);
+  expect(isEditOutdated(edit, [...before, message("9", "closed")], [draft])).toBe(false);
+  expect(isEditOutdated(edit, [...before, message("10")], [draft])).toBe(true);
+  const stale: SuggestedReply = { ...draft, status: "stale" };
+  expect(isEditOutdated(edit, before, [stale])).toBe(true);
+  // The operator saw that it was old when the edit started.
+  expect(isEditOutdated({ ...edit, draft: stale }, before, [stale])).toBe(false);
+});
+
+test("replies are off in a closed workspace, and only read-only spares the support chat", () => {
+  const workspace = {
+    active: true,
+    readOnly: false,
+    suspended: false,
+    role: "member",
+  } as Workspace;
+  expect(repliesOffReason(null, false)).toBeNull();
+  expect(repliesOffReason(workspace, false)).toBeNull();
+  expect(repliesOffReason({ ...workspace, readOnly: true }, false)).toBe("readOnlyMember");
+  const expired = { ...workspace, readOnly: true, trial: { emailsWaitUntil: null } };
+  expect(repliesOffReason(expired, false)).toBe("trialEndedMember");
+  expect(repliesOffReason({ ...expired, role: "owner" }, false)).toBe("mobileTrialEnded");
+  expect(repliesOffReason({ ...workspace, readOnly: true }, true)).toBeNull();
+  const suspended = { ...workspace, readOnly: true, suspended: true };
+  expect(repliesOffReason(suspended, true)).toBe("suspendedHelp");
+  const inactive = { ...workspace, active: false };
+  expect(repliesOffReason(inactive, true)).toBe("turnOnMember");
+  expect(repliesOffReason({ ...inactive, role: "owner" }, false)).toBe("mobileActivate");
+  expect(repliesOffReason({ ...inactive, waiting: true }, false)).toBe("waitingBannerShort");
 });
 
 test("bare links show without their scheme", () => {
