@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-31
+
 ### Added
 
 - **Emails to visitors from your own domain.** Replies, transcripts and campaigns can come from an address such as `support@chat.example.com`. Set it up in **Settings > Workspace > Sender address**, with 3 DNS records. Answers still arrive in the inbox. On your own server, it needs `SHIPMAIL_SENDER_API_KEY` and `SHIPMAIL_SENDER_WEBHOOK_SECRET`. See [Sender address](docs/operator-guide.md#sender-address) and [the settings](docs/self-hosting.md#sender-addresses).
@@ -1723,7 +1725,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.109.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.110.0...HEAD
+[0.110.0]: https://github.com/dinghy-chat/dinghy/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/dinghy-chat/dinghy/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/dinghy-chat/dinghy/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/dinghy-chat/dinghy/compare/v0.106.0...v0.107.0

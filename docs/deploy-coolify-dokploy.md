@@ -13,7 +13,7 @@ Before you start, point your domain, such as `chat.example.com`, at the server.
 
 1. In your project, add a **Public Git Repository** with the address `https://github.com/dinghy-chat/dinghy`, and select **Check repository**.
 2. Set the build pack to **Docker Compose** and the Compose file to `/compose.yaml`. Select **Continue**.
-3. On the **Git Source** page, change the branch from `main` to a release tag, such as `v0.109.0`, and save. Coolify locks the branch until the resource exists.
+3. On the **Git Source** page, change the branch from `main` to a release tag, such as `v0.110.0`, and save. Coolify locks the branch until the resource exists.
 4. On the **Domains** page, give the `app` service the domain `https://chat.example.com:3000`. The `:3000` tells Coolify's proxy which container port to use. It does not appear in the address people open. If the page does not list `app`, load the Compose file first.
 5. Add the environment variable `CHAT_DOMAIN` with your domain, such as `chat.example.com`. If something else on the server uses port 3000, also set `DINGHY_PORT` to a free port, such as `3100`.
 6. Deploy. `init` and `migrate` do their work and exit, which is normal.
@@ -22,7 +22,7 @@ Before you start, point your domain, such as `chat.example.com`, at the server.
 ## Dokploy
 
 1. Create a **Compose** service, of the type Docker Compose and not Stack.
-2. Set its provider to **Git**, with the repository `https://github.com/dinghy-chat/dinghy.git`, a release tag as the branch, such as `v0.109.0`, and the Compose path `./compose.yaml`.
+2. Set its provider to **Git**, with the repository `https://github.com/dinghy-chat/dinghy.git`, a release tag as the branch, such as `v0.110.0`, and the Compose path `./compose.yaml`.
 3. Set these environment variables. Dokploy itself uses port 3000, so without `DINGHY_PORT` the deployment fails with `Bind for 0.0.0.0:3000 failed`.
 
    ```sh
