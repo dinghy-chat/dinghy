@@ -387,6 +387,16 @@ test("phone navigation without popovers", async ({ page }) => {
   await expect(page.locator(".tool-quick")).toHaveCSS("top", "0px");
 });
 
+test("the Cloud admin's browser loads no PostHog on the website", async ({ page }) => {
+  await page.context().addCookies([{ name: "dinghy_analytics", value: "0", url: site }]);
+  await page.route(`${site}/js/analytics.js`, (route) =>
+    route.fulfill({ path: join(PUBLIC, "js/analytics.js"), contentType: "text/javascript" }),
+  );
+  await page.goto(`${site}/pricing`);
+  expect(await page.evaluate(() => "posthog" in window)).toBe(false);
+  await expect(page.locator('script[src*="posthog.com"]')).toHaveCount(0);
+});
+
 test("a page that Back restores starts a new copy in the replay, except the demo", async ({
   page,
 }) => {

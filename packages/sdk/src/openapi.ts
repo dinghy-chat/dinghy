@@ -8447,6 +8447,8 @@ export interface components {
       /** @enum {boolean} */
       cloudAdmin?: true;
       /** @enum {boolean} */
+      excludeFromAnalytics?: true;
+      /** @enum {boolean} */
       hasCreatedWorkspace?: true;
       /** @enum {boolean} */
       canTry?: true;

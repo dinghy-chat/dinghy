@@ -631,6 +631,7 @@ export interface OutboundMessage {
 
 export interface Me {
   cloudAdmin?: true;
+  excludeFromAnalytics?: true;
   hasCreatedWorkspace?: true;
   /** On Dinghy Cloud, the account did not use its one free trial yet. */
   canTry?: true;
