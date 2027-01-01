@@ -8067,6 +8067,9 @@ export interface components {
           | "email_only"
           | "email_rejected"
           | "email_taken"
+          | "email_limit"
+          | "email_not_failed"
+          | "email_stopped"
           | "email_unavailable"
           | "forbidden"
           | "help_name_taken"
@@ -8107,6 +8110,7 @@ export interface components {
           | "payment_required"
           | "push_unavailable"
           | "read_only"
+          | "reply_emails_off"
           | "removal_blocked"
           | "removal_not_needed"
           | "rewrites_off"
@@ -8723,6 +8727,8 @@ export interface components {
           | "connection"
           | "temporary"
           | "unknown";
+        /** @description Whether another email that can carry the reply is on its way */
+        isRetrying: boolean;
       };
     };
     ApiKey: {

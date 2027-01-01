@@ -91,7 +91,7 @@ docker compose run --rm --no-deps app chat test-email you@example.com
 - A refused login or a timeout: check `SMTP_URL`, including the port (587 or 465), and that the server's provider does not block outgoing mail. Many block port 25.
 - Mail is sent but lands in spam: the sender domain needs SPF and DKIM records for your mail server.
 
-Dinghy retries temporary failures up to six attempts in total. An alert can arrive twice. When a reply says **Email failed**, automatic retries have stopped. Select it to see the delivery ID. Search the app logs for this ID to find the attempts while the logs are still available.
+Dinghy retries temporary failures up to six attempts in total. An alert can arrive twice. When a reply says **Email failed**, automatic retries have stopped. Select it to see the delivery ID, and **Retry email** once the cause is fixed. Search the app logs for this ID to find the attempts while the logs are still available.
 
 **Recovery check**
 

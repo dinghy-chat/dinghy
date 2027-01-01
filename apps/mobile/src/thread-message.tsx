@@ -15,11 +15,12 @@ import {
   View,
 } from "react-native";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import { receiptLines } from "../../operator/src/receipt-state.ts";
+import { canRetryEmail, receiptLines } from "../../operator/src/receipt-state.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
 import { imageRatio, MessageAttachmentView, messagePreview } from "./attachments";
+import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { tapFeedback } from "./haptics";
 import { Icon } from "./icon";
@@ -111,9 +112,12 @@ export function MessageQuote({
   );
 }
 
+const RETRY_IDLE = { isBusy: false, error: null };
+
 export function InfoSheet({
   api,
   bottomInset,
+  canWrite,
   conversationId,
   message,
   meId,
@@ -124,6 +128,7 @@ export function InfoSheet({
 }: {
   api: DinghyApi;
   bottomInset: number;
+  canWrite: boolean;
   conversationId: string;
   message: Message;
   meId: string;
@@ -134,11 +139,16 @@ export function InfoSheet({
 }) {
   type Receipt = Awaited<ReturnType<DinghyApi["messageReceipt"]>>;
   const [receipt, setReceipt] = useState<Receipt | "failed" | null>(null);
+  const [retry, setRetry] = useState<{ isBusy: boolean; error: string | null }>(RETRY_IDLE);
+  // Counts the retries that worked, so each one loads the receipt again.
+  const [retries, setRetries] = useState(0);
   const wantsReceipt = hasReceipt(message);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retries asks for a load.
   useEffect(() => {
     if (!visible || !wantsReceipt) return;
     let active = true;
     setReceipt(null);
+    setRetry(RETRY_IDLE);
     void api.messageReceipt(conversationId, message.id).then(
       (found) => {
         if (active) setReceipt(found);
@@ -150,7 +160,16 @@ export function InfoSheet({
     return () => {
       active = false;
     };
-  }, [api, conversationId, message.id, visible, wantsReceipt]);
+  }, [api, conversationId, message.id, retries, visible, wantsReceipt]);
+  const retryEmail = async () => {
+    setRetry({ isBusy: true, error: null });
+    try {
+      await api.retryEmail(conversationId, message.id);
+      setRetries((count) => count + 1);
+    } catch (error) {
+      setRetry({ isBusy: false, error: readableError(error) });
+    }
+  };
   const author = message.fromVisitor
     ? visitorName
     : message.authorOperatorId === meId
@@ -232,6 +251,31 @@ export function InfoSheet({
                   {line}
                 </Text>
               ))}
+              {retry.error !== null && (
+                <Text
+                  accessibilityRole="alert"
+                  style={[messageStyles.infoValue, { color: palette.danger }]}
+                >
+                  {retry.error}
+                </Text>
+              )}
+              {canWrite && receipt !== null && receipt !== "failed" && canRetryEmail(receipt) && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: retry.isBusy }}
+                  disabled={retry.isBusy}
+                  onPress={() => void retryEmail()}
+                  style={[
+                    messageStyles.infoRetry,
+                    { backgroundColor: palette.blue },
+                    retry.isBusy && { opacity: 0.65 },
+                  ]}
+                >
+                  <Text style={[messageStyles.infoRetryText, { color: palette.onBlue }]}>
+                    {t("infoRetry")}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
         )}
@@ -781,6 +825,7 @@ export const ThreadMessage = memo(function ThreadMessage({
         <InfoSheet
           api={api}
           bottomInset={bottomInset}
+          canWrite={canWrite}
           conversationId={conversationId}
           message={message}
           meId={meId}
@@ -870,4 +915,14 @@ const messageStyles = StyleSheet.create({
   infoLabel: { width: 60, fontFamily: fonts.body, fontSize: 12, lineHeight: 18 },
   infoValue: { flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
   infoValues: { flex: 1, gap: 3 },
+  infoRetry: {
+    minHeight: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "flex-start",
+    paddingHorizontal: 18,
+    marginTop: 6,
+  },
+  infoRetryText: { fontFamily: fonts.semibold, fontSize: 14 },
 });

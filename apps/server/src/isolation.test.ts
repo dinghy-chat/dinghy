@@ -1504,6 +1504,18 @@ const ATTACKS: Record<string, Attack> = {
         expect((await as(anna, "GET", `${path}/receipt`)).status).toBe(404);
       }
     },
+  "POST /v1/operator/workspaces/:workspaceId/conversations/:conversationId/messages/:messageId/email-retry":
+    async ({ operator: as, anna, a, b, other }) => {
+      const target = await firstMessageOf(other.conversationId);
+      for (const path of crossedMessagePaths(a.id, b.id, other.conversationId, target.id)) {
+        expect((await as(anna, "POST", `${path}/email-retry`, {})).status).toBe(404);
+      }
+      const requested = await owner
+        .select()
+        .from(event)
+        .where(and(eq(event.workspaceId, b.id), eq(event.kind, "reply_email.requested")));
+      expect(requested).toEqual([]);
+    },
   "POST /v1/operator/workspaces/:workspaceId/conversations/:conversationId/transcript": async ({
     operator: as,
     anna,

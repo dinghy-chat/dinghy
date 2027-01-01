@@ -14,6 +14,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, lockLiveOperator, withWorkspace } from "./db/tenant.ts";
+import { retryEmail } from "./email-retry.ts";
 import {
   errorAnswer,
   FORBIDDEN,
@@ -33,7 +34,7 @@ import { isPushEndpoint, isPushKeys } from "./push.ts";
 import { limitByIp, type RateLimit } from "./rate-limit.ts";
 import { allowed } from "./team.ts";
 import { queueTranscript } from "./transcripts.ts";
-import { verifyEmailStop } from "./visitor-email.ts";
+import { VISITOR_EMAILS_PER_DAY, verifyEmailStop } from "./visitor-email.ts";
 
 const NO_PUSH = failure("push_unavailable", "This server has no push keys.");
 const BAD_ENDPOINT = failure("bad_endpoint", "This browser's push service is not supported.");
@@ -197,6 +198,39 @@ const sendTranscript = createRoute({
     ...MEMBER_WRITE_ERRORS,
     409: errorAnswer(
       "no_email: the visitor gave no email. email_unavailable: this server sends no email",
+    ),
+  },
+});
+
+const RETRY_REFUSALS = {
+  no_email: NO_VISITOR_EMAIL,
+  email_not_failed: failure(
+    "email_not_failed",
+    "There is no failed email to send again, or the visitor has read the reply in the chat.",
+  ),
+  email_stopped: failure("email_stopped", "This visitor turned off these emails."),
+  email_limit: failure(
+    "email_limit",
+    `This visitor got ${VISITOR_EMAILS_PER_DAY} emails in the last 24 hours, the most Dinghy sends. Try again later.`,
+  ),
+  reply_emails_off: failure(
+    "reply_emails_off",
+    "Emails for unread replies are off in this workspace. Turn them on, or send the transcript.",
+  ),
+} as const;
+
+const retryReplyEmail = createRoute({
+  method: "post",
+  path: "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages/{messageId}/email-retry",
+  security: SESSION,
+  summary:
+    "Send the email that failed to carry this reply again, through the worker. A second request while one waits sends nothing more",
+  request: { params: conversationParams.extend({ messageId: z.uuid() }) },
+  responses: {
+    200: { description: "Queued", content: okContent },
+    ...MEMBER_WRITE_ERRORS,
+    409: errorAnswer(
+      "email_not_failed: no email for this reply failed, one went out since, or the visitor read it. no_email: the visitor gave no email. email_stopped: the visitor turned these emails off. email_limit: the visitor got their emails of the day. reply_emails_off: the workspace sends no reply emails. email_unavailable: this server sends no email",
     ),
   },
 });
@@ -421,6 +455,15 @@ export function registerAlertRoutes(
     const result = await queueTranscript(db, c.get("memberWorkspaceId"), conversationId);
     if (result === "missing") return c.json(NOT_FOUND, 404);
     if (result === "no_email") return c.json(NO_VISITOR_EMAIL, 409);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(retryReplyEmail, async (c) => {
+    if (!emailAvailable) return c.json(NO_EMAIL_SERVER, 409);
+    const { conversationId, messageId } = c.req.valid("param");
+    const result = await retryEmail(db, c.get("memberWorkspaceId"), conversationId, messageId);
+    if (result === "missing") return c.json(NOT_FOUND, 404);
+    if (result !== "queued") return c.json(RETRY_REFUSALS[result], 409);
     return c.json({ ok: true as const }, 200);
   });
 

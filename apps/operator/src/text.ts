@@ -2686,7 +2686,16 @@ Ask me before you change anything outside the install. Never ask for a secret or
   infoDeliveryLabel: "Delivery",
   infoFailedOnce: "Email failed at {time} after 1 attempt.",
   infoFailedMany: "Email failed at {time} after {count} attempts.",
-  infoNoRetry: "Dinghy won’t retry this email.",
+  infoNoRetry: "Dinghy has stopped trying to send this email.",
+  infoRetrying: "Dinghy is sending this email again.",
+  infoRetry: "Retry email",
+  emailNotFailed: "An email went out since, or the visitor read this reply in the chat.",
+  emailStopped: "This visitor turned off these emails. They can still read the reply in the chat.",
+  emailLimit: "This visitor got the most emails Dinghy sends in 24 hours. Try again later.",
+  emailNoAddress: "This visitor has no email address.",
+  emailUnavailable: "This server sends no email. Ask your administrator to set up email.",
+  replyEmailsOff:
+    "Emails for unread replies are off. Turn them on in Settings, under Notifications, or choose Email transcript.",
   infoDeliveryId: "Delivery ID: {id}",
   infoEmailSuppressed:
     "The email provider has blocked delivery to this address. Check the address with the visitor.",

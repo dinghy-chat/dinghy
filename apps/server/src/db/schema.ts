@@ -735,6 +735,9 @@ const EVENT_KINDS = [
   "conversation.moderated",
   // An operator asked to email the visitor the conversation. The worker sends it.
   "transcript.requested",
+  // An operator asked to send a failed reply email again. The payload is a StatusPayload, and its
+  // message is the reply.
+  "reply_email.requested",
   // A key's draft reply was made, became stale, or was sent, discarded or replaced.
   "draft.changed",
   // An operator asked the key that wrote a draft to rewrite it. The payload is a

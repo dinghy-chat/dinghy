@@ -502,6 +502,13 @@ export class DinghyApi {
     );
   }
 
+  retryEmail(conversationId: string, messageId: string): Promise<{ ok: true }> {
+    return this.call(
+      this.workspace(`/conversations/${conversationId}/messages/${messageId}/email-retry`),
+      { method: "POST" },
+    );
+  }
+
   conversationLink(conversationId: string): string {
     const url = new URL("/", this.auth.origin);
     url.searchParams.set("workspace", this.auth.workspace.id);

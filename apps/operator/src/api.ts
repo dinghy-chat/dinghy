@@ -1830,6 +1830,11 @@ export function workspaceApi(workspaceId: string) {
       call<components["schemas"]["MessageReceipt"]>(
         `${conversation(id)}/messages/${messageId}/receipt`,
       ),
+    /** Sends the email that failed to carry a reply again, through the worker. */
+    retryEmail: (id: string, messageId: string) =>
+      call<{ ok: true }>(`${conversation(id)}/messages/${messageId}/email-retry`, {
+        method: "POST",
+      }),
     /** Emails the visitor the whole conversation, through the worker. */
     sendTranscript: (id: string) =>
       call<{ ok: true }>(`${conversation(id)}/transcript`, { method: "POST" }),

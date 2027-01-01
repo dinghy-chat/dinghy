@@ -45,6 +45,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { retryEmail } from "./email-retry.ts";
 import { emailAddressHash } from "./identity.ts";
 import { findConversationDetail } from "./inbox-queries.ts";
 import type { MailExtras, Mailer } from "./mailer.ts";
@@ -1066,7 +1067,124 @@ describe("email", () => {
         attempts: MAX_ATTEMPTS,
         failedAt: delivery?.finishedAt?.toISOString(),
         deliveryId: delivery?.id,
+        isRetrying: false,
       },
+    });
+  });
+
+  describe("a retry of a failed email", () => {
+    const refusing: Mailer = {
+      async send() {
+        throw Object.assign(new Error("Refused"), { code: "EENVELOPE", responseCode: 550 });
+      },
+    };
+    /** A reply whose email failed, with no worker running. */
+    const failedReply = async () => {
+      const chat = await replyConversation();
+      const { message: line } = await operatorWrites(chat.anna, chat.conversationId, "Answer");
+      await fanOutAll();
+      await makeDue();
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await replyRows())[0]?.outcome === "failed", "the failure");
+      await worker.stop();
+      const email = () =>
+        withWorkspace(app, space.id, (tx) => messageEmail(tx, space.id, chat.from, line));
+      const retry = () => retryEmail(app, space.id, chat.conversationId, line.id);
+      return { ...chat, line, email, retry };
+    };
+
+    test("sends the reply once however often it is asked, and then nothing is left to retry", async () => {
+      const { email, retry, line } = await failedReply();
+      expect(await Promise.all([retry(), retry()])).toEqual(["queued", "queued"]);
+      expect(await eventsToFanOut()).toBe(1);
+      expect(await email()).toMatchObject({ emailFailure: { isRetrying: true } });
+      await fanOutAll();
+      expect(await retry()).toBe("queued");
+      expect(await email()).toMatchObject({ emailFailure: { isRetrying: true } });
+      expect(await replyRows()).toHaveLength(2);
+      runWorker({ mail: true });
+      // It does not wait for the delay of a new reply.
+      await until(async () => (await replyRows())[1]?.outcome === "sent", "the retry");
+      expect(mails).toHaveLength(1);
+      expect(mails[0]?.text).toContain("Answer");
+      expect(await email()).toEqual({ emailedAt: expect.any(String) });
+      expect(await retry()).toBe("email_not_failed");
+      expect((await replyRows())[1]?.messageId).toBe(line.id);
+    });
+
+    test("that fails shows the new failure, and can be asked again", async () => {
+      const { email, retry } = await failedReply();
+      expect(await retry()).toBe("queued");
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await replyRows())[1]?.outcome === "failed", "the second failure");
+      await worker.stop();
+      expect(await email()).toMatchObject({
+        emailFailure: { deliveryId: (await replyRows())[1]?.id, isRetrying: false },
+      });
+      expect(await retry()).toBe("queued");
+    });
+
+    test("adds no second email while one for a later reply waits", async () => {
+      const { anna, conversationId, retry } = await failedReply();
+      await operatorWrites(anna, conversationId, "One more thing");
+      await fanOutAll();
+      expect(await retry()).toBe("queued");
+      await fanOutAll();
+      expect(await replyRows()).toHaveLength(2);
+    });
+
+    test("says why nothing would go out", async () => {
+      const { conversationId, from, line, retry } = await failedReply();
+      const other = await createWorkspace(app, "Other", ["https://other.example.com"]);
+      expect(await retryEmail(app, other.id, conversationId, line.id)).toBe("missing");
+      const setDelay = (minutes: 0 | 5) =>
+        owner
+          .update(workspace)
+          .set({ replyEmailDelayMinutes: minutes })
+          .where(eq(workspace.id, space.id));
+      await setDelay(0);
+      expect(await retry()).toBe("reply_emails_off");
+      await setDelay(5);
+      const [failed] = await replyRows();
+      if (failed === undefined) throw new Error("No failed delivery");
+      await owner.insert(alertDelivery).values(
+        Array.from({ length: VISITOR_EMAILS_PER_DAY }, (_, index) => ({
+          ...failed,
+          id: randomUUID(),
+          eventSeq: failed.eventSeq + BigInt(index + 1),
+          coveredFromSeq: null,
+          coveredToSeq: null,
+          emailFailure: null,
+          outcome: "sent" as const,
+        })),
+      );
+      expect(await retry()).toBe("email_limit");
+      await owner
+        .insert(emailStop)
+        .values({ workspaceId: space.id, addressHash: emailAddressHash("v@example.com") });
+      expect(await retry()).toBe("email_stopped");
+      const setVisitor = (values: Partial<typeof visitor.$inferInsert>) =>
+        owner.update(visitor).set(values).where(eq(visitor.id, from));
+      await setVisitor({ email: null });
+      expect(await retry()).toBe("no_email");
+      await owner.update(message).set({ readAt: new Date() }).where(eq(message.id, line.id));
+      expect(await retry()).toBe("email_not_failed");
+      expect(await eventsToFanOut()).toBe(0);
+    });
+
+    test("of a transcript sends the transcript again", async () => {
+      const { anna, conversationId } = await replyConversation();
+      const { message: line } = await operatorWrites(anna, conversationId, "Answer");
+      await queueTranscript(app, space.id, conversationId);
+      const transcripts = async () =>
+        (await deliveries()).filter((row) => row.channel === "transcript");
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await transcripts())[0]?.outcome === "failed", "the failure");
+      await worker.stop();
+      await owner.delete(alertDelivery).where(eq(alertDelivery.channel, "email"));
+      expect(await retryEmail(app, space.id, conversationId, line.id)).toBe("queued");
+      await fanOutAll();
+      expect((await transcripts()).map((row) => row.outcome)).toEqual(["failed", null]);
     });
   });
 

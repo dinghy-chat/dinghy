@@ -398,6 +398,7 @@ export function Thread({
             api={api}
             conversationId={conversationId}
             line={infoLine}
+            canWrite={!readOnly && !suspended}
             onClose={() => setInfo(null)}
           />
         )}

@@ -300,6 +300,7 @@ describe("editing a reply", () => {
         deliveryId: id,
         attempts: 1,
         failedAt: finishedAt.toISOString(),
+        isRetrying: false,
       },
     });
     await owner.insert(alertDelivery).values({

@@ -37,6 +37,10 @@ const failureReasons: Record<NonNullable<MessageReceipt["emailFailure"]>["reason
   unknown: "infoEmailUnknown",
 };
 
+/** A failed email can go again, unless one is on its way or the visitor read the reply in the chat. */
+export const canRetryEmail = (receipt: MessageReceipt, isRead = false) =>
+  receipt.emailFailure?.isRetrying === false && receipt.readAt === null && !isRead;
+
 /** Email and chat are independent. The visitor can read a reply even if the email failed. */
 export function receiptLines(
   receipt: MessageReceipt,
@@ -47,14 +51,14 @@ export function receiptLines(
   if (receipt.emailedAt !== null) {
     lines.push(t("infoEmailedAt", { time: formatTime(receipt.emailedAt) }));
   } else if (receipt.emailFailure) {
-    const { failedAt, attempts, reason, deliveryId } = receipt.emailFailure;
+    const { failedAt, attempts, reason, deliveryId, isRetrying } = receipt.emailFailure;
     lines.push(
       t(attempts === 1 ? "infoFailedOnce" : "infoFailedMany", {
         time: formatTime(failedAt),
         count: attempts,
       }),
       t(failureReasons[reason] ?? "infoEmailUnknown"),
-      t("infoNoRetry"),
+      t(isRetrying ? "infoRetrying" : "infoNoRetry"),
       t("infoDeliveryId", { id: deliveryId }),
     );
   }

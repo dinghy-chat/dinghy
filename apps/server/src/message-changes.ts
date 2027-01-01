@@ -34,6 +34,7 @@ import { RETENTION_MS } from "./time.ts";
 
 interface EmailCoverage {
   id: string;
+  channel: (typeof alertDelivery.$inferSelect)["channel"];
   attempts: number;
   emailFailure: EmailFailure | null;
   fromSeq: bigint;
@@ -42,6 +43,13 @@ interface EmailCoverage {
   state: "sent" | "failed" | "sending";
   finishedAt: Date | null;
 }
+
+/** A delivery that can carry this conversation's replies: a reply email, or its own transcript. */
+const carriesReplies = (conversationId: string) =>
+  or(
+    eq(alertDelivery.channel, "email"),
+    and(eq(alertDelivery.channel, "transcript"), eq(alertDelivery.conversationId, conversationId)),
+  );
 
 /**
  * The reply emails and transcripts that carried messages of this conversation, from the range each
@@ -59,6 +67,7 @@ async function emailCoverage(
   const rows = await tx
     .select({
       id: alertDelivery.id,
+      channel: alertDelivery.channel,
       attempts: alertDelivery.attempts,
       emailFailure: alertDelivery.emailFailure,
       fromSeq: alertDelivery.coveredFromSeq,
@@ -71,13 +80,7 @@ async function emailCoverage(
       and(
         eq(alertDelivery.workspaceId, workspaceId),
         eq(alertDelivery.visitorId, visitorId),
-        or(
-          eq(alertDelivery.channel, "email"),
-          and(
-            eq(alertDelivery.channel, "transcript"),
-            eq(alertDelivery.conversationId, conversationId),
-          ),
-        ),
+        carriesReplies(conversationId),
         or(
           inArray(alertDelivery.outcome, ["sent", "failed"]),
           and(isNull(alertDelivery.finishedAt), gt(alertDelivery.claimedUntil, sql`now()`)),
@@ -470,25 +473,86 @@ export async function changeCopy(
   return true;
 }
 
-/** The first successful email takes precedence over any failures, as in the thread. */
-export async function messageEmail(
+/**
+ * Whether an email to this visitor that would carry their unread replies waits, is being sent, or
+ * was asked for and not yet queued.
+ */
+async function emailWaits(
+  tx: Transaction,
+  workspaceId: string,
+  conversationId: string,
+  visitorId: string,
+): Promise<boolean> {
+  const unfinished = tx
+    .select({ one: sql`1` })
+    .from(alertDelivery)
+    .where(
+      and(
+        eq(alertDelivery.workspaceId, workspaceId),
+        eq(alertDelivery.visitorId, visitorId),
+        carriesReplies(conversationId),
+        isNull(alertDelivery.finishedAt),
+      ),
+    );
+  const requested = tx
+    .select({ one: sql`1` })
+    .from(event)
+    .where(
+      and(
+        eq(event.workspaceId, workspaceId),
+        eq(event.needsAlert, true),
+        inArray(event.kind, ["reply_email.requested", "transcript.requested"]),
+        sql`${event.payload} ->> 'conversationId' = ${conversationId}`,
+      ),
+    );
+  const [row] = await tx
+    .select({ waits: sql<boolean>`exists ${unfinished} or exists ${requested}` })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  return row?.waits === true;
+}
+
+/**
+ * How the emails that carried this reply went: when the first one was sent, else the latest that
+ * failed and whether another is on its way. A sent one takes precedence, as in the thread.
+ */
+export async function emailState(
   tx: Transaction,
   workspaceId: string,
   visitorId: string,
   line: { conversationId: string; seq: bigint; outbound: { sendEmail: boolean } | null },
 ) {
+  // Before the coverage, so an email that finishes in between shows its result there.
+  const isRetrying = await emailWaits(tx, workspaceId, line.conversationId, visitorId);
   const coverage = await emailCoverage(tx, workspaceId, line.conversationId, visitorId);
   const emails = carrying(coverage, { seq: line.seq, metadata: { outbound: line.outbound } });
-  const sent = emails.find((email) => email.state === "sent")?.finishedAt;
-  const latest = emails.findLast((email) => email.state === "failed");
-  if (sent || !latest?.finishedAt) return { emailedAt: sent?.toISOString() ?? null };
+  const sentAt = emails.find((email) => email.state === "sent")?.finishedAt ?? null;
+  const failed = emails.findLast((email) => email.state === "failed") ?? null;
+  return { sentAt, failed: sentAt === null ? failed : null, isRetrying };
+}
+
+/** A reply's email as its receipt says it. */
+export async function messageEmail(
+  ...of: Parameters<typeof emailState>
+): Promise<{ emailedAt: string | null; emailFailure?: EmailFailureInfo }> {
+  const { sentAt, failed, isRetrying } = await emailState(...of);
+  if (!failed?.finishedAt) return { emailedAt: sentAt?.toISOString() ?? null };
   return {
     emailedAt: null,
     emailFailure: {
-      deliveryId: latest.id,
-      failedAt: latest.finishedAt.toISOString(),
-      attempts: latest.attempts,
-      reason: latest.emailFailure ?? "unknown",
+      deliveryId: failed.id,
+      failedAt: failed.finishedAt.toISOString(),
+      attempts: failed.attempts,
+      reason: failed.emailFailure ?? "unknown",
+      isRetrying,
     },
   };
+}
+
+interface EmailFailureInfo {
+  deliveryId: string;
+  failedAt: string;
+  attempts: number;
+  reason: EmailFailure;
+  isRetrying: boolean;
 }
