@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { copyMigrations, MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
 import { pgDumpWorks } from "../../test/pg-dump.ts";
-import { editMessage, emailedAt } from "../message-changes.ts";
+import { editMessage, messageEmail } from "../message-changes.ts";
 import {
   restoreDatabase,
   roleUrl,
@@ -450,7 +450,7 @@ describe("chat migrate", { timeout: 30_000 }, () => {
     const app = database.connect("app").db;
     const line = { conversationId: conversation, seq: 2n, outbound: null };
     const after = await withWorkspace(app, workspace, async (tx) => ({
-      sentAt: await emailedAt(tx, workspace, visitor, line),
+      sentAt: await messageEmail(tx, workspace, visitor, line),
       edit: await editMessage(tx, workspace, conversation, reply, anna, {
         body: "Changed",
         mentions: [],
@@ -460,7 +460,7 @@ describe("chat migrate", { timeout: 30_000 }, () => {
         mentions: [],
       }),
     }));
-    expect(after.sentAt).toBeInstanceOf(Date);
+    expect(after.sentAt).toEqual({ emailedAt: expect.any(String) });
     expect(after.edit.kind).toBe("seen");
     expect(after.laterEdit.kind).toBe("seen");
   });

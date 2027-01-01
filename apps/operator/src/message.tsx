@@ -6,6 +6,7 @@ import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { Menu, type MenuItem } from "./popup.tsx";
+import { receiptLines } from "./receipt-state.ts";
 import { type TextId, t } from "./text.ts";
 import { Modal } from "./ui.tsx";
 
@@ -117,19 +118,6 @@ export function MessageMenu({ items, side }: { items: MenuItem[]; side: "start" 
   );
 }
 
-/** What a message's info says about its receipt, once the times arrive. */
-function receiptLines(
-  receipt: { readAt: string | null; emailedAt: string | null },
-  isRead: boolean,
-): string[] {
-  const lines: string[] = [];
-  if (receipt.emailedAt !== null)
-    lines.push(t("infoEmailedAt", { time: timeOrDate(receipt.emailedAt) }));
-  if (receipt.readAt !== null) lines.push(t("infoReadAt", { time: timeOrDate(receipt.readAt) }));
-  else if (isRead) lines.push(t("infoRead"));
-  return lines.length === 0 ? [t("infoNotSeen")] : lines;
-}
-
 export interface InfoLine {
   id: string;
   createdAt: string;
@@ -160,8 +148,8 @@ export function MessageInfo({
     () =>
       wantsReceipt
         ? api.messageReceipt(conversationId, line.id).then(
-            (found) => receiptLines(found, isRead),
-            () => [t(isRead ? "infoRead" : "infoNotSeen")],
+            (found) => receiptLines(found, timeOrDate, isRead),
+            () => [t(isRead ? "infoRead" : "receiptUnavailable")],
           )
         : null,
     [api, conversationId, line.id, wantsReceipt, isRead],
@@ -194,7 +182,7 @@ export function MessageInfo({
             <dd>{via === null ? line.author : t(via, { name: line.author })}</dd>
             {wantsReceipt && (
               <>
-                <dt>{t("infoSeenLabel")}</dt>
+                <dt>{t("infoDeliveryLabel")}</dt>
                 {(receipt ?? [t("loading")]).map((text) => (
                   <dd key={text}>{text}</dd>
                 ))}

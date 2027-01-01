@@ -261,6 +261,56 @@ describe("editing a reply", () => {
     expect(await response.json()).toMatchObject({ error: { code: "message_seen" } });
   });
 
+  test("Info reports a legacy failure, then the latest failure, until an email succeeds", async () => {
+    const { visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Hi");
+    const sent = await reply(ana.cookie, conversationId, "Answer");
+    const delivery = {
+      workspaceId: space.id,
+      eventSeq: BigInt(sent.seq),
+      conversationId,
+      messageId: sent.id,
+      visitorId,
+      channel: "email" as const,
+      coveredFromSeq: BigInt(sent.seq),
+      coveredToSeq: BigInt(sent.seq),
+      attempts: 1,
+      outcome: "failed" as const,
+      finishedAt: new Date("2026-01-01T10:00:00Z"),
+    };
+    const info = async () =>
+      (
+        await asOperator(app, ana.cookie, "GET", `${thread(conversationId)}/${sent.id}/receipt`)
+      ).json();
+    await owner.insert(alertDelivery).values(delivery);
+    expect(await info()).toMatchObject({ emailFailure: { reason: "unknown", attempts: 1 } });
+    const id = randomUUID();
+    const finishedAt = new Date("2026-01-01T11:00:00Z");
+    await owner.insert(alertDelivery).values({
+      ...delivery,
+      id,
+      channel: "transcript",
+      finishedAt,
+      emailFailure: "suppressed",
+    });
+    expect(await info()).toEqual({
+      readAt: null,
+      emailedAt: null,
+      emailFailure: {
+        reason: "suppressed",
+        deliveryId: id,
+        attempts: 1,
+        failedAt: finishedAt.toISOString(),
+      },
+    });
+    await owner.insert(alertDelivery).values({
+      ...delivery,
+      eventSeq: delivery.eventSeq + 1n,
+      outcome: "sent",
+      finishedAt,
+    });
+    expect(await info()).toEqual({ readAt: null, emailedAt: finishedAt.toISOString() });
+  });
+
   test("a reply an email carried, or one an email is sending now, can no longer change", async () => {
     for (const state of ["sent", "sending"] as const) {
       const { visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Hi");

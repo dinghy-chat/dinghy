@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
+import { receiptLines } from "../../operator/src/receipt-state.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
@@ -165,15 +166,12 @@ export function InfoSheet({
           : message.via === "draft"
             ? t("infoViaDraft", { name: author })
             : t("infoViaEmail", { name: author });
-  const seen =
+  const delivery =
     receipt === null
       ? [t("loading")]
       : receipt === "failed"
-        ? [t("mobileReceiptUnavailable")]
-        : [
-            receipt.emailedAt && t("infoEmailedAt", { time: shortTime(receipt.emailedAt) }),
-            receipt.readAt && t("infoReadAt", { time: shortTime(receipt.readAt) }),
-          ].filter((line): line is string => Boolean(line));
+        ? [t("receiptUnavailable")]
+        : receiptLines(receipt, shortTime);
   return (
     <Sheet
       bottomInset={bottomInset}
@@ -222,11 +220,15 @@ export function InfoSheet({
             ]}
           >
             <Text style={[messageStyles.infoLabel, { color: palette.sub }]}>
-              {t("infoSeenLabel")}
+              {t("infoDeliveryLabel")}
             </Text>
             <View style={messageStyles.infoValues}>
-              {(seen.length ? seen : [t("infoNotSeen")]).map((line) => (
-                <Text key={line} style={[messageStyles.infoValue, { color: palette.ink }]}>
+              {delivery.map((line) => (
+                <Text
+                  selectable
+                  key={line}
+                  style={[messageStyles.infoValue, { color: palette.ink }]}
+                >
                   {line}
                 </Text>
               ))}
@@ -716,18 +718,39 @@ export const ThreadMessage = memo(function ThreadMessage({
           {sentFrom}
         </Text>
       )}
-      {receipt && (
-        <View
-          accessibilityElementsHidden
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
+      {receipt === "emailFailed" ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setInfoOpen(true)}
+          hitSlop={8}
           style={messageStyles.receipt}
         >
-          <MessageIcon color={palette.sub} name="checks" size={14} />
-          <Text style={[messageStyles.receiptText, { color: palette.sub, fontFamily: fonts.body }]}>
+          <MessageIcon color={palette.danger} name="info" size={14} />
+          <Text
+            style={[
+              messageStyles.receiptText,
+              { color: palette.danger, fontFamily: fonts.body, textDecorationLine: "underline" },
+            ]}
+          >
             {receiptLabel}
           </Text>
-        </View>
+        </Pressable>
+      ) : (
+        receipt && (
+          <View
+            accessibilityElementsHidden
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            style={messageStyles.receipt}
+          >
+            <MessageIcon color={palette.sub} name="checks" size={14} />
+            <Text
+              style={[messageStyles.receiptText, { color: palette.sub, fontFamily: fonts.body }]}
+            >
+              {receiptLabel}
+            </Text>
+          </View>
+        )
       )}
       {meta && (
         <Text

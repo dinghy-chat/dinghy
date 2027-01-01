@@ -48,7 +48,7 @@ import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
 import { findConversationDetail } from "./inbox-queries.ts";
 import type { MailExtras, Mailer } from "./mailer.ts";
-import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
+import { deleteMessage, editMessage, messageEmail, replyReceipts } from "./message-changes.ts";
 import {
   appendMessage,
   listWorkspaceEvents,
@@ -1038,6 +1038,38 @@ describe("email", () => {
     expect(mails[0]?.html).toContain("under Alerts.");
   });
 
+  test("a failed reply keeps the final reason and attempts without the server's private text", async () => {
+    const { anna, from, conversationId } = await replyConversation();
+    const { message: line } = await operatorWrites(anna, conversationId, "Answer");
+    await fanOutAll();
+    await makeDue();
+    runWorker({
+      mailer: {
+        async send() {
+          throw Object.assign(new Error("Private diagnostics"), {
+            code: "EMESSAGE",
+            responseCode: 451,
+            response: "451 Try again for private@example.com",
+          });
+        },
+      },
+    });
+    await until(async () => (await replyRows())[0]?.outcome === "failed", "the last attempt");
+    const [delivery] = await replyRows();
+    const receipt = await withWorkspace(app, space.id, (tx) =>
+      messageEmail(tx, space.id, from, line),
+    );
+    expect(receipt).toEqual({
+      emailedAt: null,
+      emailFailure: {
+        reason: "temporary",
+        attempts: MAX_ATTEMPTS,
+        failedAt: delivery?.finishedAt?.toISOString(),
+        deliveryId: delivery?.id,
+      },
+    });
+  });
+
   test("an address that refuses mail fails at once, without retries", async () => {
     await addOperator(`anna-${randomUUID()}@example.com`, { alertEmail: true });
     let sends = 0;
@@ -1686,16 +1718,16 @@ describe("email", () => {
     if (first === undefined || sixth === undefined) throw new Error("No replies");
     const seen = await withWorkspace(app, space.id, async (tx) => ({
       receipts: await replyReceipts(tx, space.id, conversationId, from),
-      first: await emailedAt(tx, space.id, from, first),
-      sixth: await emailedAt(tx, space.id, from, sixth),
-      during: await emailedAt(tx, space.id, from, during),
+      first: await messageEmail(tx, space.id, from, first),
+      sixth: await messageEmail(tx, space.id, from, sixth),
+      during: await messageEmail(tx, space.id, from, during),
     }));
     expect(seen.receipts.emails).toEqual([
       { fromSeq: replies[1]?.seq, toSeq: sixth.seq, sent: true },
     ]);
-    expect(seen.first).toBeNull();
-    expect(seen.sixth).toBeInstanceOf(Date);
-    expect(seen.during).toBeNull();
+    expect(seen.first).toEqual({ emailedAt: null });
+    expect(seen.sixth).toEqual({ emailedAt: expect.any(String) });
+    expect(seen.during).toEqual({ emailedAt: null });
     const edit = (id: string, body: string) =>
       withWorkspace(app, space.id, (tx) =>
         editMessage(tx, space.id, conversationId, id, anna, { body, mentions: [] }),
@@ -1741,10 +1773,10 @@ describe("email", () => {
     expect(mails[0]?.text).not.toContain("Not by email");
     const seen = await withWorkspace(app, space.id, async (tx) => ({
       receipts: await replyReceipts(tx, space.id, conversationId, from),
-      emailed: await emailedAt(tx, space.id, from, outbound),
+      emailed: await messageEmail(tx, space.id, from, outbound),
     }));
     expect(seen.receipts.notEmailed).toEqual([outbound.seq]);
-    expect(seen.emailed).toBeNull();
+    expect(seen.emailed).toEqual({ emailedAt: null });
     const edited = await withWorkspace(app, space.id, (tx) =>
       editMessage(tx, space.id, conversationId, outbound.id, anna, {
         body: "Changed",

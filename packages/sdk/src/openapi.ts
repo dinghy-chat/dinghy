@@ -772,7 +772,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** When the visitor saw a reply: read in the chat, or sent by email */
+    /** When a reply was read or emailed, or why its email failed */
     get: {
       parameters: {
         query?: never;
@@ -8708,6 +8708,22 @@ export interface components {
     MessageReceipt: {
       readAt: string | null;
       emailedAt: string | null;
+      emailFailure?: {
+        /** Format: uuid */
+        deliveryId: string;
+        failedAt: string;
+        attempts: number;
+        /** @enum {string} */
+        reason:
+          | "suppressed"
+          | "rejected"
+          | "policy"
+          | "authentication"
+          | "timeout"
+          | "connection"
+          | "temporary"
+          | "unknown";
+      };
     };
     ApiKey: {
       id: string;

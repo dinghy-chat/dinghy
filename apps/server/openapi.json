@@ -2028,6 +2028,35 @@
           },
           "emailedAt": {
             "type": ["string", "null"]
+          },
+          "emailFailure": {
+            "type": "object",
+            "properties": {
+              "deliveryId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "failedAt": {
+                "type": "string"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "suppressed",
+                  "rejected",
+                  "policy",
+                  "authentication",
+                  "timeout",
+                  "connection",
+                  "temporary",
+                  "unknown"
+                ]
+              }
+            },
+            "required": ["deliveryId", "failedAt", "attempts", "reason"]
           }
         },
         "required": ["readAt", "emailedAt"]
@@ -13335,7 +13364,7 @@
             "oauth": ["conversations"]
           }
         ],
-        "summary": "When the visitor saw a reply: read in the chat, or sent by email",
+        "summary": "When a reply was read or emailed, or why its email failed",
         "parameters": [
           {
             "schema": {

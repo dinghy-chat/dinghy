@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { type alertChannel, alertDelivery } from "./db/schema.ts";
+import { type alertChannel, alertDelivery, type EmailFailure } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { retryDelayMs } from "./retry.ts";
 import { HOUR_MS } from "./time.ts";
@@ -137,12 +137,15 @@ export async function finishDelivery(
   db: Database,
   row: ClaimedDelivery,
   outcome: "sent" | "skipped" | "failed",
-  { fromOwnAddress = false } = {},
+  {
+    fromOwnAddress = false,
+    emailFailure,
+  }: { fromOwnAddress?: boolean; emailFailure?: EmailFailure } = {},
 ): Promise<void> {
   const finish = (tx: Database | Transaction) =>
     tx
       .update(alertDelivery)
-      .set({ outcome, fromOwnAddress, finishedAt: sql`now()`, claimedUntil: null })
+      .set({ outcome, fromOwnAddress, emailFailure, finishedAt: sql`now()`, claimedUntil: null })
       .where(held(row))
       .returning({ toSeq: alertDelivery.coveredToSeq });
   const { workspaceId, visitorId, channel } = row;

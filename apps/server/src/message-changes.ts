@@ -8,6 +8,7 @@ import {
   alertDelivery,
   attachment,
   conversation,
+  type EmailFailure,
   event,
   type MessagePayload,
   message,
@@ -32,6 +33,9 @@ import {
 import { RETENTION_MS } from "./time.ts";
 
 interface EmailCoverage {
+  id: string;
+  attempts: number;
+  emailFailure: EmailFailure | null;
   fromSeq: bigint;
   toSeq: bigint;
   /** "sending": planned, and its claim has not run out. */
@@ -54,6 +58,9 @@ async function emailCoverage(
 ): Promise<EmailCoverage[]> {
   const rows = await tx
     .select({
+      id: alertDelivery.id,
+      attempts: alertDelivery.attempts,
+      emailFailure: alertDelivery.emailFailure,
       fromSeq: alertDelivery.coveredFromSeq,
       toSeq: alertDelivery.coveredToSeq,
       outcome: alertDelivery.outcome,
@@ -76,11 +83,12 @@ async function emailCoverage(
           and(isNull(alertDelivery.finishedAt), gt(alertDelivery.claimedUntil, sql`now()`)),
         ),
       ),
-    );
-  return rows.flatMap(({ fromSeq, toSeq, outcome, finishedAt }): EmailCoverage[] =>
+    )
+    .orderBy(alertDelivery.finishedAt, alertDelivery.coveredFromSeq);
+  return rows.flatMap(({ fromSeq, toSeq, outcome, ...details }): EmailCoverage[] =>
     fromSeq === null || toSeq === null || outcome === "skipped"
       ? []
-      : [{ fromSeq, toSeq, finishedAt, state: outcome ?? "sending" }],
+      : [{ fromSeq, toSeq, ...details, state: outcome ?? "sending" }],
   );
 }
 
@@ -462,19 +470,25 @@ export async function changeCopy(
   return true;
 }
 
-/** When the first email that carried this message was sent. Null when none did, or it was pruned. */
-export async function emailedAt(
+/** The first successful email takes precedence over any failures, as in the thread. */
+export async function messageEmail(
   tx: Transaction,
   workspaceId: string,
   visitorId: string,
   line: { conversationId: string; seq: bigint; outbound: { sendEmail: boolean } | null },
-): Promise<Date | null> {
+) {
   const coverage = await emailCoverage(tx, workspaceId, line.conversationId, visitorId);
-  const times = carrying(coverage, {
-    seq: line.seq,
-    metadata: { outbound: line.outbound },
-  }).flatMap((email) =>
-    email.state === "sent" && email.finishedAt !== null ? [email.finishedAt.getTime()] : [],
-  );
-  return times.length === 0 ? null : new Date(Math.min(...times));
+  const emails = carrying(coverage, { seq: line.seq, metadata: { outbound: line.outbound } });
+  const sent = emails.find((email) => email.state === "sent")?.finishedAt;
+  const latest = emails.findLast((email) => email.state === "failed");
+  if (sent || !latest?.finishedAt) return { emailedAt: sent?.toISOString() ?? null };
+  return {
+    emailedAt: null,
+    emailFailure: {
+      deliveryId: latest.id,
+      failedAt: latest.finishedAt.toISOString(),
+      attempts: latest.attempts,
+      reason: latest.emailFailure ?? "unknown",
+    },
+  };
 }

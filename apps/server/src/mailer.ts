@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type { Logger } from "pino";
+import type { EmailFailure } from "./db/schema.ts";
 import { safeErrorFields } from "./errors.ts";
 
 /** An address with a display name. The mailer quotes or encodes the name, whatever it holds. */
@@ -67,6 +68,24 @@ export function recipientRejected(err: unknown): boolean {
   if (code === "EENVELOPE") return responseCode >= 500;
   const response = "response" in err && typeof err.response === "string" ? err.response : "";
   return code === "EMESSAGE" && responseCode === 550 && !POLICY_REFUSAL.test(response);
+}
+
+/** Store a reason the team can act on, never the mail server's response or the address. */
+export function emailFailureReason(err: unknown): EmailFailure {
+  if (err instanceof RecipientRefusedError) return "suppressed";
+  if (err instanceof Error && err.name === "TimeoutError") return "timeout";
+  if (typeof err !== "object" || err === null) return "unknown";
+  const code = "code" in err ? err.code : null;
+  if (code === "EAUTH") return "authentication";
+  if (code === "ETIMEDOUT") return "timeout";
+  if (code === "ECONNECTION" || code === "ESOCKET" || code === "EDNS") return "connection";
+  if ("response" in err && typeof err.response === "string" && POLICY_REFUSAL.test(err.response))
+    return "policy";
+  if ("responseCode" in err && typeof err.responseCode === "number") {
+    if (err.responseCode >= 400 && err.responseCode < 500) return "temporary";
+    if (err.responseCode >= 500 && err.responseCode < 600) return "rejected";
+  }
+  return "unknown";
 }
 
 /**

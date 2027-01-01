@@ -496,7 +496,7 @@ export class DinghyApi {
   messageReceipt(
     conversationId: string,
     messageId: string,
-  ): Promise<{ readAt: string | null; emailedAt: string | null }> {
+  ): Promise<components["schemas"]["MessageReceipt"]> {
     return this.call(
       this.workspace(`/conversations/${conversationId}/messages/${messageId}/receipt`),
     );

@@ -1,4 +1,6 @@
+import type { components } from "../../../packages/sdk/src/openapi.ts";
 import type { ReplyReceipts } from "./api.ts";
+import { type TextId, t } from "./text.ts";
 
 export type EditReceipt = "emailed" | "read";
 export type Receipt = "sent" | "emailFailed" | EditReceipt;
@@ -21,4 +23,42 @@ export function receiptOf(seq: bigint, receipts: ReplyReceipts): Receipt {
 export function editReceipt(seq: bigint, receipts: ReplyReceipts): EditReceipt | null {
   if (emailReceipt(seq, receipts) === "emailed") return "emailed";
   return seq <= BigInt(receipts.readSeq) ? "read" : null;
+}
+
+type MessageReceipt = components["schemas"]["MessageReceipt"];
+const failureReasons: Record<NonNullable<MessageReceipt["emailFailure"]>["reason"], TextId> = {
+  suppressed: "infoEmailSuppressed",
+  rejected: "infoEmailRejected",
+  policy: "infoEmailPolicy",
+  authentication: "infoEmailAuthentication",
+  timeout: "infoEmailTimeout",
+  connection: "infoEmailConnection",
+  temporary: "infoEmailTemporary",
+  unknown: "infoEmailUnknown",
+};
+
+/** Email and chat are independent. The visitor can read a reply even if the email failed. */
+export function receiptLines(
+  receipt: MessageReceipt,
+  formatTime: (iso: string) => string,
+  isRead = false,
+): string[] {
+  const lines: string[] = [];
+  if (receipt.emailedAt !== null) {
+    lines.push(t("infoEmailedAt", { time: formatTime(receipt.emailedAt) }));
+  } else if (receipt.emailFailure) {
+    const { failedAt, attempts, reason, deliveryId } = receipt.emailFailure;
+    lines.push(
+      t(attempts === 1 ? "infoFailedOnce" : "infoFailedMany", {
+        time: formatTime(failedAt),
+        count: attempts,
+      }),
+      t(failureReasons[reason] ?? "infoEmailUnknown"),
+      t("infoNoRetry"),
+      t("infoDeliveryId", { id: deliveryId }),
+    );
+  }
+  if (receipt.readAt !== null) lines.push(t("infoReadAt", { time: formatTime(receipt.readAt) }));
+  else if (isRead) lines.push(t("infoRead"));
+  return lines.length === 0 ? [t("infoNotSeen")] : lines;
 }

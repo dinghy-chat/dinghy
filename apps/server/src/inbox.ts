@@ -10,6 +10,7 @@ import { type ConversationRow, findConversation } from "./conversation-rows.ts";
 import {
   CHAT_KINDS,
   CONVERSATION_STARTERS,
+  EMAIL_FAILURES,
   MESSAGE_KINDS,
   session,
   welcomeLink,
@@ -73,7 +74,7 @@ import {
   WORKSPACE_PREFIX as PREFIX,
   workspaceParams,
 } from "./member.ts";
-import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
+import { deleteMessage, editMessage, messageEmail, replyReceipts } from "./message-changes.ts";
 import { type HistoryPosition, listConversationMessages } from "./message-history.ts";
 import {
   type Author,
@@ -754,7 +755,7 @@ const receiptRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations/{conversationId}/messages/{messageId}/receipt`,
   security: SESSION_OR_KEY,
-  summary: "When the visitor saw a reply: read in the chat, or sent by email",
+  summary: "When a reply was read or emailed, or why its email failed",
   request: { params: messageParams },
   responses: {
     ...INVALID,
@@ -764,7 +765,18 @@ const receiptRoute = createRoute({
       content: {
         "application/json": {
           schema: z
-            .object({ readAt: z.string().nullable(), emailedAt: z.string().nullable() })
+            .object({
+              readAt: z.string().nullable(),
+              emailedAt: z.string().nullable(),
+              emailFailure: z
+                .object({
+                  deliveryId: z.string().uuid(),
+                  failedAt: z.string(),
+                  attempts: z.number().int(),
+                  reason: z.enum(EMAIL_FAILURES),
+                })
+                .optional(),
+            })
             .openapi("MessageReceipt"),
         },
       },
@@ -1800,8 +1812,11 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       const line = await findMessage(tx, id, messageId);
       if (found === null || line === null || line.conversationId !== conversationId) return null;
       // An email can carry a range that a note is inside, but never the note.
-      const sent = line.kind === "note" ? null : await emailedAt(tx, id, found.visitorId, line);
-      return { readAt: line.readAt?.toISOString() ?? null, emailedAt: sent?.toISOString() ?? null };
+      const email =
+        line.kind === "note"
+          ? { emailedAt: null }
+          : await messageEmail(tx, id, found.visitorId, line);
+      return { readAt: line.readAt?.toISOString() ?? null, ...email };
     });
     if (receipt === null) return c.json(NOT_FOUND, 404);
     return c.json(receipt, 200);

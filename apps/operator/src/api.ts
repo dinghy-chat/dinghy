@@ -2,6 +2,7 @@ import type { BillingStateName } from "../../../ee/operator/billing.tsx";
 import type { CloudPerson, CloudReport } from "../../../ee/operator/cloud-parts.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
 import type { Discovery } from "../../../ee/operator/signup.tsx";
+import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { uploadBody } from "../../../packages/widget/src/compose.ts";
 import type { HelpDesign } from "../../../packages/widget/src/help-design.ts";
 import type { Quote } from "../../../packages/widget/src/quote.ts";
@@ -1826,7 +1827,7 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${conversation(id)}/messages/${messageId}`, { method: "DELETE" }),
     /** When the visitor read a reply in the chat, and when an email first carried it. */
     messageReceipt: (id: string, messageId: string) =>
-      call<{ readAt: string | null; emailedAt: string | null }>(
+      call<components["schemas"]["MessageReceipt"]>(
         `${conversation(id)}/messages/${messageId}/receipt`,
       ),
     /** Emails the visitor the whole conversation, through the worker. */

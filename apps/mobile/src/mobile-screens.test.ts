@@ -375,6 +375,37 @@ test("while a reply saves the operator cannot start a second edit that would be 
   expect(all(show(), "TextInput")[1].editable).toBe(true);
 });
 
+test("message info shows a failed email alongside a later read in chat", async () => {
+  const api = {
+    messageReceipt: async () => ({
+      readAt: "2026-01-01T11:45:00Z",
+      emailedAt: null,
+      emailFailure: {
+        reason: "rejected",
+        attempts: 1,
+        failedAt: "2026-01-01T11:30:00Z",
+        deliveryId: "delivery",
+      },
+    }),
+  };
+  const show = () =>
+    render(() =>
+      InfoSheet({
+        api,
+        visible: true,
+        palette,
+        message: { id: "a", kind: "text", via: null, createdAt: "2026-01-01" },
+      } as never),
+    );
+  show();
+  await Promise.resolve();
+  const lines = text(show());
+  expect(lines).toContain(t("infoEmailRejected"));
+  expect(lines).toContain(t("infoNoRetry"));
+  expect(lines.join(" ")).toContain("after 1 attempt.");
+  expect(lines.join(" ")).toContain("Read in chat at");
+});
+
 test("a receipt lookup failure differs from a confirmed unread message", async () => {
   const api = {
     messageReceipt: vi
@@ -393,7 +424,7 @@ test("a receipt lookup failure differs from a confirmed unread message", async (
     );
   show();
   await Promise.resolve();
-  expect(text(show())).toContain(t("mobileReceiptUnavailable"));
+  expect(text(show())).toContain(t("receiptUnavailable"));
   show(false);
   show();
   await Promise.resolve();
