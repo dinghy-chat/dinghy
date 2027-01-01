@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Dinghy Cloud excludes its Cloud admin account from PostHog analytics and session replay. The exclusion also applies to dinghy.chat in the same browser.
+
 ## [0.114.0] - 2027-01-01
 
 ### Added

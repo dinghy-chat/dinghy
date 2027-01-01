@@ -113,6 +113,7 @@ const meRoute = createRoute({
           ),
           billing: z.boolean(),
           cloudAdmin: z.literal(true).optional(),
+          excludeFromAnalytics: z.literal(true).optional(),
           hasCreatedWorkspace: z.literal(true).optional(),
           // On the cloud, the account did not use its one free trial yet.
           canTry: z.literal(true).optional(),
@@ -552,6 +553,8 @@ export function registerOperatorRoutes(
         ...(billing &&
           hasPassedCheck &&
           account?.trialClosedAt === null && { canTry: true as const }),
+        // The exclusion applies before the second step too. Admin access still requires it.
+        ...(id === cloudAdminId && { excludeFromAnalytics: true as const }),
         ...(id === cloudAdminId && c.get("twoFactor") === "on" && { cloudAdmin: true as const }),
         deleteConfirmation:
           mailer !== undefined && c.get("operatorEmail").toLowerCase() !== appReview?.email

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { buildOperator } from "../../apps/operator/build.ts";
-import { identifyOperator, maskCustomerText, startAnalytics, stripPrivate } from "./analytics.ts";
+import { maskCustomerText, stripPrivate } from "./analytics.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -38,15 +38,63 @@ test("an event leaves without the page's title and without an address's query", 
   expect(stripPrivate(null)).toBeNull();
 });
 
-test("PostHog gets a link to who the operator is, and no name or email", () => {
-  const id = "0b9e4a4e-6f1c-4f7e-9d3a-5c2b1a0f8e7d";
+const project = { key: "phc_test", host: "https://eu.i.posthog.com" };
+const admin = { id: "admin", excludeFromAnalytics: true } as const;
+
+async function browser() {
+  vi.resetModules();
   const script: { onload?: () => void } = {};
-  const posthog = { init: vi.fn(), identify: vi.fn() };
-  vi.stubGlobal("location", { origin: "https://app.example.com" });
+  const posthog = {
+    init: vi.fn(),
+    identify: vi.fn(),
+    capture: vi.fn(),
+    reset: vi.fn(),
+    opt_out_capturing: vi.fn(),
+    clear_opt_in_out_capturing: vi.fn(),
+  };
+  vi.stubGlobal("location", { origin: "https://app.example.com", hostname: "app.dinghy.chat" });
   vi.stubGlobal("window", { posthog });
-  vi.stubGlobal("document", { createElement: () => script, head: { append: () => {} } });
-  startAnalytics({ key: "phc_test", host: "https://eu.i.posthog.com" });
-  identifyOperator(id);
+  const append = vi.fn();
+  vi.stubGlobal("document", { cookie: "", createElement: () => script, head: { append } });
+  return { ...(await import("./analytics.ts")), posthog, script, append };
+}
+
+test("the Cloud admin leaves the recorder unloaded and the site opted out until another sign-in", async () => {
+  const { syncAnalytics, trackEvent, posthog, script, append } = await browser();
+  syncAnalytics(project, admin);
+  expect(document.cookie).toContain("dinghy_analytics=0");
+  expect(document.cookie).toContain("Domain=dinghy.chat");
+  syncAnalytics(project, null);
+  trackEvent("signup email sent");
+  expect(append).not.toHaveBeenCalled();
+  syncAnalytics(project, { id: "customer" });
+  script.onload?.();
+  expect(posthog.capture).not.toHaveBeenCalled();
+  expect(posthog.reset).toHaveBeenCalledWith(true);
+  expect(posthog.clear_opt_in_out_capturing).toHaveBeenCalledOnce();
+  expect(posthog.identify).toHaveBeenCalledExactlyOnceWith("customer", expect.anything());
+});
+
+test("an account change cancels pending capture and stops a recorder already running", async () => {
+  const { syncAnalytics, trackEvent, posthog, script } = await browser();
+  syncAnalytics(project, null);
+  trackEvent("signup email sent");
+  syncAnalytics(project, admin);
+  script.onload?.();
+  expect(posthog.init).not.toHaveBeenCalled();
+  syncAnalytics(project, { id: "customer" });
+  script.onload?.();
+  syncAnalytics(project, admin);
+  trackEvent("workspace created");
+  expect(posthog.opt_out_capturing).toHaveBeenCalledOnce();
+  expect(posthog.capture).not.toHaveBeenCalled();
+  expect(posthog.identify).toHaveBeenCalledExactlyOnceWith("customer", expect.anything());
+});
+
+test("PostHog gets a link to who the operator is, and no name or email", async () => {
+  const id = "0b9e4a4e-6f1c-4f7e-9d3a-5c2b1a0f8e7d";
+  const { syncAnalytics, posthog, script } = await browser();
+  syncAnalytics(project, { id });
   script.onload?.();
   const link = { admin_page: `https://app.example.com/cloud/${id}` };
   expect(posthog.identify.mock.calls).toEqual([[id, link]]);

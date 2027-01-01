@@ -86,11 +86,21 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
           })),
         );
         const planChanges = { prices: LARGER_PRICES, portalId: "bpc_plans" };
-        return { signup: "early", adminId, billing: { ...stripe.billing, planChanges } };
+        return {
+          signup: "early",
+          adminId,
+          billing: { ...stripe.billing, planChanges },
+          analytics: { key: "phc_test", host: "https://eu.i.posthog.com" },
+        };
       },
     },
   );
   try {
+    let loadedPostHog = false;
+    await page.route("**/assets/posthog.js", (route) => {
+      loadedPostHog = true;
+      return route.abort();
+    });
     const menu = page.getByRole("navigation", { name: "Main menu" });
     const inbox = menu.getByRole("button", { name: "Inbox", exact: true });
     const account = page.getByRole("button", { name: /^Your account/ });
@@ -202,6 +212,8 @@ test("the operator who runs Dinghy Cloud opens its page from their own menu", as
     await expect(stat("Monthly revenue")).toContainText("Stripe did not answer");
     await expect(stat("Monthly revenue")).not.toContainText("$");
     await expect(stat("Paying customers")).toContainText("2");
+    expect(loadedPostHog).toBe(false);
+    expect(await page.evaluate(() => document.cookie)).toContain("dinghy_analytics=0");
     await page.getByRole("radio", { name: "Revenue" }).check();
     await expect(plans.getByRole("row", { name: "Total 2 —" })).toBeVisible();
   } finally {

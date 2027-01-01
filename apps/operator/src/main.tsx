@@ -1,7 +1,14 @@
 /** @jsxImportSource react */
-import { Component, type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  Component,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
-import { identifyOperator, startAnalytics } from "../../../ee/operator/analytics.ts";
+import { syncAnalytics } from "../../../ee/operator/analytics.ts";
 import { BillingReturn, FinishPayment, Onboarding, Signup } from "../../../ee/operator/signup.tsx";
 import { endSupportChat } from "../../../ee/operator/support-chat.ts";
 import { getMeta, loadInboxEarly, type Me, type Meta } from "./api.ts";
@@ -97,23 +104,24 @@ function App() {
     getMeta()
       .then((loaded) => {
         setLogoLinksHome(loaded.signup !== null);
-        startAnalytics(loaded.analytics);
         setMeta(loaded);
       })
       .catch(() =>
         setMeta({ version: "", billing: false, signup: null, analytics: null, email: true }),
       );
   }, []);
-  // PostHog counts page views itself. The app tells it who is signed in.
-  const operatorId = me === "loading" ? undefined : (me?.id ?? null);
-  useEffect(() => {
-    if (operatorId !== undefined) identifyOperator(operatorId);
-    return endSupportChat;
-  }, [operatorId]);
-
   const address = new URL(at, location.origin);
-  const query = address.searchParams;
   const path = address.pathname;
+  // A sign-in link can change the account. Wait for the account at its destination.
+  useLayoutEffect(() => {
+    if (meta !== "loading" && me !== "loading" && path !== "/link") {
+      syncAnalytics(meta.analytics, me);
+    }
+  }, [meta, me, path]);
+  const operatorId = me === "loading" ? undefined : (me?.id ?? null);
+  useEffect(() => (operatorId == null ? undefined : endSupportChat), [operatorId]);
+
+  const query = address.searchParams;
   if (path === "/link") {
     return <LinkPage purpose={query.get("for") ?? ""} token={query.get("token") ?? ""} />;
   }

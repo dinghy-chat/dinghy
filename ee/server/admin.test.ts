@@ -94,18 +94,23 @@ test("only the configured Cloud account after two-step sign-in can read the Ding
   const get = (cookie: string, url = path) => cloud.request(url, { headers: { cookie } });
   expect((await cloud.request(path)).status).toBe(401);
   expect((await get(cookie)).status).toBe(404);
+  const me = async (session: string) => (await get(session, "/v1/operator/me")).json();
+  expect(await me(cookie)).toHaveProperty("excludeFromAnalytics", true);
   for (const account of [other, workspaceAdmin]) {
     const otherCookie = await signIn(cloud, auth, account.email);
     await pass(account.id);
     expect((await get(otherCookie)).status).toBe(404);
-    expect(await (await get(otherCookie, "/v1/operator/me")).json()).not.toHaveProperty(
-      "cloudAdmin",
-    );
+    const profile = await me(otherCookie);
+    expect(profile).not.toHaveProperty("cloudAdmin");
+    expect(profile).not.toHaveProperty("excludeFromAnalytics");
   }
   await owner.update(operator).set({ twoFactorOn: true }).where(eq(operator.id, admin.id));
   expect((await get(cookie)).status).toBe(401);
+  const waiting = await me(cookie);
+  expect(waiting).toHaveProperty("excludeFromAnalytics", true);
+  expect(waiting).not.toHaveProperty("cloudAdmin");
   await pass(admin.id);
-  expect(await (await get(cookie, "/v1/operator/me")).json()).toHaveProperty("cloudAdmin", true);
+  expect(await me(cookie)).toMatchObject({ cloudAdmin: true, excludeFromAnalytics: true });
   const page = await get(cookie);
   expect(page.status).toBe(200);
   expect(page.headers.get("cache-control")).toBe("no-store");

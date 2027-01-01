@@ -1,5 +1,5 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import type { Meta } from "../../apps/operator/src/api.ts";
+import type { Me, Meta } from "../../apps/operator/src/api.ts";
 import { fixedTexts } from "../../apps/operator/src/text.ts";
 import type { PostHog } from "./posthog.ts";
 
@@ -56,12 +56,18 @@ function maskCustomerAttribute(name: string, value: string, element?: Element): 
 const identify = (ready: PostHog, id: string) =>
   ready.identify(id, { admin_page: `${location.origin}/cloud/${id}` });
 
+// The website reads the same opt-out. It contains no account details.
+const ANALYTICS_COOKIE = "dinghy_analytics";
+const COOKIE_LIFETIME_SECONDS = 365 * 24 * 60 * 60;
+
 let operatorId: string | null = null;
+let excluded = false;
 
 /** PostHog once its script ran, null when this app has none, and before that the calls that wait. */
 let posthog: PostHog | ((ready: PostHog) => void)[] | null = null;
 
 function withPostHog(call: (ready: PostHog) => void): void {
+  if (excluded) return;
   if (Array.isArray(posthog)) posthog.push(call);
   else if (posthog !== null) call(posthog);
 }
@@ -82,13 +88,13 @@ export function stripPrivate<T extends { properties: Record<string, unknown> }>(
   return stripped;
 }
 
-/** Loads PostHog with the project the server names, or nothing with none. */
-export function startAnalytics(analytics: Meta["analytics"]): void {
-  if (analytics === null || posthog !== null) return;
+function loadPostHog(analytics: NonNullable<Meta["analytics"]>): void {
   const calls: ((ready: PostHog) => void)[] = [
     (ready) =>
       ready.init(analytics.key, {
         api_host: analytics.host,
+        opt_out_capturing_persistence_type: "cookie",
+        consent_persistence_name: ANALYTICS_COOKIE,
         person_profiles: "identified_only",
         capture_pageview: "history_change",
         // Surveys add inline styles, which the app's CSP blocks.
@@ -114,13 +120,11 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
       }),
   ];
   posthog = calls;
-  // The account may have loaded before the server's settings did.
-  const known = operatorId;
-  if (known !== null) calls.push((ready) => identify(ready, known));
   const script = document.createElement("script");
   script.src = "/assets/posthog.js";
   script.type = "module";
   script.onload = () => {
+    if (posthog !== calls) return;
     const ready = (window as unknown as { posthog: PostHog }).posthog;
     posthog = ready;
     for (const call of calls) call(ready);
@@ -128,8 +132,35 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
   document.head.append(script);
 }
 
-/** Ties the visit to the operator once they sign in, and starts a new visitor at sign-out. */
-export function identifyOperator(id: string | null): void {
+/** Wait for the account before loading even the recorder. Keep the website opted out after sign-out. */
+export function syncAnalytics(
+  analytics: Meta["analytics"],
+  me: Pick<Me, "id" | "excludeFromAnalytics"> | null,
+): void {
+  if (analytics === null) return;
+  const optedOut = document.cookie.split("; ").includes(`${ANALYTICS_COOKIE}=0`);
+  if (me?.excludeFromAnalytics || (me === null && optedOut)) {
+    excluded = true;
+    operatorId = null;
+    if (Array.isArray(posthog)) posthog = null;
+    else posthog?.opt_out_capturing();
+    if (!optedOut) {
+      const domain = location.hostname === "app.dinghy.chat" ? "; Domain=dinghy.chat; Secure" : "";
+      // biome-ignore lint/suspicious/noDocumentCookie: other tabs need the opt-out synchronously.
+      document.cookie = `${ANALYTICS_COOKIE}=0; Path=/; SameSite=Lax; Max-Age=${COOKIE_LIFETIME_SECONDS}${domain}`;
+    }
+    return;
+  }
+  excluded = false;
+  if (posthog === null) loadPostHog(analytics);
+  if (optedOut) {
+    // Drop any identity saved before the exclusion before the next operator's first page view.
+    withPostHog((ready) => {
+      ready.reset(true);
+      ready.clear_opt_in_out_capturing();
+    });
+  }
+  const id = me?.id ?? null;
   if (id === operatorId) return;
   withPostHog((ready) => (id === null ? ready.reset() : identify(ready, id)));
   operatorId = id;

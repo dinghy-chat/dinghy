@@ -1207,6 +1207,10 @@
             "type": "boolean",
             "enum": [true]
           },
+          "excludeFromAnalytics": {
+            "type": "boolean",
+            "enum": [true]
+          },
           "hasCreatedWorkspace": {
             "type": "boolean",
             "enum": [true]
