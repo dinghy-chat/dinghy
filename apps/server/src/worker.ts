@@ -33,7 +33,7 @@ import {
 } from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
 import { noLive, OPERATORS, type Signals } from "./live.ts";
-import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
+import { emailFailureReason, MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
 import { recordHeartbeat } from "./metrics.ts";
 import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
@@ -403,20 +403,26 @@ export function startWorker({
       } else await finishDelivery(db, row, outcome);
       tellReceipts(row);
     } catch (err) {
+      const rejected = recipientRejected(err);
       if (stopping.signal.aborted) {
         await releaseDelivery(db, row);
       } else if (err instanceof ShipmailBusyError) {
         // Spread, so the emails that wait do not all come back at once.
         const spread = Math.random() * SHIPMAIL_BUSY_SPREAD_MS;
         await postponeDelivery(db, row, new Date(err.until.getTime() + spread));
-      } else if (recipientRejected(err)) {
-        // The address refuses every retry the same way, and the address is not a fault to report.
-        logger.warn({ err, deliveryId: row.id }, "an alert's address refuses mail");
-        await finishDelivery(db, row, "failed");
-        tellReceipts(row);
-      } else if (row.attempts >= MAX_ATTEMPTS) {
-        logger.error({ err, deliveryId: row.id }, "alert failed for good");
-        await finishDelivery(db, row, "failed");
+      } else if (rejected || row.attempts >= MAX_ATTEMPTS) {
+        // An address that rejects mail is not a server fault to report.
+        if (rejected) {
+          logger.warn({ err, deliveryId: row.id }, "an alert's address refuses mail");
+        } else {
+          logger.error({ err, deliveryId: row.id }, "alert failed for good");
+        }
+        await finishDelivery(
+          db,
+          row,
+          "failed",
+          row.visitorId === null ? {} : { emailFailure: emailFailureReason(err) },
+        );
         tellReceipts(row);
       } else {
         logger.warn({ err, deliveryId: row.id }, "alert failed and will retry");

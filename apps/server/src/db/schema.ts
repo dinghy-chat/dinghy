@@ -113,6 +113,18 @@ export const alertChannel = pgEnum("alert_channel", [
   "wait_email",
 ]);
 export const alertOutcome = pgEnum("alert_outcome", ["sent", "skipped", "failed"]);
+// Only these categories reach a receipt. A mail server's response can contain private text.
+export const EMAIL_FAILURES = [
+  "suppressed",
+  "rejected",
+  "policy",
+  "authentication",
+  "timeout",
+  "connection",
+  "temporary",
+  "unknown",
+] as const;
+export type EmailFailure = (typeof EMAIL_FAILURES)[number];
 /** Which conversations' messages alert a member. A mention in a note always alerts them. */
 export const ALERT_SCOPES = ["all", "mine", "mentions"] as const;
 export type AlertScope = (typeof ALERT_SCOPES)[number];
@@ -723,6 +735,9 @@ const EVENT_KINDS = [
   "conversation.moderated",
   // An operator asked to email the visitor the conversation. The worker sends it.
   "transcript.requested",
+  // An operator asked to send a failed reply email again. The payload is a StatusPayload, and its
+  // message is the reply.
+  "reply_email.requested",
   // A key's draft reply was made, became stale, or was sent, discarded or replaced.
   "draft.changed",
   // An operator asked the key that wrote a draft to rewrite it. The payload is a
@@ -1111,6 +1126,7 @@ export const alertDelivery = pgTable(
     claimedUntil: timestamp("claimed_until", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     outcome: alertOutcome("outcome"),
+    emailFailure: text("email_failure").$type<EmailFailure>(),
     // The positions of the first and last message a reply email or a transcript carried, set when
     // it is planned. A reply email carries every unread reply in that range, and a transcript every
     // message of its conversation in it, so "Sent by email" and the edit lock read them exactly.

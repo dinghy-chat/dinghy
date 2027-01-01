@@ -284,7 +284,18 @@ A send can quote one earlier message of the same conversation: pass its ID as `r
 
 An edit adds a `message.updated` event and a delete a `message.deleted` event, in the same transaction. The widget's stream and message list send the message again at that event's position, with its `seq` unchanged, so a client replaces its copy by `id` and keeps sorting by `seq`.
 
-A message has `via`: `api` or `mcp` for a key's reply, `draft` for a draft an operator sent, `email` for a visitor's message that came as a [reply by email](#replies-by-email), and null otherwise. A message that an [outbound message](#outbound-messages-and-contacts) became keeps its `via` and has `outboundId`, the outbound message's ID, and `sender`: `"team"` or `{ operatorId, name }` when the visitor saw the workspace or a member rather than its author, and null otherwise. A visitor's answer with a button has `button: { value, label }`, and its `body` is the label. `outboundId`, `sender` and `button` are null on every other message, and `message.created` webhooks and `wait_for_events` carry them too. Only a message with `via: "email"` has `fromAddress`: the address the email came from, lowercased, or null when it was the visitor's email. `readAt` is when the visitor's read position first passed a reply, null before that and for replies read before this field existed. `GET .../messages/{messageId}/receipt` answers `{ readAt, emailedAt }`, where `emailedAt` is when the first reply email or transcript after the reply went out.
+A message has `via`: `api` or `mcp` for a key's reply, `draft` for a draft an operator sent, `email` for a visitor's message that came as a [reply by email](#replies-by-email), and null otherwise. A message that an [outbound message](#outbound-messages-and-contacts) became keeps its `via` and has `outboundId`, the outbound message's ID, and `sender`: `"team"` or `{ operatorId, name }` when the visitor saw the workspace or a member rather than its author, and null otherwise. A visitor's answer with a button has `button: { value, label }`, and its `body` is the label. `outboundId`, `sender` and `button` are null on every other message, and `message.created` webhooks and `wait_for_events` carry them too. Only a message with `via: "email"` has `fromAddress`: the address the email came from, lowercased, or null when it was the visitor's email. `readAt` is when the visitor's read position first passed a reply, null before that and for replies read before this field existed. `GET .../messages/{messageId}/receipt` returns `readAt` and `emailedAt`. The latter is when the first email or transcript containing this reply went out.
+
+If no email carrying the reply succeeded, the receipt includes the latest recorded failure as `emailFailure` with `deliveryId`, `failedAt`, `attempts`, `reason` and `isRetrying`, which is true while another email that can carry the reply is on its way. The reason is one of `suppressed`, `rejected`, `policy`, `authentication`, `timeout`, `connection`, `temporary` or `unknown`. Older failures return `unknown`. The visitor can still read the reply in chat.
+
+`POST .../messages/{messageId}/email-retry` sends the failed email again, as a reply email or as a transcript. It takes an operator's session, not an API key. It adds a `reply_email.requested` or `transcript.requested` event, and the worker sends the email at least once. A second request while an email waits answers 200 and sends nothing more. It answers 409 with one of these codes:
+
+- `email_not_failed`: no email for this reply failed, one went out since, or the visitor read the reply in the chat.
+- `no_email`: the visitor gave no email.
+- `email_stopped`: the visitor turned these emails off.
+- `email_limit`: the visitor got 5 emails in the last 24 hours.
+- `reply_emails_off`: the workspace sends no emails for unread replies.
+- `email_unavailable`: the server sends no email.
 
 ## Visitors
 

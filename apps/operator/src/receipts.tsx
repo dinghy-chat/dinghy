@@ -41,13 +41,20 @@ export function shownReceipts(lines: Line[], receipts: ReplyReceipts | null): Ma
 }
 
 /** The small line under a reply: a check and what happened to it. */
-export function ReceiptLine({ receipt }: { receipt: Receipt }) {
+export function ReceiptLine({ receipt, onInfo }: { receipt: Receipt; onInfo(): void }) {
   const { text, icon } = RECEIPTS[receipt];
-  return (
-    <div className={`receipt ${receipt}`}>
+  const label = (
+    <>
       <Icon name={icon} size={14} />
       {t(text)}
-    </div>
+    </>
+  );
+  return receipt === "emailFailed" ? (
+    <button className="receipt emailFailed" type="button" onClick={onInfo}>
+      {label}
+    </button>
+  ) : (
+    <div className={`receipt ${receipt}`}>{label}</div>
   );
 }
 

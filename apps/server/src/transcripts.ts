@@ -393,7 +393,7 @@ export function transcriptLetter(
  * at least once. The payload names the newest message that is not deleted, as a transcript carries.
  * False with no message to send.
  */
-async function requestTranscript(
+export async function requestTranscript(
   tx: Transaction,
   workspaceId: string,
   conversationId: string,

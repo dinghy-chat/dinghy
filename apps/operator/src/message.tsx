@@ -4,8 +4,9 @@ import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import type { Message, Quote, WorkspaceApi } from "./api.ts";
 import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { Menu, type MenuItem } from "./popup.tsx";
+import { canRetryEmail, receiptLines } from "./receipt-state.ts";
 import { type TextId, t } from "./text.ts";
 import { Modal } from "./ui.tsx";
 
@@ -117,19 +118,6 @@ export function MessageMenu({ items, side }: { items: MenuItem[]; side: "start" 
   );
 }
 
-/** What a message's info says about its receipt, once the times arrive. */
-function receiptLines(
-  receipt: { readAt: string | null; emailedAt: string | null },
-  isRead: boolean,
-): string[] {
-  const lines: string[] = [];
-  if (receipt.emailedAt !== null)
-    lines.push(t("infoEmailedAt", { time: timeOrDate(receipt.emailedAt) }));
-  if (receipt.readAt !== null) lines.push(t("infoReadAt", { time: timeOrDate(receipt.readAt) }));
-  else if (isRead) lines.push(t("infoRead"));
-  return lines.length === 0 ? [t("infoNotSeen")] : lines;
-}
-
 export interface InfoLine {
   id: string;
   createdAt: string;
@@ -140,32 +128,48 @@ export interface InfoLine {
   receipt: { isRead: boolean } | null;
 }
 
-/** A small dialog with a message's full time, its author, and when the visitor saw it. */
+/**
+ * A small dialog with a message's full time, its author, and when the visitor saw it. When its
+ * email failed, `canWrite` offers to send it again.
+ */
 export function MessageInfo({
   api,
   conversationId,
   line,
+  canWrite,
   onClose,
 }: {
   api: WorkspaceApi;
   conversationId: string;
   line: InfoLine;
+  canWrite: boolean;
   onClose(): void;
 }) {
   const titleId = useId();
   // Primitives, so the thread's own renders do not ask for the times again.
   const wantsReceipt = line.receipt !== null;
   const isRead = line.receipt?.isRead === true;
-  const { data: receipt } = useLoad(
+  const {
+    data: receipt,
+    setData: setReceipt,
+    reload,
+  } = useLoad(
     () =>
       wantsReceipt
         ? api.messageReceipt(conversationId, line.id).then(
-            (found) => receiptLines(found, isRead),
-            () => [t(isRead ? "infoRead" : "infoNotSeen")],
+            (found) => ({
+              lines: receiptLines(found, timeOrDate, isRead),
+              canRetry: canRetryEmail(found, isRead),
+            }),
+            () => ({ lines: [t(isRead ? "infoRead" : "receiptUnavailable")], canRetry: false }),
           )
         : null,
     [api, conversationId, line.id, wantsReceipt, isRead],
   );
+  const retry = useAction(() => {
+    setReceipt(null);
+    reload();
+  });
   const via: TextId | null =
     line.via === null
       ? null
@@ -194,14 +198,29 @@ export function MessageInfo({
             <dd>{via === null ? line.author : t(via, { name: line.author })}</dd>
             {wantsReceipt && (
               <>
-                <dt>{t("infoSeenLabel")}</dt>
-                {(receipt ?? [t("loading")]).map((text) => (
+                <dt>{t("infoDeliveryLabel")}</dt>
+                {(receipt?.lines ?? [t("loading")]).map((text) => (
                   <dd key={text}>{text}</dd>
                 ))}
               </>
             )}
           </dl>
+          {retry.failure !== null && (
+            <p className="bad" role="alert">
+              {t(retry.failure)}
+            </p>
+          )}
           <div className="dialog-actions">
+            {canWrite && receipt?.canRetry && (
+              <button
+                type="button"
+                className="pill"
+                disabled={retry.busy}
+                onClick={() => void retry.run(() => api.retryEmail(conversationId, line.id))}
+              >
+                {t("infoRetry")}
+              </button>
+            )}
             <button type="button" className="pill dark" onClick={close}>
               {t("infoDone")}
             </button>

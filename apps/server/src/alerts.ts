@@ -459,12 +459,19 @@ async function mentionRows(
 }
 
 /** How long a reply waits before it goes by email. Never (0) is for people who have the chat. */
-const replyDelay = sql<number>`case
+export const replyDelay = sql<number>`case
   when ${workspace.replyEmailDelayMinutes} = 0 and ${isEmailOnly()}
   then ${DEFAULT_REPLY_EMAIL_DELAY_MINUTES}::int else ${workspace.replyEmailDelayMinutes} end`;
 
-/** An operator wrote: one delayed email to the visitor, within the limits on reply emails. */
-async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<DeliveryRow[]> {
+/**
+ * An operator wrote: one delayed email to the visitor, within the limits on reply emails. With
+ * `isRetry`, the operator asked to send a failed one again, so it does not wait for more replies.
+ */
+async function replyEmailRows(
+  tx: Transaction,
+  base: DeliveryBase,
+  isRetry = false,
+): Promise<DeliveryRow[]> {
   const { workspaceId, conversationId } = base;
   const [target] = await tx
     .select({
@@ -478,7 +485,7 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
     .innerJoin(workspace, eq(workspace.id, conversation.workspaceId))
     .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
   if (!target || target.email === null || target.delay === 0) return [];
-  const delayMs = target.delay * MINUTE_MS;
+  const delayMs = isRetry ? 0 : target.delay * MINUTE_MS;
   if (await emailStopped(tx, workspaceId, target.email)) return [];
   const now = Date.now();
   const unfinished = and(
@@ -493,6 +500,8 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
     .where(unfinished);
   // A worker may already have read this row's text, so it cannot carry this reply.
   const sending = open.filter((row) => (row.claimedUntil?.getTime() ?? 0) > now).length;
+  // An open row reads every unread reply when it is planned, so it carries the failed one too.
+  if (isRetry && open.length > 0) return [];
   // A row still waiting will carry this reply too, because it reads what is unread at send. The
   // reply that joins it gets the same wait as the first one.
   if (sending < open.length) {
@@ -662,8 +671,8 @@ export function fanOutAlerts(
 }
 
 /**
- * The rows one event makes: a message alerts the other side, a close or a request a transcript, and
- * a handoff the people who take over.
+ * The rows one event makes: a message alerts the other side, a close or a request a transcript, a
+ * retry a reply email, and a handoff the people who take over.
  */
 async function eventRows(
   tx: Transaction,
@@ -690,6 +699,8 @@ async function eventRows(
       return channels.email ? transcriptRows(tx, base) : [];
     case "transcript.requested":
       return channels.email ? requestedTranscriptRows(tx, base) : [];
+    case "reply_email.requested":
+      return channels.email && written.deletedAt === null ? replyEmailRows(tx, base, true) : [];
     case "message.updated":
       // Only an edit that newly mentions members asks for alerts.
       return written.deletedAt === null ? mentionRows(tx, channels, base, mentioned) : [];

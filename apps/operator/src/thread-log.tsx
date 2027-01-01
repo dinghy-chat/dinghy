@@ -296,6 +296,7 @@ const LogLine = memo(function LogLine({
   meta: string | null;
   acts: LineActs;
 }) {
+  const actions = acts.actionsFor(line);
   return (
     <>
       {face !== null && (
@@ -319,7 +320,7 @@ const LogLine = memo(function LogLine({
         }
         menu={
           <MessageMenu
-            items={lineMenu(line, who, seen, acts.actionsFor(line))}
+            items={lineMenu(line, who, seen, actions)}
             side={line.fromVisitor ? "start" : "end"}
           />
         }
@@ -327,6 +328,7 @@ const LogLine = memo(function LogLine({
         flash={flash}
         receipt={receipt}
         meta={meta}
+        onInfo={actions.info}
         onView={() => acts.view(line.id)}
         onUploadError={acts.refreshUploads}
         onRetry={() => acts.retry(line)}

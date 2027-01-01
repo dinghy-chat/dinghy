@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "email-failure-details",
+    date: "2027-01-01",
+    kind: "improvement",
+    title: "See why a reply email failed, and send it again",
+    text: "Select Email failed under a reply to see when Dinghy stopped trying, how many attempts it made and the reason, when available. Retry email sends it again. The delivery ID helps support find the email in the logs.",
+    docs: "operator-guide#check-delivery-and-email-replies",
+  },
+  {
     id: "contact-details-first",
     date: "2026-12-31",
     kind: "improvement",

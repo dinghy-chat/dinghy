@@ -205,6 +205,59 @@ test("each opening starts a new search and a saved view stays visible in its sub
   await expect(menu).toBeFocused();
 });
 
+test("Email failed opens the reason and delivery ID, and sends the email again", async ({
+  page,
+}) => {
+  await server.seedConversations(1, "failed email");
+  await signInOn(page, server, email);
+  await page.locator(".row", { hasText: "failed email message 0" }).click();
+  await answer(page, "Here is your answer");
+  await expect(page.locator(".log .receipt.sent")).toBeVisible();
+  await page.route("**/conversations/*/messages?*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.receipts.emails = [{ fromSeq: "1", toSeq: "999999", sent: false }];
+    await route.fulfill({ response, json: body });
+  });
+  const deliveryId = "c50a11ae-d424-4439-b153-5ca9506a5224";
+  let isRetrying = false;
+  await page.route("**/messages/*/receipt", (route) =>
+    route.fulfill({
+      json: {
+        readAt: null,
+        emailedAt: null,
+        emailFailure: {
+          reason: "temporary",
+          attempts: 6,
+          failedAt: new Date().toISOString(),
+          deliveryId,
+          isRetrying,
+        },
+      },
+    }),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Email failed" }).click();
+  const info = page.getByRole("dialog", { name: "Message info" });
+  await expect(info).toContainText("after 6 attempts");
+  await expect(info).toContainText("The mail server reported a temporary problem.");
+  await expect(info).toContainText("Dinghy has stopped trying to send this email.");
+  await expect(info).toContainText(deliveryId);
+  await expect(info).not.toContainText("Not seen yet");
+  // The server has no failed email here, so it refuses, and the dialog says why.
+  const retry = info.getByRole("button", { name: "Retry email" });
+  await retry.click();
+  await expect(info.getByRole("alert")).toBeVisible();
+  await page.route("**/messages/*/email-retry", (route) => {
+    isRetrying = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await retry.click();
+  await expect(info).toContainText("Dinghy is sending this email again.");
+  await expect(retry).toHaveCount(0);
+  await expect(info.getByRole("alert")).toHaveCount(0);
+});
+
 test("a late receipt cannot undo a read while Message info is open", async ({ page, browser }) => {
   const customer = await visitor(browser, server, "/plain", "When will it arrive?");
   await customer.getByRole("button", { name: "Close chat" }).click();

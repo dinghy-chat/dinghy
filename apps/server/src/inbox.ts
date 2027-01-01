@@ -10,6 +10,7 @@ import { type ConversationRow, findConversation } from "./conversation-rows.ts";
 import {
   CHAT_KINDS,
   CONVERSATION_STARTERS,
+  EMAIL_FAILURES,
   MESSAGE_KINDS,
   session,
   welcomeLink,
@@ -73,7 +74,7 @@ import {
   WORKSPACE_PREFIX as PREFIX,
   workspaceParams,
 } from "./member.ts";
-import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
+import { deleteMessage, editMessage, messageEmail, replyReceipts } from "./message-changes.ts";
 import { type HistoryPosition, listConversationMessages } from "./message-history.ts";
 import {
   type Author,
@@ -754,7 +755,7 @@ const receiptRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations/{conversationId}/messages/{messageId}/receipt`,
   security: SESSION_OR_KEY,
-  summary: "When the visitor saw a reply: read in the chat, or sent by email",
+  summary: "When a reply was read or emailed, or why its email failed",
   request: { params: messageParams },
   responses: {
     ...INVALID,
@@ -764,7 +765,21 @@ const receiptRoute = createRoute({
       content: {
         "application/json": {
           schema: z
-            .object({ readAt: z.string().nullable(), emailedAt: z.string().nullable() })
+            .object({
+              readAt: z.string().nullable(),
+              emailedAt: z.string().nullable(),
+              emailFailure: z
+                .object({
+                  deliveryId: z.string().uuid(),
+                  failedAt: z.string(),
+                  attempts: z.number().int(),
+                  reason: z.enum(EMAIL_FAILURES),
+                  isRetrying: z.boolean().openapi({
+                    description: "Whether another email that can carry the reply is on its way",
+                  }),
+                })
+                .optional(),
+            })
             .openapi("MessageReceipt"),
         },
       },
@@ -922,7 +937,7 @@ const streamRoute = createRoute({
   summary: "Stream the workspace's changes after a cursor",
   description:
     "Server-sent events: `change` (its id is the new cursor), `ready` when caught up, `resync` to load everything again, `notice` for something live that is not stored, and `close` with a reason. With no cursor, the stream starts at the present, so load the lists after `ready`.\n\n" +
-    "A `change` event's data is `{ kind, conversationId }`, with `conversationId` null for a workspace change. A `message.created` change also has `fromVisitor`, true when the visitor wrote it. The kinds are `message.created`, `message.updated` (an operator edited a reply), `message.deleted`, `conversation.closed`, `conversation.reopened`, `conversation.assigned`, `conversation.snoozed` (snoozed or unsnoozed), `conversation.deleted`, `conversation.moderated`, `conversation.handled` (a person or a bot took it), `conversation.labeled` (a label was put on or taken off), `draft.changed`, `draft.change_requested` (an operator asked a key to rewrite its draft, so its drafts changed too), `transcript.requested`, `team.changed`, `billing.changed` and `workspace.changed`. A client reloads what the kind names, and ignores a kind it does not know.\n\n" +
+    "A `change` event's data is `{ kind, conversationId }`, with `conversationId` null for a workspace change. A `message.created` change also has `fromVisitor`, true when the visitor wrote it. The kinds are `message.created`, `message.updated` (an operator edited a reply), `message.deleted`, `conversation.closed`, `conversation.reopened`, `conversation.assigned`, `conversation.snoozed` (snoozed or unsnoozed), `conversation.deleted`, `conversation.moderated`, `conversation.handled` (a person or a bot took it), `conversation.labeled` (a label was put on or taken off), `draft.changed`, `draft.change_requested` (an operator asked a key to rewrite its draft, so its drafts changed too), `transcript.requested`, `reply_email.requested` (an operator asked to send a failed reply email again), `team.changed`, `billing.changed` and `workspace.changed`. A client reloads what the kind names, and ignores a kind it does not know.\n\n" +
     'A `notice` has no id and may be lost. Its data is `{ kind: "typing", conversationId, visitorId, draft }`, a visitor\'s unsent text, empty when they stopped, `{ kind: "bot_typing", conversationId, name, typing }` when an API key types or stops, or `{ kind: "receipts", visitorId }` when a visitor read replies or a reply email went out, so load the conversation\'s messages again.\n\n' +
     CLOSE_REASONS_TEXT,
   request: {
@@ -1800,8 +1815,11 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       const line = await findMessage(tx, id, messageId);
       if (found === null || line === null || line.conversationId !== conversationId) return null;
       // An email can carry a range that a note is inside, but never the note.
-      const sent = line.kind === "note" ? null : await emailedAt(tx, id, found.visitorId, line);
-      return { readAt: line.readAt?.toISOString() ?? null, emailedAt: sent?.toISOString() ?? null };
+      const email =
+        line.kind === "note"
+          ? { emailedAt: null }
+          : await messageEmail(tx, id, found.visitorId, line);
+      return { readAt: line.readAt?.toISOString() ?? null, ...email };
     });
     if (receipt === null) return c.json(NOT_FOUND, 404);
     return c.json(receipt, 200);

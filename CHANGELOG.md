@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Select **Email failed** under a reply on the web or phone to see the last failure time, attempt count, reason and delivery ID. The message receipt API includes these details in `emailFailure`. Earlier failures have no recorded reason.
+- Select **Retry email** in the same place to send the failed email again. Dinghy makes up to 6 more attempts. **Email failed** stays under the reply until an email goes out. `POST .../messages/{messageId}/email-retry` does the same.
+
 ## [0.113.0] - 2026-12-31
 
 ### Added

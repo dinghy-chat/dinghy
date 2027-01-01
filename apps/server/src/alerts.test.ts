@@ -45,10 +45,11 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { retryEmail } from "./email-retry.ts";
 import { emailAddressHash } from "./identity.ts";
 import { findConversationDetail } from "./inbox-queries.ts";
 import type { MailExtras, Mailer } from "./mailer.ts";
-import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
+import { deleteMessage, editMessage, messageEmail, replyReceipts } from "./message-changes.ts";
 import {
   appendMessage,
   listWorkspaceEvents,
@@ -1038,6 +1039,155 @@ describe("email", () => {
     expect(mails[0]?.html).toContain("under Alerts.");
   });
 
+  test("a failed reply keeps the final reason and attempts without the server's private text", async () => {
+    const { anna, from, conversationId } = await replyConversation();
+    const { message: line } = await operatorWrites(anna, conversationId, "Answer");
+    await fanOutAll();
+    await makeDue();
+    runWorker({
+      mailer: {
+        async send() {
+          throw Object.assign(new Error("Private diagnostics"), {
+            code: "EMESSAGE",
+            responseCode: 451,
+            response: "451 Try again for private@example.com",
+          });
+        },
+      },
+    });
+    await until(async () => (await replyRows())[0]?.outcome === "failed", "the last attempt");
+    const [delivery] = await replyRows();
+    const receipt = await withWorkspace(app, space.id, (tx) =>
+      messageEmail(tx, space.id, from, line),
+    );
+    expect(receipt).toEqual({
+      emailedAt: null,
+      emailFailure: {
+        reason: "temporary",
+        attempts: MAX_ATTEMPTS,
+        failedAt: delivery?.finishedAt?.toISOString(),
+        deliveryId: delivery?.id,
+        isRetrying: false,
+      },
+    });
+  });
+
+  describe("a retry of a failed email", () => {
+    const refusing: Mailer = {
+      async send() {
+        throw Object.assign(new Error("Refused"), { code: "EENVELOPE", responseCode: 550 });
+      },
+    };
+    /** A reply whose email failed, with no worker running. */
+    const failedReply = async () => {
+      const chat = await replyConversation();
+      const { message: line } = await operatorWrites(chat.anna, chat.conversationId, "Answer");
+      await fanOutAll();
+      await makeDue();
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await replyRows())[0]?.outcome === "failed", "the failure");
+      await worker.stop();
+      const email = () =>
+        withWorkspace(app, space.id, (tx) => messageEmail(tx, space.id, chat.from, line));
+      const retry = () => retryEmail(app, space.id, chat.conversationId, line.id);
+      return { ...chat, line, email, retry };
+    };
+
+    test("sends the reply once however often it is asked, and then nothing is left to retry", async () => {
+      const { email, retry, line } = await failedReply();
+      expect(await Promise.all([retry(), retry()])).toEqual(["queued", "queued"]);
+      expect(await eventsToFanOut()).toBe(1);
+      expect(await email()).toMatchObject({ emailFailure: { isRetrying: true } });
+      await fanOutAll();
+      expect(await retry()).toBe("queued");
+      expect(await email()).toMatchObject({ emailFailure: { isRetrying: true } });
+      expect(await replyRows()).toHaveLength(2);
+      runWorker({ mail: true });
+      // It does not wait for the delay of a new reply.
+      await until(async () => (await replyRows())[1]?.outcome === "sent", "the retry");
+      expect(mails).toHaveLength(1);
+      expect(mails[0]?.text).toContain("Answer");
+      expect(await email()).toEqual({ emailedAt: expect.any(String) });
+      expect(await retry()).toBe("email_not_failed");
+      expect((await replyRows())[1]?.messageId).toBe(line.id);
+    });
+
+    test("that fails shows the new failure, and can be asked again", async () => {
+      const { email, retry } = await failedReply();
+      expect(await retry()).toBe("queued");
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await replyRows())[1]?.outcome === "failed", "the second failure");
+      await worker.stop();
+      expect(await email()).toMatchObject({
+        emailFailure: { deliveryId: (await replyRows())[1]?.id, isRetrying: false },
+      });
+      expect(await retry()).toBe("queued");
+    });
+
+    test("adds no second email while one for a later reply waits", async () => {
+      const { anna, conversationId, retry } = await failedReply();
+      await operatorWrites(anna, conversationId, "One more thing");
+      await fanOutAll();
+      expect(await retry()).toBe("queued");
+      await fanOutAll();
+      expect(await replyRows()).toHaveLength(2);
+    });
+
+    test("says why nothing would go out", async () => {
+      const { conversationId, from, line, retry } = await failedReply();
+      const other = await createWorkspace(app, "Other", ["https://other.example.com"]);
+      expect(await retryEmail(app, other.id, conversationId, line.id)).toBe("missing");
+      const setDelay = (minutes: 0 | 5) =>
+        owner
+          .update(workspace)
+          .set({ replyEmailDelayMinutes: minutes })
+          .where(eq(workspace.id, space.id));
+      await setDelay(0);
+      expect(await retry()).toBe("reply_emails_off");
+      await setDelay(5);
+      const [failed] = await replyRows();
+      if (failed === undefined) throw new Error("No failed delivery");
+      await owner.insert(alertDelivery).values(
+        Array.from({ length: VISITOR_EMAILS_PER_DAY }, (_, index) => ({
+          ...failed,
+          id: randomUUID(),
+          eventSeq: failed.eventSeq + BigInt(index + 1),
+          coveredFromSeq: null,
+          coveredToSeq: null,
+          emailFailure: null,
+          outcome: "sent" as const,
+        })),
+      );
+      expect(await retry()).toBe("email_limit");
+      await owner
+        .insert(emailStop)
+        .values({ workspaceId: space.id, addressHash: emailAddressHash("v@example.com") });
+      expect(await retry()).toBe("email_stopped");
+      const setVisitor = (values: Partial<typeof visitor.$inferInsert>) =>
+        owner.update(visitor).set(values).where(eq(visitor.id, from));
+      await setVisitor({ email: null });
+      expect(await retry()).toBe("no_email");
+      await owner.update(message).set({ readAt: new Date() }).where(eq(message.id, line.id));
+      expect(await retry()).toBe("email_not_failed");
+      expect(await eventsToFanOut()).toBe(0);
+    });
+
+    test("of a transcript sends the transcript again", async () => {
+      const { anna, conversationId } = await replyConversation();
+      const { message: line } = await operatorWrites(anna, conversationId, "Answer");
+      await queueTranscript(app, space.id, conversationId);
+      const transcripts = async () =>
+        (await deliveries()).filter((row) => row.channel === "transcript");
+      const worker = runWorker({ mailer: refusing });
+      await until(async () => (await transcripts())[0]?.outcome === "failed", "the failure");
+      await worker.stop();
+      await owner.delete(alertDelivery).where(eq(alertDelivery.channel, "email"));
+      expect(await retryEmail(app, space.id, conversationId, line.id)).toBe("queued");
+      await fanOutAll();
+      expect((await transcripts()).map((row) => row.outcome)).toEqual(["failed", null]);
+    });
+  });
+
   test("an address that refuses mail fails at once, without retries", async () => {
     await addOperator(`anna-${randomUUID()}@example.com`, { alertEmail: true });
     let sends = 0;
@@ -1686,16 +1836,16 @@ describe("email", () => {
     if (first === undefined || sixth === undefined) throw new Error("No replies");
     const seen = await withWorkspace(app, space.id, async (tx) => ({
       receipts: await replyReceipts(tx, space.id, conversationId, from),
-      first: await emailedAt(tx, space.id, from, first),
-      sixth: await emailedAt(tx, space.id, from, sixth),
-      during: await emailedAt(tx, space.id, from, during),
+      first: await messageEmail(tx, space.id, from, first),
+      sixth: await messageEmail(tx, space.id, from, sixth),
+      during: await messageEmail(tx, space.id, from, during),
     }));
     expect(seen.receipts.emails).toEqual([
       { fromSeq: replies[1]?.seq, toSeq: sixth.seq, sent: true },
     ]);
-    expect(seen.first).toBeNull();
-    expect(seen.sixth).toBeInstanceOf(Date);
-    expect(seen.during).toBeNull();
+    expect(seen.first).toEqual({ emailedAt: null });
+    expect(seen.sixth).toEqual({ emailedAt: expect.any(String) });
+    expect(seen.during).toEqual({ emailedAt: null });
     const edit = (id: string, body: string) =>
       withWorkspace(app, space.id, (tx) =>
         editMessage(tx, space.id, conversationId, id, anna, { body, mentions: [] }),
@@ -1741,10 +1891,10 @@ describe("email", () => {
     expect(mails[0]?.text).not.toContain("Not by email");
     const seen = await withWorkspace(app, space.id, async (tx) => ({
       receipts: await replyReceipts(tx, space.id, conversationId, from),
-      emailed: await emailedAt(tx, space.id, from, outbound),
+      emailed: await messageEmail(tx, space.id, from, outbound),
     }));
     expect(seen.receipts.notEmailed).toEqual([outbound.seq]);
-    expect(seen.emailed).toBeNull();
+    expect(seen.emailed).toEqual({ emailedAt: null });
     const edited = await withWorkspace(app, space.id, (tx) =>
       editMessage(tx, space.id, conversationId, outbound.id, anna, {
         body: "Changed",

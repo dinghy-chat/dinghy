@@ -3689,6 +3689,8 @@ details[open] > :not(summary) {
 }
 .receipt.emailFailed {
   color: var(--bad);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 /* A visitor's unsent words, faded, with three dots that move. */
 .msg.draft {
@@ -4051,6 +4053,7 @@ button.quote:hover {
 }
 .message-info dd {
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 .message-info .info-time {
   color: var(--navy);

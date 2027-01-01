@@ -138,6 +138,7 @@ export function ThreadLine({
   flash,
   receipt,
   meta,
+  onInfo,
   onView,
   onUploadError,
   onRetry,
@@ -154,6 +155,7 @@ export function ThreadLine({
   receipt: Receipt | null;
   /** The author and time line above the receipt, from groupMeta, or null when it shows none. */
   meta: string | null;
+  onInfo(): void;
   onView(): void;
   onUploadError(): void;
   onRetry(): void;
@@ -187,7 +189,7 @@ export function ThreadLine({
         </div>
       )}
       {meta !== null && <div className={line.fromVisitor ? "meta visitor" : "meta"}>{meta}</div>}
-      {receipt !== null && <ReceiptLine receipt={receipt} />}
+      {receipt !== null && <ReceiptLine receipt={receipt} onInfo={onInfo} />}
       {line.status === "sending" && <div className="state">{t("sending")}</div>}
       {line.status === "failed" && (
         <div className="retry">

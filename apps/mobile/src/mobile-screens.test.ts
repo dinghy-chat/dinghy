@@ -375,6 +375,82 @@ test("while a reply saves the operator cannot start a second edit that would be 
   expect(all(show(), "TextInput")[1].editable).toBe(true);
 });
 
+test("message info shows a failed email alongside a later read in chat", async () => {
+  const api = {
+    messageReceipt: async () => ({
+      readAt: "2026-01-01T11:45:00Z",
+      emailedAt: null,
+      emailFailure: {
+        reason: "rejected",
+        attempts: 1,
+        failedAt: "2026-01-01T11:30:00Z",
+        deliveryId: "delivery",
+        isRetrying: false,
+      },
+    }),
+  };
+  const show = () =>
+    render(() =>
+      InfoSheet({
+        api,
+        visible: true,
+        palette,
+        message: { id: "a", kind: "text", via: null, createdAt: "2026-01-01" },
+      } as never),
+    );
+  show();
+  await Promise.resolve();
+  const lines = text(show());
+  expect(lines).toContain(t("infoEmailRejected"));
+  expect(lines).toContain(t("infoNoRetry"));
+  expect(lines.join(" ")).toContain("after 1 attempt.");
+  expect(lines.join(" ")).toContain("Read in chat at");
+  expect(lines).not.toContain(t("infoRetry"));
+});
+
+test("message info sends a failed email again, and says why when it cannot", async () => {
+  const receipt = (isRetrying: boolean) => ({
+    readAt: null,
+    emailedAt: null,
+    emailFailure: {
+      reason: "timeout",
+      attempts: 6,
+      failedAt: "2026-01-01T11:30:00Z",
+      deliveryId: "delivery",
+      isRetrying,
+    },
+  });
+  const api = {
+    messageReceipt: vi.fn().mockResolvedValueOnce(receipt(false)).mockResolvedValue(receipt(true)),
+    retryEmail: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ok: true }),
+  };
+  const show = (canWrite = true) =>
+    render(() =>
+      InfoSheet({
+        api,
+        canWrite,
+        conversationId: "c",
+        visible: true,
+        palette,
+        message: { id: "a", kind: "text", via: null, createdAt: "2026-01-01" },
+      } as never),
+    );
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+  show();
+  await settled();
+  expect(text(show(false))).not.toContain(t("infoRetry"));
+  all(show(), "Pressable").at(-1)?.onPress();
+  await settled();
+  expect(text(show())).toContain("offline");
+  all(show(), "Pressable").at(-1)?.onPress();
+  await settled();
+  show();
+  await settled();
+  expect(api.retryEmail).toHaveBeenCalledWith("c", "a");
+  expect(text(show())).toContain(t("infoRetrying"));
+  expect(text(show())).not.toContain(t("infoRetry"));
+});
+
 test("a receipt lookup failure differs from a confirmed unread message", async () => {
   const api = {
     messageReceipt: vi
@@ -393,7 +469,7 @@ test("a receipt lookup failure differs from a confirmed unread message", async (
     );
   show();
   await Promise.resolve();
-  expect(text(show())).toContain(t("mobileReceiptUnavailable"));
+  expect(text(show())).toContain(t("receiptUnavailable"));
   show(false);
   show();
   await Promise.resolve();
