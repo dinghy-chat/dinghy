@@ -1257,11 +1257,12 @@ function createInbox({
         withWorkspace(db, workspaceId, async (tx): Promise<Written> => {
           const found = await findConversation(tx, workspaceId, conversationId);
           if (found === null) return "missing";
+          // Before the key's gate, which locks this workspace alone. The other side may hold its own.
+          await copy?.lock(tx);
           if (actor.kind === "key" && !content.isNote) {
             const turn = await keyTurn(tx, workspaceId, actor, conversationId, request);
             if (turn !== null) return turn;
           }
-          await copy?.lock(tx);
           const appended = await write(tx, replyAuthor(actor, conversationId));
           if (appended.created) await copy?.apply(tx, appended.message);
           // A give-back can commit after findConversation, while the reply waits for the lock.

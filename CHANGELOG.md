@@ -12,6 +12,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Fixed
 
 - On Dinghy Cloud, when an operator sends a bot's draft in the welcome chat, or a bot hands the chat to a person with a last message, that message now arrives in the inbox on the other side. Before, only replies that an operator or a bot wrote directly arrived.
+- On Dinghy Cloud, when a bot replies or someone edits a message in the welcome chat at the moment that the other side writes, both go through. Before, one of them could fail with a server error.
 
 ## [0.116.0] - 2027-01-02
 

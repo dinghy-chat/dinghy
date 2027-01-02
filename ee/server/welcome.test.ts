@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
@@ -624,6 +625,49 @@ describe("copies between the two sides", () => {
     expect(founderMessages[1]?.authorVisitorId).not.toBeNull();
   });
 
+  test("a handoff that reuses the client ID of a note copies nothing", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(acme.workspaceId, acme.cookie, "send");
+    const chat = inWorkspace(acme.workspaceId, `/conversations/${link.customerConversationId}`);
+    const clientId = "reused";
+    const noted = await withKey(early, token, "POST", `${chat}/messages`, {
+      clientId,
+      body: "Private: this customer is late with a payment",
+      note: true,
+    });
+    expect(noted.status).toBe(201);
+    await withKey(early, token, "POST", `${chat}/handoff`, {
+      clientId,
+      reason: "A refund",
+      visitorMessage: "A person is next",
+    });
+    expect(await messagesIn(dinghy.id, link.founderConversationId)).toHaveLength(1);
+  });
+
+  test("keys' replies that cross, one on each side, all go and are all copied", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const sides = await Promise.all(
+      [
+        { id: acme.workspaceId, cookie: acme.cookie, chat: link.customerConversationId },
+        { id: dinghy.id, cookie: julien.cookie, chat: link.founderConversationId },
+      ].map(async (one) => ({ ...one, token: await keyOf(one.id, one.cookie, "send") })),
+    );
+    const sent = await Promise.all(
+      Array.from({ length: 8 }).flatMap(() =>
+        sides.map(({ id, token, chat }) =>
+          withKey(early, token, "POST", inWorkspace(id, `/conversations/${chat}/messages`), {
+            clientId: randomUUID(),
+            body: "Crossing",
+          }),
+        ),
+      ),
+    );
+    expect(sent.map((one) => one.status)).toEqual(sent.map(() => 201));
+    for (const { id, chat } of sides) expect(await messagesIn(id, chat)).toHaveLength(1 + 16);
+  });
+
   test("a handoff through MCP is copied too, from Dinghy's side", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
@@ -756,6 +800,42 @@ describe("copies between the two sides", () => {
     const deleted = await request(early, "DELETE", line, { cookie: acme.cookie });
     expect(deleted.status).toBe(200);
     expect(await copyOf()).toMatchObject({ body: null, deletedAt: expect.any(Date) });
+  });
+
+  test("an edit, a block and a reply from the other side all go when they cross", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const chat = link.customerConversationId;
+    const sent = await reply(early, acme.cookie, acme.workspaceId, chat, "Helo");
+    const { id } = (await sent.json()) as { id: string };
+    const path = inWorkspace(acme.workspaceId, `/conversations/${chat}`);
+    const { cookie } = acme;
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => i).flatMap((i) => [
+        request(early, "PATCH", `${path}/messages/${id}`, { cookie, body: { body: `Hello ${i}` } }),
+        request(early, "POST", `${path}/block`, { cookie }),
+        reply(early, julien.cookie, dinghy.id, link.founderConversationId, `Julien ${i}`),
+      ]),
+    );
+    expect(answers.map((one) => one.status)).toEqual(
+      answers.map((_, i) => (i % 3 === 2 ? 201 : 200)),
+    );
+  });
+
+  test("a reply waits while the other side's workspace is purged", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    // The purge holds the workspace, and then takes its visitors.
+    const { sent } = await owner.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from workspace where id = ${acme.workspaceId} for update`);
+      const sent = reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Bye");
+      await delay(300);
+      await tx.execute(
+        sql`update visitor set name = 'Gone' where workspace_id = ${acme.workspaceId}`,
+      );
+      return { sent };
+    });
+    expect((await sent).status).toBe(201);
   });
 
   test("an image stays when the reply's commit is lost, since the reply may have committed", async () => {
@@ -1541,7 +1621,8 @@ describe("the account behind a chat with Dinghy's team", () => {
       .where(eq(workspace.id, ids[2] ?? ""));
     const { status, body } = await read(await chatFrom(bo.id));
     expect(status).toBe(200);
-    const { workspaces } = body as { workspaces: { name: string; role: string }[] };
+    const { workspaces } = body as { workspaces: { id: string; name: string; role: string }[] };
+    expect(workspaces.map((one) => one.id)).toEqual(ids.slice(0, 2).toSorted());
     expect(workspaces.map((one) => [one.name, one.role]).sort()).toEqual([
       ["First", "owner"],
       ["Second", "member"],

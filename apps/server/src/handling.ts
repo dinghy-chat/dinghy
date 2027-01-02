@@ -339,9 +339,8 @@ export async function handOff(
         withWorkspace(db, workspaceId, async (tx) => {
           await copy?.lock(tx);
           const written = await writeHandoff(tx, workspaceId, key, conversationId, input);
-          if (written.kind === "handed_off" && written.visitorMessage?.status === "sent") {
-            await copy?.apply(tx, written.visitorMessage.message);
-          }
+          const sent = "visitorMessage" in written ? written.visitorMessage : null;
+          if (sent?.status === "sent" && sent.created) await copy?.apply(tx, sent.message);
           return written;
         }),
       ),
@@ -364,7 +363,7 @@ export async function handOff(
     created: outcome.kind === "handed_off",
     visitorMessage:
       sent?.status === "sent"
-        ? { ...sent, message: messageView(uploads, workspaceId, names, sent.message) }
+        ? { status: sent.status, message: messageView(uploads, workspaceId, names, sent.message) }
         : sent,
   };
 }

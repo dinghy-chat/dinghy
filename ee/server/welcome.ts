@@ -21,6 +21,7 @@ import {
   writableFor,
 } from "../../apps/server/src/db/tenant.ts";
 import { safeErrorFields } from "../../apps/server/src/errors.ts";
+import { lockVisitors } from "../../apps/server/src/journey.ts";
 import type { Limits } from "../../apps/server/src/limits.ts";
 import { type Live, wakeConversation } from "../../apps/server/src/live.ts";
 import { changeCopy } from "../../apps/server/src/message-changes.ts";
@@ -263,18 +264,6 @@ async function otherSide(tx: Transaction, own: Side): Promise<Side | null> {
     : { workspaceId: row.customerWorkspaceId, conversationId: row.customerConversationId };
 }
 
-/**
- * Takes both workspace row locks in one order, before the reply takes its own. Two replies that
- * cross, one on each side, would otherwise each hold one lock and wait for the other.
- */
-async function lockBoth(tx: Transaction, ownId: string, otherId: string): Promise<void> {
-  for (const id of [ownId, otherId].sort()) {
-    await enterWorkspace(tx, id);
-    await tx.execute(sql`select 1 from workspace where id = ${id} for no key update`);
-  }
-  await enterWorkspace(tx, ownId);
-}
-
 /** A conversation's visitor in the current context, and whether it is blocked. */
 async function chatVisitor(tx: Transaction, side: Side) {
   const [row] = await tx
@@ -285,6 +274,30 @@ async function chatVisitor(tx: Transaction, side: Side) {
       and(eq(conversation.workspaceId, side.workspaceId), eq(conversation.id, side.conversationId)),
     );
   return row ?? null;
+}
+
+/**
+ * Takes the locks of both sides in one order, before the reply takes its own. Two replies that
+ * cross, one on each side, would otherwise each hold one lock and wait for the other. The visitors
+ * come before the workspaces, as in every send, block and delete. The purge of a deleted workspace
+ * holds the workspace first, so this waits for it before it takes a visitor.
+ */
+async function lockBoth(tx: Transaction, own: Side, other: Side): Promise<void> {
+  const sides = [own, other].sort((one, next) => (one.workspaceId < next.workspaceId ? -1 : 1));
+  for (const { workspaceId } of sides) {
+    await enterWorkspace(tx, workspaceId);
+    await tx.execute(sql`select 1 from workspace where id = ${workspaceId} for key share`);
+  }
+  for (const side of sides) {
+    await enterWorkspace(tx, side.workspaceId);
+    const found = await chatVisitor(tx, side);
+    if (found !== null) await lockVisitors(tx, side.workspaceId, [found.id]);
+  }
+  for (const { workspaceId } of sides) {
+    await enterWorkspace(tx, workspaceId);
+    await tx.execute(sql`select 1 from workspace where id = ${workspaceId} for no key update`);
+  }
+  await enterWorkspace(tx, own.workspaceId);
 }
 
 /**
@@ -420,7 +433,7 @@ export function createReplyCopies(
           });
     let copied: { visitorId: string; usedAttachment: boolean } | null = null;
     return {
-      lock: (tx) => lockBoth(tx, workspaceId, other.workspaceId),
+      lock: (tx) => lockBoth(tx, own, other),
       async apply(tx, reply, answered = []) {
         const mine = await chatVisitor(tx, own);
         if (mine === null || mine.blockedAt !== null) return;
@@ -482,7 +495,7 @@ export function createCopyChange({ db, live }: Pick<CopyDeps, "db" | "live">): C
     if (other === null) return null;
     let changedFor: string | null = null;
     return {
-      lock: (tx) => lockBoth(tx, workspaceId, other.workspaceId),
+      lock: (tx) => lockBoth(tx, own, other),
       async apply(tx, messageId, body) {
         const [changedReply] = await tx
           .select({ clientId: message.clientId })
