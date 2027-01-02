@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The **New** label in **What's new** is green. It was red, which looked like an error and was hard to read in dark mode.
+
 ## [0.115.0] - 2027-01-02
 
 ### Changed
