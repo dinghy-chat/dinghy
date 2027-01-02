@@ -292,9 +292,6 @@ interface HandlingOptions {
   db: Database;
   uploads: Uploads | undefined;
   live: Live;
-}
-
-interface HandlingRoutesOptions extends HandlingOptions {
   copyReply: CopyReply | undefined;
 }
 
@@ -324,7 +321,7 @@ export async function setTyping(
  * clients wake after the commit.
  */
 export async function handOff(
-  { db, uploads, live }: HandlingOptions,
+  { db, uploads, live, copyReply }: HandlingOptions,
   workspaceId: string,
   actor: KeyActor,
   conversationId: string,
@@ -332,10 +329,21 @@ export async function handOff(
   source?: KeySource,
 ) {
   const key = { apiKeyId: actor.apiKeyId, source };
+  const copy =
+    input.visitorMessage === undefined
+      ? null
+      : ((await copyReply?.(workspaceId, conversationId, undefined)) ?? null);
   const outcome = await catchClosed(
     catchConversationClosed(
-      withWorkspace(db, workspaceId, (tx) =>
-        writeHandoff(tx, workspaceId, key, conversationId, input),
+      finishCopy(copy, () =>
+        withWorkspace(db, workspaceId, async (tx) => {
+          await copy?.lock(tx);
+          const written = await writeHandoff(tx, workspaceId, key, conversationId, input);
+          if (written.kind === "handed_off" && written.visitorMessage?.status === "sent") {
+            await copy?.apply(tx, written.visitorMessage.message);
+          }
+          return written;
+        }),
       ),
     ),
   );
@@ -361,7 +369,7 @@ export async function handOff(
   };
 }
 
-export function registerHandlingRoutes(app: App, options: HandlingRoutesOptions): void {
+export function registerHandlingRoutes(app: App, options: HandlingOptions): void {
   const { db, uploads, live, copyReply } = options;
   app.openapi(listDraftsRoute, async (c) => {
     const id = c.get("memberWorkspaceId");

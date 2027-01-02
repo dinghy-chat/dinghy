@@ -619,6 +619,7 @@ export function createApp({
         liveVisitors,
         presence,
         visitorPresence,
+        copyReply: cloud?.copyReply,
       },
       campaigns: { campaigns, tracking },
       resourceMetadata: issuer === null ? null : resourceMetadataUrl(issuer),

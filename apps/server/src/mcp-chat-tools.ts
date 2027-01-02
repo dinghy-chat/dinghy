@@ -65,6 +65,7 @@ import { ListQuery, SEND_REFUSALS, SendSchema, VisitorRef } from "./outbound-sch
 import { UNKNOWN_ZONE } from "./periods.ts";
 import type { Presence, VisitorPresence } from "./presence.ts";
 import { TOO_MANY_REQUESTS } from "./rate-limit.ts";
+import type { CopyReply } from "./reply-copy.ts";
 import { listSavedReplies } from "./saved-replies.ts";
 import { listMembers } from "./team.ts";
 import { isTimeZone, MINUTE_MS } from "./time.ts";
@@ -96,6 +97,7 @@ export interface ChatToolsOptions {
   liveVisitors: LiveVisitors;
   presence: Presence;
   visitorPresence: VisitorPresence;
+  copyReply: CopyReply | undefined;
 }
 
 const replyAnswer = (outcome: ReplyOutcome): Outcome => {

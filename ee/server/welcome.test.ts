@@ -523,15 +523,21 @@ describe("copies between the two sides", () => {
     expect(await messagesIn(acme.workspaceId, link.customerConversationId)).toHaveLength(1 + 16);
   });
 
-  test("an API key's reply is copied", async () => {
-    const acme = await signUp(early);
-    const link = await linkOf(acme.workspaceId);
-    const made = await request(early, "POST", inWorkspace(acme.workspaceId, "/api-keys"), {
-      cookie: acme.cookie,
+  /** A key of a workspace, which sends directly or writes drafts. */
+  async function keyOf(workspaceId: string, cookie: string, replyMode: "send" | "draft") {
+    const made = await request(early, "POST", inWorkspace(workspaceId, "/api-keys"), {
+      cookie,
       body: { name: "Helper" },
     });
     const { id, token } = (await made.json()) as { id: string; token: string };
-    await setReplyMode(owner, id, "send");
+    await setReplyMode(owner, id, replyMode);
+    return token;
+  }
+
+  test("an API key's reply is copied", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(acme.workspaceId, acme.cookie, "send");
     const sent = await early.request(
       inWorkspace(acme.workspaceId, `/conversations/${link.customerConversationId}/messages`),
       {
@@ -548,11 +554,7 @@ describe("copies between the two sides", () => {
 
   /** A draft that a key of Dinghy's own workspace wrote in the customer's welcome chat. */
   async function draftFor(founderChat: string, body: string) {
-    const made = await request(early, "POST", inWorkspace(dinghy.id, "/api-keys"), {
-      cookie: julien.cookie,
-      body: { name: "Support drafts" },
-    });
-    const { token } = (await made.json()) as { token: string };
+    const token = await keyOf(dinghy.id, julien.cookie, "draft");
     const drafted = await withKey(
       early,
       token,
@@ -594,6 +596,64 @@ describe("copies between the two sides", () => {
     expect(customerMessages).toHaveLength(2);
     expect(customerMessages[1]?.body).toBe(body);
     expect(customerMessages[1]?.authorVisitorId).not.toBeNull();
+  });
+
+  test("a bot's last message of a handoff is copied once, and its note stays", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(acme.workspaceId, acme.cookie, "send");
+    const handoff = {
+      clientId: "handoff-1",
+      reason: "A refund",
+      visitorMessage: "A person is next",
+    };
+    const path = `/conversations/${link.customerConversationId}/handoff`;
+    for (const status of [201, 200]) {
+      const sent = await withKey(
+        early,
+        token,
+        "POST",
+        inWorkspace(acme.workspaceId, path),
+        handoff,
+      );
+      expect(sent.status).toBe(status);
+    }
+    const founderMessages = await messagesIn(dinghy.id, link.founderConversationId);
+    expect(founderMessages).toHaveLength(2);
+    expect(founderMessages[1]?.body).toBe("A person is next");
+    expect(founderMessages[1]?.authorVisitorId).not.toBeNull();
+  });
+
+  test("a handoff through MCP is copied too, from Dinghy's side", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(dinghy.id, julien.cookie, "send");
+    await callTool(early, token, "hand_off", {
+      conversationId: link.founderConversationId,
+      clientId: randomUUID(),
+      reason: "A refund",
+      visitorMessage: "Julien takes over",
+    });
+    const customerMessages = await messagesIn(acme.workspaceId, link.customerConversationId);
+    expect(customerMessages).toHaveLength(2);
+    expect(customerMessages[1]?.body).toBe("Julien takes over");
+  });
+
+  test.each([
+    ["with its message as a draft", "draft", "Not sent yet"],
+    ["with no message", "send", undefined],
+  ] as const)("a handoff %s copies nothing", async (_how, replyMode, visitorMessage) => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(acme.workspaceId, acme.cookie, replyMode);
+    const path = `/conversations/${link.customerConversationId}/handoff`;
+    const sent = await withKey(early, token, "POST", inWorkspace(acme.workspaceId, path), {
+      clientId: "handoff-1",
+      reason: "A refund",
+      visitorMessage,
+    });
+    expect(sent.status).toBe(201);
+    expect(await messagesIn(dinghy.id, link.founderConversationId)).toHaveLength(1);
   });
 
   async function copiedAttachment(workspaceId: string, messageId: string | undefined) {
