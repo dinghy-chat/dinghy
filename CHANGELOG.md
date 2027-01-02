@@ -8,6 +8,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - Dinghy Cloud excludes its Cloud admin account from PostHog analytics and session replay. The exclusion also applies to dinghy.chat in the same browser.
 
+### Fixed
+
+- When a visitor writes in a closed conversation, the wait in the inbox counts from that message. It counted from their last unanswered message before the close, such as a thumbs-up days earlier. The order by longest wait, the **Visitors** page and the alert for a long wait follow the same rule. If a teammate reopens the conversation, the earlier wait stays. The upgrade corrects open conversations.
+
 ## [0.114.0] - 2027-01-01
 
 ### Added

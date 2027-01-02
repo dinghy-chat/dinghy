@@ -221,7 +221,7 @@ const LiveVisitorSchema = z
         // Their newest conversation, open first.
         conversationId: z.string().nullable(),
         // When that conversation is open, not snoozed, and its newest message is theirs: the time of
-        // their first message since the team's latest one.
+        // their first message since the team's latest one, or since they reopened it.
         waitingSince: z.string().nullable(),
         assigneeOperatorId: z.string().nullable().optional(),
       })

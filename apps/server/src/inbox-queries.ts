@@ -100,14 +100,18 @@ function assigneeCondition(assignee: AssigneeFilter) {
 
 /**
  * The message `v` that started the visitor's wait. A follow-up from the visitor does not restart
- * it. Read through message_conversation_idx.
+ * it, unless it reopened the conversation: the close ended the wait before it. Read through
+ * message_conversation_idx.
  */
 function unanswered(row: SQLWrapper, columns: SQL) {
   return sql`select ${columns} from ${message} as v
     where ${chatMessageOf("v", row)} and v.author_visitor_id is not null
       and v.seq > coalesce((
-        select r.seq from ${message} as r where ${chatMessageOf("r", row)}
-        and r.author_visitor_id is null order by r.seq desc limit 1), -1)
+        select r.seq from ${message} as r
+        where r.workspace_id = ${row}.workspace_id and r.conversation_id = ${row}.id
+          and (${isChat(sql`r.kind`)} and r.deleted_at is null and r.author_visitor_id is null
+            or r.kind = 'reopened' and r.author_visitor_id is not null)
+        order by r.seq desc limit 1), -1)
     order by v.seq limit 1`;
 }
 
@@ -394,7 +398,8 @@ export async function waitingByWorkspace(db: Database, operatorId: string) {
 
 /**
  * When each of these conversations that waits for a reply started to wait: the visitor's first
- * message since the team's latest one. The ones that do not wait are left out.
+ * message since the team's latest one, or since they reopened it. The ones that do not wait are left
+ * out.
  */
 export async function waitingSince(tx: Transaction, workspaceId: string, ids: string[]) {
   const waiting = new Map<string, { since: string; assigneeOperatorId: string | null }>();

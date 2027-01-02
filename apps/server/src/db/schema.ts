@@ -490,9 +490,10 @@ export const conversation = pgTable(
     transcriptSentSeq: bigint("transcript_sent_seq", { mode: "bigint" }),
     // A history merge can lower the visitor-wide cursor without undoing reads in this conversation.
     visitorReadSeq: bigint("visitor_read_seq", { mode: "bigint" }).notNull().default(sql`0`),
-    // When the visitor's first chat message since the team's latest one was sent, or null when the
-    // team wrote last. The message_waiting triggers keep it right, so no writer can forget it. A close
-    // or a snooze leaves it, so a query for who waits checks the status and the snooze too.
+    // When the visitor's first chat message since the team's latest one, or since the visitor last
+    // reopened it, was sent. Null when the team wrote last. The message_waiting triggers keep it
+    // right, so no writer can forget it. A close, a reopen by the team or a snooze leaves it, so a
+    // query for who waits checks the status and the snooze too.
     waitingSince: timestamp("waiting_since", { withTimezone: true, precision: 3 }),
     createdAt: createdAt(),
     // Milliseconds, the precision of a JSON date, so a paging cursor can name a row exactly.

@@ -10,7 +10,7 @@ import { giveBack, writeHandoff } from "./bots.ts";
 import { apiKey, conversation, message, operator, visitor, workspaceMember } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { sha256Hex } from "./identity.ts";
-import { countWaiting } from "./inbox-queries.ts";
+import { countWaiting, longWaits, waitingSince } from "./inbox-queries.ts";
 import { deleteMessage, editMessage } from "./message-changes.ts";
 import {
   appendMessage,
@@ -35,6 +35,7 @@ const WRITES_AT_ONCE = 4;
 const databases: TestDatabase[] = [];
 let directory: string;
 let db: Database;
+let workerDb: Database;
 let workspaceId: string;
 let keyId: string;
 
@@ -43,6 +44,7 @@ beforeAll(async () => {
   const database = await createTestDatabase();
   databases.push(database);
   db = database.connect("app").db;
+  workerDb = database.connect("worker").db;
   const owner = database.connect("migrator").db;
   workspaceId = (await createWorkspace(db, "Waits", ["https://app.example.com"])).id;
   await owner.insert(operator).values([
@@ -72,17 +74,18 @@ function randomFrom(seed: number) {
 }
 type Random = ReturnType<typeof randomFrom>;
 
-/** The rule without the column: who wrote the newest chat message, and since when it stands. */
+/** The rule without the column: the first visitor message since a reply or the visitor's reopen. */
 const asReadFromMessages = sql`(
   select date_trunc('milliseconds', v.created_at) from message as v
   where v.workspace_id = c.workspace_id and v.conversation_id = c.id
     and v.kind in ('text', 'image', 'file') and v.deleted_at is null
     and v.author_visitor_id is not null
     and v.seq > coalesce((
-      select r.seq from message as r
+      select max(r.seq) from message as r
       where r.workspace_id = c.workspace_id and r.conversation_id = c.id
-        and r.kind in ('text', 'image', 'file') and r.deleted_at is null
-        and r.author_visitor_id is null order by r.seq desc limit 1), -1)
+        and case when r.kind = 'reopened' then r.author_visitor_id is not null
+          else r.kind in ('text', 'image', 'file') and r.deleted_at is null
+            and r.author_visitor_id is null end), -1)
   order by v.seq limit 1)`;
 
 /** Fails on a conversation whose column differs from its messages, and on a wrong count. */
@@ -282,6 +285,54 @@ describe("conversation.waiting_since", () => {
     }
     expect([...done].sort()).toEqual(names.sort());
   }, 60_000);
+
+  test("a visitor who reopens a closed conversation starts a new wait, and a teammate does not", async () => {
+    const visitorId = randomUUID();
+    const visitorSends = () =>
+      withWorkspace(db, workspaceId, (tx) =>
+        appendMessage(tx, workspaceId, { kind: "visitor", visitorId }, words()),
+      );
+    await withWorkspace(db, workspaceId, (tx) =>
+      tx.insert(visitor).values({ workspaceId, id: visitorId, tokenHash: randomUUID() }),
+    );
+    const { message: thanks } = await visitorSends();
+    const { conversationId } = thanks;
+    const setStatus = (status: "open" | "closed") =>
+      withWorkspace(db, workspaceId, (tx) =>
+        setConversationStatus(tx, workspaceId, conversationId, status, byOperator),
+      );
+    const wait = async () => {
+      const waiting = await withWorkspace(db, workspaceId, (tx) =>
+        waitingSince(tx, workspaceId, [conversationId]),
+      );
+      const alerts = await withWorkspace(workerDb, workspaceId, (tx) =>
+        longWaits(tx, workspaceId, {
+          minutes: 0,
+          since: sql`'-infinity'::timestamptz`,
+          assignees: undefined,
+          limit: 1000,
+        }),
+      );
+      return {
+        since: waiting.get(conversationId)?.since,
+        alertsFor: alerts.find((one) => one.conversationId === conversationId)?.messageId,
+      };
+    };
+    const from = (one: typeof thanks) => ({
+      since: new Date(one.createdAt).toISOString(),
+      alertsFor: one.id,
+    });
+
+    await setStatus("closed");
+    await setStatus("open");
+    expect(await wait()).toEqual(from(thanks));
+
+    await setStatus("closed");
+    const { message: question } = await visitorSends();
+    expect(question.conversationId).toBe(conversationId);
+    await visitorSends();
+    expect(await wait()).toEqual(from(question));
+  });
 
   test("an import fills it from the messages", async () => {
     const store = localStore(directory);
