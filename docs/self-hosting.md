@@ -18,7 +18,7 @@ Email and S3 storage are optional. Dinghy has no license check. New installs sha
 On a new Linux server, run:
 
 ```sh
-git clone -b v0.114.0 https://github.com/dinghy-chat/dinghy.git
+git clone -b v0.115.0 https://github.com/dinghy-chat/dinghy.git
 cd dinghy
 sudo ./install.sh
 ```
@@ -42,7 +42,7 @@ If you ran it with `sudo`, and your user is not in the `docker` group, put `sudo
 This one line does the same on a new server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.114.0/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.115.0/install.sh | sudo bash
 ```
 
 ## Install it by hand
@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.114.0/install
 Use this if you already run Docker. Get the files first, and run every later command in this folder:
 
 ```sh
-git clone -b v0.114.0 https://github.com/dinghy-chat/dinghy.git
+git clone -b v0.115.0 https://github.com/dinghy-chat/dinghy.git
 cd dinghy
 ```
 
@@ -393,13 +393,13 @@ To move to the latest release, run this in the `dinghy` folder:
 sudo ./upgrade.sh
 ```
 
-It shows what each release in between needs from you and asks before it goes on. It downloads the new image before it stops anything, starts the new release, and prints the commands to go back. For a release that is not the latest, add its number, such as `sudo ./upgrade.sh v0.114.0`. It stops and changes nothing if you edited a file that belongs to the release, so put changes to `compose.yaml` in `compose.override.yaml`.
+It shows what each release in between needs from you and asks before it goes on. It downloads the new image before it stops anything, starts the new release, and prints the commands to go back. For a release that is not the latest, add its number, such as `sudo ./upgrade.sh v0.115.0`. It stops and changes nothing if you edited a file that belongs to the release, so put changes to `compose.yaml` in `compose.override.yaml`.
 
 An older release does not have this script. If your folder has no `upgrade.sh`, read [the changelog](../CHANGELOG.md) and upgrade by hand once:
 
 ```sh
 git fetch --tags
-git switch --detach v0.114.0   # the release you want
+git switch --detach v0.115.0   # the release you want
 docker compose up -d --wait
 ```
 
@@ -436,7 +436,7 @@ Messages, conversations and settings changed since that backup are lost, so do i
 Most releases do not change the Postgres major version. If one does, the release notes say so, and Postgres refuses to start on the old data until you run this, so the app cannot come up on an empty database.
 
 ```sh
-git switch --detach v0.114.0   # the release that moved Postgres
+git switch --detach v0.115.0   # the release that moved Postgres
 scripts/upgrade-postgres.sh
 ```
 

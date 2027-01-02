@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.115.0] - 2027-01-02
+
 ### Changed
 
 - Dinghy Cloud excludes its Cloud admin account from PostHog analytics and session replay. The exclusion also applies to dinghy.chat in the same browser.
@@ -1779,7 +1781,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.114.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.115.0...HEAD
+[0.115.0]: https://github.com/dinghy-chat/dinghy/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/dinghy-chat/dinghy/compare/v0.113.0...v0.114.0
 [0.113.0]: https://github.com/dinghy-chat/dinghy/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/dinghy-chat/dinghy/compare/v0.111.0...v0.112.0
