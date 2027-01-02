@@ -594,7 +594,7 @@ export function createApp({
     }
     const webhookManager = createWebhooks({ db, logger, policy: webhooks });
     registerWebhookRoutes(app, { webhooks: webhookManager });
-    registerHandlingRoutes(app, { db, uploads, live });
+    registerHandlingRoutes(app, { db, uploads, live, copyReply: cloud?.copyReply });
     const serverUrl = new URL(baseUrl).origin;
     registerSetupRoutes(app, setup, serverUrl);
     const testVisitors = createTestVisitors({ db, live, rateLimit });
@@ -619,6 +619,7 @@ export function createApp({
         liveVisitors,
         presence,
         visitorPresence,
+        copyReply: cloud?.copyReply,
       },
       campaigns: { campaigns, tracking },
       resourceMetadata: issuer === null ? null : resourceMetadataUrl(issuer),

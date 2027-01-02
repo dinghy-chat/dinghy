@@ -128,6 +128,7 @@
                   "mail_failed",
                   "message_seen",
                   "name_mismatch",
+                  "newer_message",
                   "no_setup",
                   "no_customer",
                   "no_email",
@@ -16793,6 +16794,197 @@
           }
         },
         "operationId": "getWorkspaceConversationDrafts"
+      },
+      "post": {
+        "security": [
+          {
+            "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
+          }
+        ],
+        "summary": "Write a draft, which only an operator can send. API keys only",
+        "description": "It makes a draft whatever the key's reply mode, also while a person handles the conversation. `afterMessageId` is the newest message that the bot read: when the conversation has a newer one that the visitor can see, the draft would answer an old question, and it is refused. `replacesDraftId` is an open draft of the same key, which becomes `replaced`. The new draft keeps its quote. A retry with the same clientId returns the first draft.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "conversationId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                  },
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "afterMessageId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "replacesDraftId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": ["clientId", "body", "afterMessageId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A retry. This is the first draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "$ref": "#/components/schemas/Draft"
+                    }
+                  },
+                  "required": ["draft"]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The draft, which waits for an operator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "draft": {
+                      "$ref": "#/components/schemas/Draft"
+                    }
+                  },
+                  "required": ["draft"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: an operator sent it. People reply instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: no such conversation, no such message in it, or no such draft of this key in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "newer_message: a newer message than afterMessageId. draft_not_waiting: the draft to replace is stale, or was sent, discarded or replaced. change_request_pending: an operator asked to change that draft, so answer the request. bots_paused: an owner or admin paused every bot. conversation_closed: the conversation is closed. client_id_reused: the clientId made a draft in another conversation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postWorkspaceConversationDrafts"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts/{draftId}/send": {

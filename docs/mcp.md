@@ -152,11 +152,17 @@ These routes let an API key's bot answer chats while people stay in control. The
 
 Each key has a `replyMode`. With `send`, a reply goes to the visitor. With `draft`, `POST .../conversations/{conversationId}/messages` answers 202 with `{ draft }` and nothing reaches the visitor: the draft waits under the conversation's last message for an operator. A key in draft mode cannot send an image, which answers 409 `drafts_text_only`. A key made before reply modes existed sends; a new key or connected app drafts unless an owner or admin chooses otherwise.
 
-A draft has `id`, `conversationId`, `apiKeyId`, `authorName`, `clientId`, `body`, `replyToMessageId`, `status`, times, `canAskToChange` and `changeRequest`. `status` is `open`, `stale` (the visitor or an operator wrote after it), `sent`, `discarded` or `replaced` (its key wrote a new one for an [Ask to change](#ask-to-change)). With a session:
+A draft has `id`, `conversationId`, `apiKeyId`, `authorName`, `clientId`, `body`, `replyToMessageId`, `status`, times, `canAskToChange` and `changeRequest`. `status` is `open`, `stale` (the visitor or an operator wrote after it), `sent`, `discarded` or `replaced` (its key wrote a new one, for an [Ask to change](#ask-to-change) or with `replacesDraftId`). With a session:
 
 - `GET .../conversations/{conversationId}/drafts` lists the open and stale drafts, newest first.
 - `POST .../drafts/{draftId}/send`, with an optional `{ "body" }` to edit it, sends it as the operator's own reply, with `via: "draft"`. It answers 201 with the message, and 200 with the same message when it was sent before, by any operator, so the visitor never gets it twice. Sending approves the bot's words, so the bot keeps the conversation. The other drafts that wait become stale.
 - `POST .../drafts/{draftId}/discard` discards it.
+
+With an API key only, `POST .../conversations/{conversationId}/drafts` takes `{ "clientId", "body", "afterMessageId", "replacesDraftId" }` and always makes a draft, whatever the key's reply mode and while a person handles the conversation. It is for a bot that must never send, and a server from before this route answers 404 instead of sending.
+
+- `afterMessageId` is the newest message that the bot read. When the conversation has a newer one that the visitor can see, the route answers 409 `newer_message`: read it, then draft again. A note does not count.
+- `replacesDraftId` is optional: an open draft of the same key, which becomes `replaced`. The new draft keeps its quote. The route answers 409 `draft_not_waiting` when that draft is stale or was sent, discarded or replaced, and `change_request_pending` when an operator asked to change it. Then answer the [request](#ask-to-change) instead.
+- It answers 201 with `{ draft }`, and 200 with the first draft on a retry with the same `clientId`. A `clientId` that made a draft in another conversation answers 409 `client_id_reused`. A message, a conversation or a draft that is not there, or another key's draft, answers 404. Paused bots answer 409 `bots_paused`, and a closed conversation `conversation_closed`.
 
 Keys cannot send or discard drafts. The MCP `list_drafts` tool shows a key the drafts and what became of them.
 

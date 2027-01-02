@@ -1899,6 +1899,154 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Write a draft, which only an operator can send. API keys only
+     * @description It makes a draft whatever the key's reply mode, also while a person handles the conversation. `afterMessageId` is the newest message that the bot read: when the conversation has a newer one that the visitor can see, the draft would answer an old question, and it is refused. `replacesDraftId` is an open draft of the same key, which becomes `replaced`. The new draft keeps its quote. A retry with the same clientId returns the first draft.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workspaceId: string;
+          conversationId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": {
+            clientId: string;
+            body: string;
+            /** Format: uuid */
+            afterMessageId: string;
+            /** Format: uuid */
+            replacesDraftId?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description A retry. This is the first draft */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              draft: components["schemas"]["Draft"];
+            };
+          };
+        };
+        /** @description The draft, which waits for an operator */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              draft: components["schemas"]["Draft"];
+            };
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description forbidden: an operator sent it. People reply instead */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: no such conversation, no such message in it, or no such draft of this key in it */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description newer_message: a newer message than afterMessageId. draft_not_waiting: the draft to replace is stale, or was sent, discarded or replaced. change_request_pending: an operator asked to change that draft, so answer the request. bots_paused: an owner or admin paused every bot. conversation_closed: the conversation is closed. client_id_reused: the clientId made a draft in another conversation */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_large: the body is over 64 KB */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        415: components["responses"]["UnsupportedMediaType"];
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description busy: the workspace is busy. Retry after `retry-after` */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/handoff": {
     parameters: {
       query?: never;
@@ -8097,6 +8245,7 @@ export interface components {
           | "mail_failed"
           | "message_seen"
           | "name_mismatch"
+          | "newer_message"
           | "no_setup"
           | "no_customer"
           | "no_email"

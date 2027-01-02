@@ -5,9 +5,10 @@ import { API_KEY, SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { giveBack, type HandoffInput, setBotsPaused, typingGate, writeHandoff } from "./bots.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { askToChange, cancelChangeRequest } from "./draft-changes.ts";
+import { askToChange, cancelChangeRequest, writeDraft } from "./draft-changes.ts";
 import { ChangeRequestSchema, DraftSchema, discardDraft, listDrafts, sendDraft } from "./drafts.ts";
 import {
+  BOTS_PAUSED,
   CONVERSATION_CLOSED,
   ErrorBody,
   errorAnswer,
@@ -23,7 +24,13 @@ import {
   okContent,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
-import { InboxMessage, KEY_REPLY_REFUSALS, messageView, refusedReply } from "./inbox.ts";
+import {
+  CLIENT_ID_REUSED,
+  InboxMessage,
+  KEY_REPLY_REFUSALS,
+  messageView,
+  refusedReply,
+} from "./inbox.ts";
 import { Body, ChangeInstruction, ClientId, HandoffReason, HandoffSummary } from "./inputs.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
 import {
@@ -41,6 +48,7 @@ import {
   type KeySource,
   WorkspaceClosedError,
 } from "./messages.ts";
+import { type CopyReply, finishCopy } from "./reply-copy.ts";
 import { allowed, NOT_A_MEMBER } from "./team.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -59,6 +67,14 @@ const CHANGE_REQUEST_PENDING = failure(
   "change_request_pending",
   "This draft already waits for a change. Cancel it to ask again.",
 );
+const ANSWER_THE_REQUEST = failure(
+  "change_request_pending",
+  "An operator asked for a change to this draft. Answer it with a reply that carries its changeRequestId.",
+);
+const NEWER_MESSAGE = failure(
+  "newer_message",
+  "The conversation has a newer message than afterMessageId. Read it, then draft again.",
+);
 
 const listDraftsRoute = createRoute({
   method: "get",
@@ -72,6 +88,41 @@ const listDraftsRoute = createRoute({
     ...INVALID,
     200: jsonAnswer("The drafts", z.object({ drafts: z.array(DraftSchema) })),
     ...MEMBER_ERRORS,
+  },
+});
+
+const DraftAnswer = z.object({ draft: DraftSchema });
+
+const writeDraftRoute = createRoute({
+  method: "post",
+  path: `${PREFIX}/{workspaceId}/conversations/{conversationId}/drafts`,
+  security: API_KEY,
+  summary: "Write a draft, which only an operator can send. API keys only",
+  description:
+    "It makes a draft whatever the key's reply mode, also while a person handles the conversation. `afterMessageId` is the newest message that the bot read: when the conversation has a newer one that the visitor can see, the draft would answer an old question, and it is refused. `replacesDraftId` is an open draft of the same key, which becomes `replaced`. The new draft keeps its quote. A retry with the same clientId returns the first draft.",
+  request: {
+    params: conversationParams,
+    body: jsonBody(
+      z.object({
+        clientId: ClientId,
+        body: Body,
+        afterMessageId: z.uuid(),
+        replacesDraftId: z.uuid().optional(),
+      }),
+    ),
+  },
+  responses: {
+    ...KEY_LIMITED,
+    200: jsonAnswer("A retry. This is the first draft", DraftAnswer),
+    201: jsonAnswer("The draft, which waits for an operator", DraftAnswer),
+    ...MEMBER_WRITE_ERRORS,
+    403: errorAnswer("forbidden: an operator sent it. People reply instead"),
+    404: errorAnswer(
+      "not_found: no such conversation, no such message in it, or no such draft of this key in it",
+    ),
+    409: errorAnswer(
+      "newer_message: a newer message than afterMessageId. draft_not_waiting: the draft to replace is stale, or was sent, discarded or replaced. change_request_pending: an operator asked to change that draft, so answer the request. bots_paused: an owner or admin paused every bot. conversation_closed: the conversation is closed. client_id_reused: the clientId made a draft in another conversation",
+    ),
   },
 });
 
@@ -241,6 +292,7 @@ interface HandlingOptions {
   db: Database;
   uploads: Uploads | undefined;
   live: Live;
+  copyReply: CopyReply | undefined;
 }
 
 /** Sets a typing notice for the visitor, and for operators. */
@@ -269,7 +321,7 @@ export async function setTyping(
  * clients wake after the commit.
  */
 export async function handOff(
-  { db, uploads, live }: HandlingOptions,
+  { db, uploads, live, copyReply }: HandlingOptions,
   workspaceId: string,
   actor: KeyActor,
   conversationId: string,
@@ -277,10 +329,21 @@ export async function handOff(
   source?: KeySource,
 ) {
   const key = { apiKeyId: actor.apiKeyId, source };
+  const copy =
+    input.visitorMessage === undefined
+      ? null
+      : ((await copyReply?.(workspaceId, conversationId, undefined)) ?? null);
   const outcome = await catchClosed(
     catchConversationClosed(
-      withWorkspace(db, workspaceId, (tx) =>
-        writeHandoff(tx, workspaceId, key, conversationId, input),
+      finishCopy(copy, () =>
+        withWorkspace(db, workspaceId, async (tx) => {
+          await copy?.lock(tx);
+          const written = await writeHandoff(tx, workspaceId, key, conversationId, input);
+          if (written.kind === "handed_off" && written.visitorMessage?.status === "sent") {
+            await copy?.apply(tx, written.visitorMessage.message);
+          }
+          return written;
+        }),
       ),
     ),
   );
@@ -307,7 +370,7 @@ export async function handOff(
 }
 
 export function registerHandlingRoutes(app: App, options: HandlingOptions): void {
-  const { db, uploads, live } = options;
+  const { db, uploads, live, copyReply } = options;
   app.openapi(listDraftsRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { conversationId } = c.req.valid("param");
@@ -320,23 +383,56 @@ export function registerHandlingRoutes(app: App, options: HandlingOptions): void
     return c.json({ drafts }, 200);
   });
 
+  app.openapi(writeDraftRoute, async (c) => {
+    const id = c.get("memberWorkspaceId");
+    const actor = c.get("actor");
+    if (actor.kind !== "key") return c.json(KEYS_ONLY, 403);
+    const { conversationId } = c.req.valid("param");
+    const outcome = await catchClosed(
+      catchConversationClosed(
+        withWorkspace(db, id, (tx) =>
+          writeDraft(tx, id, actor.apiKeyId, conversationId, c.req.valid("json")),
+        ),
+      ),
+    );
+    if (outcome instanceof WorkspaceClosedError) {
+      const refused = closedFailure(outcome.access);
+      return c.json(refused.body, refused.status);
+    }
+    if (outcome === "missing") return c.json(NOT_FOUND, 404);
+    if (outcome === "client_id_reused") return c.json(CLIENT_ID_REUSED, 409);
+    if (outcome === "bots_paused") return c.json(BOTS_PAUSED, 409);
+    if (outcome === "newer_message") return c.json(NEWER_MESSAGE, 409);
+    if (outcome === "not_waiting") return c.json(DRAFT_NOT_WAITING, 409);
+    if (outcome === "pending") return c.json(ANSWER_THE_REQUEST, 409);
+    if (!("drafted" in outcome)) return c.json(CONVERSATION_CLOSED, 409);
+    const { draft, created } = outcome.drafted;
+    if (created) live.wake(id, OPERATORS);
+    return c.json({ draft }, created ? 201 : 200);
+  });
+
   app.openapi(sendDraftRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { conversationId, draftId } = c.req.valid("param");
     const author = { kind: "operator" as const, operatorId: c.get("operatorId"), conversationId };
+    const copy = (await copyReply?.(id, conversationId, undefined)) ?? null;
     const outcome = await catchClosed(
       catchConversationClosed(
-        withWorkspace(db, id, async (tx) => {
-          const sent = await sendDraft(tx, id, author, draftId, c.req.valid("json").body);
-          if (sent.kind !== "sent") return sent;
-          const names = await authorNames(tx, id, [sent.message]);
-          const found = await conversationVisitor(tx, id, conversationId);
-          return {
-            ...sent,
-            view: messageView(uploads, id, names, sent.message),
-            visitorId: found?.id,
-          };
-        }),
+        finishCopy(copy, () =>
+          withWorkspace(db, id, async (tx) => {
+            await copy?.lock(tx);
+            const sent = await sendDraft(tx, id, author, draftId, c.req.valid("json").body);
+            if (sent.kind !== "sent") return sent;
+            if (sent.created) await copy?.apply(tx, sent.message);
+            const names = await authorNames(tx, id, [sent.message]);
+            const found = await conversationVisitor(tx, id, conversationId);
+            return {
+              ...sent,
+              view: messageView(uploads, id, names, sent.message),
+              visitorId: found?.id,
+            };
+          }),
+        ),
       ),
     );
     if (outcome instanceof WorkspaceClosedError) {

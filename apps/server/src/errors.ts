@@ -118,6 +118,7 @@ export const ERROR_CODES = [
   "mail_failed",
   "message_seen",
   "name_mismatch",
+  "newer_message",
   "no_setup",
   "no_customer",
   "no_email",

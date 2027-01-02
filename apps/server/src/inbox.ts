@@ -142,9 +142,9 @@ const CHANGE_REQUEST_CLOSED = failure(
   "change_request_closed",
   "This change request no longer waits: it was answered or cancelled, or the visitor wrote again.",
 );
-const CLIENT_ID_REUSED = failure(
+export const CLIENT_ID_REUSED = failure(
   "client_id_reused",
-  "This clientId already made another draft. Answer the change request with a new clientId.",
+  "This clientId already made another draft. Use a new clientId.",
 );
 const CHANGE_REQUEST_KEYS_ONLY = failure(
   "invalid_request",

@@ -56,7 +56,7 @@ export const DraftSchema = z
     replyToMessageId: z.string().nullable(),
     // `open` waits for an operator. `stale` waits too, but the visitor wrote or an operator
     // replied publicly after it. `sent` and `discarded` are an operator's decision. `replaced`
-    // means its key rewrote it at an operator's request.
+    // means its key rewrote it, at an operator's request or on its own.
     status: z.enum(DRAFT_STATUSES),
     createdAt: z.string(),
     staleAt: z.string().nullable(),
