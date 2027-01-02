@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.117.0] - 2027-01-02
+
 ### Added
 
 - `POST .../conversations/{conversationId}/drafts` lets an API key write a draft that only an operator can send, whatever the key's reply mode. It answers 409 `newer_message` when the conversation has a newer message than the bot read, and `replacesDraftId` replaces the key's own open draft.
@@ -1797,7 +1799,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.116.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.117.0...HEAD
+[0.117.0]: https://github.com/dinghy-chat/dinghy/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/dinghy-chat/dinghy/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/dinghy-chat/dinghy/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/dinghy-chat/dinghy/compare/v0.113.0...v0.114.0
