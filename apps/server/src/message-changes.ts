@@ -335,9 +335,10 @@ export async function editMessage(
   change: { body: string; mentions?: string[] | undefined },
   lockCopy?: () => Promise<void>,
 ): Promise<EditOutcome> {
+  // A copy from the other side takes these locks before it writes to the visitor's row.
+  await lockCopy?.();
   const reader = await conversationVisitor(tx, workspaceId, conversationId, "no key update");
   if (reader === undefined) return { kind: "missing" };
-  await lockCopy?.();
   const seq = await nextSeq(tx, workspaceId);
   const line = await lockChatLine(tx, workspaceId, conversationId, messageId);
   if (line === undefined || line.deletedAt !== null) return { kind: "missing" };
@@ -419,9 +420,10 @@ export async function deleteMessage(
   by: { operatorId: string; mayDeleteAnyone: boolean },
   lockCopy?: () => Promise<void>,
 ): Promise<DeleteOutcome> {
+  // A copy from the other side takes these locks before it writes to the visitor's row.
+  await lockCopy?.();
   const reader = await conversationVisitor(tx, workspaceId, conversationId, "no key update");
   if (reader === undefined) return { kind: "missing" };
-  await lockCopy?.();
   const seq = await nextSeq(tx, workspaceId);
   const line = await lockChatLine(tx, workspaceId, conversationId, messageId);
   if (line === undefined) return { kind: "missing" };

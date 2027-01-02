@@ -801,6 +801,22 @@ describe("copies between the two sides", () => {
     expect(await copyOf()).toMatchObject({ body: null, deletedAt: expect.any(Date) });
   });
 
+  test("an edit and a reply from the other side both go when they cross", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const chat = link.customerConversationId;
+    const sent = await reply(early, acme.cookie, acme.workspaceId, chat, "Helo");
+    const { id } = (await sent.json()) as { id: string };
+    const line = inWorkspace(acme.workspaceId, `/conversations/${chat}/messages/${id}`);
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => i).flatMap((i) => [
+        request(early, "PATCH", line, { cookie: acme.cookie, body: { body: `Hello ${i}` } }),
+        reply(early, julien.cookie, dinghy.id, link.founderConversationId, `Julien ${i}`),
+      ]),
+    );
+    expect(answers.map((one) => one.status)).toEqual(answers.map((_, i) => (i % 2 ? 201 : 200)));
+  });
+
   test("an image stays when the reply's commit is lost, since the reply may have committed", async () => {
     let loseCommit = false;
     // Postgres commits the reply, and the connection drops before its answer arrives.
@@ -1584,7 +1600,8 @@ describe("the account behind a chat with Dinghy's team", () => {
       .where(eq(workspace.id, ids[2] ?? ""));
     const { status, body } = await read(await chatFrom(bo.id));
     expect(status).toBe(200);
-    const { workspaces } = body as { workspaces: { name: string; role: string }[] };
+    const { workspaces } = body as { workspaces: { id: string; name: string; role: string }[] };
+    expect(workspaces.map((one) => one.id)).toEqual(ids.slice(0, 2).toSorted());
     expect(workspaces.map((one) => [one.name, one.role]).sort()).toEqual([
       ["First", "owner"],
       ["Second", "member"],

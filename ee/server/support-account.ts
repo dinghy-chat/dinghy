@@ -68,6 +68,10 @@ interface SupportAccountOptions {
   now: () => Date;
 }
 
+/** One order for every read, so a caller can tell whether the account changed. */
+const byId = (one: { workspaceId: string }, other: { workspaceId: string }) =>
+  one.workspaceId < other.workspaceId ? -1 : 1;
+
 /**
  * Who a chat in Dinghy's own workspace is with: the customer's workspaces, with no amounts, cards or
  * chats. It reads other workspaces, so it answers a single key that the server's settings name, and
@@ -127,7 +131,7 @@ export function registerSupportAccount(
           : await operatorWorkspaces(db, operatorId);
     const workspaces: AccountWorkspace[] = [];
     // Row-level security shows one workspace at a time, and an operator has few.
-    for (const { workspaceId, role } of found) {
+    for (const { workspaceId, role } of found.toSorted(byId)) {
       const one = await account(workspaceId, role);
       if (one !== undefined) workspaces.push(one);
     }
