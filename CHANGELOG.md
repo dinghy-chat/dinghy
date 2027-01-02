@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.116.0] - 2027-01-02
+
 ### Changed
 
 - The **New** label in **What's new** is green. It was red, which looked like an error and was hard to read in dark mode.
@@ -1785,7 +1787,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.115.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.116.0...HEAD
+[0.116.0]: https://github.com/dinghy-chat/dinghy/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/dinghy-chat/dinghy/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/dinghy-chat/dinghy/compare/v0.113.0...v0.114.0
 [0.113.0]: https://github.com/dinghy-chat/dinghy/compare/v0.112.0...v0.113.0
