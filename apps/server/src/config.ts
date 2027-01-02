@@ -130,6 +130,9 @@ const schema = z.object({
     .email()
     .transform((email) => email.toLowerCase())
     .optional(),
+  // Cloud only. The ID of the one API key of the welcome workspace that may read which workspaces a
+  // customer has, and their plans. Off unless set.
+  CLOUD_SUPPORT_API_KEY_ID: z.uuid().optional(),
   // Cloud only. Admin notices about signups and billing go to this Telegram bot's group. Off unless
   // both are set. Each topic is a thread ID in the group, and unset posts to its General topic.
   TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),

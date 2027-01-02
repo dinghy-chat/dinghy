@@ -19,6 +19,7 @@ import {
   draftChangeRequest,
   draftReply,
   event,
+  message,
   webhook,
   webhookDelivery,
   workspace,
@@ -596,5 +597,140 @@ describe("turning draft rewrites off and on", () => {
     // A change to anything else leaves the drafts as they are.
     await asOperator(app, boss.cookie, "PATCH", keyPath, { replyMode: "draft" });
     expect(await changed()).toBe(2);
+  });
+});
+
+describe("a draft that a key writes as one", () => {
+  const draftIt = (token: string, conversationId: string, input: Record<string, unknown>) =>
+    withKey(app, token, "POST", inChat(conversationId, "/drafts"), {
+      clientId: randomUUID(),
+      body: "It ships today.",
+      ...input,
+    });
+  const madeBy = async (response: Response) => {
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { draft: Draft }).draft;
+  };
+  const refusal = async (response: Response) => [response.status, await errorCode(response)];
+
+  test("is never sent, also by a key that sends directly while a person handles the chat", async () => {
+    await setReplyMode(owner, writer.id, "send");
+    const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
+    await owner
+      .update(conversation)
+      .set({ humanSince: new Date() })
+      .where(eq(conversation.id, chat.conversationId));
+    const clientId = randomUUID();
+    const input = { clientId, afterMessageId: chat.first.id };
+    const draft = await madeBy(await draftIt(writer.token, chat.conversationId, input));
+    expect(draft).toMatchObject({ status: "open", body: "It ships today.", apiKeyId: writer.id });
+    const retried = await draftIt(writer.token, chat.conversationId, { ...input, body: "Other." });
+    expect(retried.status).toBe(200);
+    expect(((await retried.json()) as { draft: Draft }).draft).toEqual(draft);
+    expect(await listed(chat.conversationId)).toHaveLength(1);
+    const messages = await owner
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, chat.conversationId));
+    expect(messages).toHaveLength(1);
+  });
+
+  test("is refused after a newer message from the visitor or the team, but not after a note", async () => {
+    const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
+    const say = (body: string, note?: boolean) =>
+      asOperator(app, boss.cookie, "POST", inChat(chat.conversationId, "/messages"), {
+        clientId: randomUUID(),
+        body,
+        note,
+      });
+    expect((await say("They paid twice.", true)).status).toBe(201);
+    await madeBy(
+      await draftIt(writer.token, chat.conversationId, { afterMessageId: chat.first.id }),
+    );
+    const second = await visitorSays(app, space.publicKey, chat.token, "Order 42.");
+    const late = await draftIt(writer.token, chat.conversationId, {
+      afterMessageId: chat.first.id,
+    });
+    expect(await refusal(late)).toEqual([409, "newer_message"]);
+    await madeBy(await draftIt(writer.token, chat.conversationId, { afterMessageId: second.id }));
+    expect((await say("On its way.")).status).toBe(201);
+    const answered = await draftIt(writer.token, chat.conversationId, {
+      afterMessageId: second.id,
+    });
+    expect(await refusal(answered)).toEqual([409, "newer_message"]);
+  });
+
+  test("replaces the key's own open draft and keeps its quote", async () => {
+    const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
+    const after = { afterMessageId: chat.first.id };
+    const made = await withKey(
+      app,
+      writer.token,
+      "POST",
+      inChat(chat.conversationId, "/messages"),
+      {
+        clientId: randomUUID(),
+        body: "It ships tomorrow.",
+        replyToMessageId: chat.first.id,
+      },
+    );
+    const { draft: first } = (await made.json()) as { draft: Draft };
+    const replace = { ...after, replacesDraftId: first.id };
+    const crossed = await draftIt(other.token, chat.conversationId, replace);
+    expect(await refusal(crossed)).toEqual([404, "not_found"]);
+    const second = await madeBy(await draftIt(writer.token, chat.conversationId, replace));
+    expect(second.replyToMessageId).toBe(chat.first.id);
+    expect((await listed(chat.conversationId)).map((one) => one.id)).toEqual([second.id]);
+    const [old] = await owner.select().from(draftReply).where(eq(draftReply.id, first.id));
+    expect(old?.resolved).toBe("replaced");
+    const again = await draftIt(writer.token, chat.conversationId, replace);
+    expect(await refusal(again)).toEqual([409, "draft_not_waiting"]);
+  });
+
+  test("does not replace a draft that a change request waits on, or a stale one", async () => {
+    const chat = await asked();
+    const replace = { afterMessageId: chat.first.id, replacesDraftId: chat.draft.id };
+    const waiting = await draftIt(writer.token, chat.conversationId, replace);
+    expect(await refusal(waiting)).toEqual([409, "change_request_pending"]);
+    expect((await changeRequestRow(chat.changeRequest.id))?.status).toBe("pending");
+    const next = await visitorSays(app, space.publicKey, chat.token, "Order 42.");
+    const stale = await draftIt(writer.token, chat.conversationId, {
+      ...replace,
+      afterMessageId: next.id,
+    });
+    expect(await refusal(stale)).toEqual([409, "draft_not_waiting"]);
+  });
+
+  test("is refused in a closed chat, while bots are paused, and for a message of another chat", async () => {
+    const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
+    const elsewhere = await visitorStarts(app, space.publicKey, "Hello?");
+    const input = { afterMessageId: chat.first.id };
+    const crossed = await draftIt(writer.token, elsewhere.conversationId, input);
+    expect(await refusal(crossed)).toEqual([404, "not_found"]);
+    const paused = { botsPausedAt: new Date() };
+    await owner.update(workspace).set(paused).where(eq(workspace.id, space.id));
+    const whilePaused = await draftIt(writer.token, chat.conversationId, input);
+    expect(await refusal(whilePaused)).toEqual([409, "bots_paused"]);
+    await owner.update(workspace).set({ botsPausedAt: null }).where(eq(workspace.id, space.id));
+    const clientId = randomUUID();
+    await madeBy(await draftIt(writer.token, chat.conversationId, { ...input, clientId }));
+    const reused = await draftIt(writer.token, elsewhere.conversationId, {
+      clientId,
+      afterMessageId: elsewhere.first.id,
+    });
+    expect(await refusal(reused)).toEqual([409, "client_id_reused"]);
+    await asOperator(app, boss.cookie, "PATCH", inChat(chat.conversationId, ""), {
+      status: "closed",
+    });
+    const closed = await draftIt(writer.token, chat.conversationId, input);
+    expect(await refusal(closed)).toEqual([409, "conversation_closed"]);
+    const byPerson = await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      inChat(chat.conversationId, "/drafts"),
+      { clientId: randomUUID(), body: "Hi.", ...input },
+    );
+    expect(byPerson.status).toBe(403);
   });
 });

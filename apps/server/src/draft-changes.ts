@@ -1,5 +1,11 @@
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { type ChangeRequestedPayload, draftChangeRequest, draftReply, event } from "./db/schema.ts";
+import { and, eq, gt, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  type ChangeRequestedPayload,
+  draftChangeRequest,
+  draftReply,
+  event,
+  message,
+} from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
 import {
   type ChangeRequestView,
@@ -11,8 +17,10 @@ import {
   ofDraft,
 } from "./drafts.ts";
 import {
+  ConversationClosedError,
   conversationIsOpen,
   InvalidReplyToError,
+  isChat,
   lockWorkspace,
   nextSeq,
   recordConversationChange,
@@ -175,8 +183,7 @@ export type ChangeAnswer =
   | "change_request_closed"
   | "client_id_reused";
 
-interface AnswerInput {
-  changeRequestId: string;
+interface DraftInput {
   clientId: string;
   body: string;
   replyToMessageId?: string | undefined;
@@ -193,7 +200,7 @@ export async function answerChangeRequest(
   workspaceId: string,
   apiKeyId: string,
   conversationId: string,
-  input: AnswerInput,
+  input: DraftInput & { changeRequestId: string },
 ): Promise<ChangeAnswer> {
   const { botsPaused } = await lockWorkspace(tx, workspaceId);
   const [request] = await changeRequestsWhere(
@@ -213,16 +220,96 @@ export async function answerChangeRequest(
   // Every cancel ends a request when its draft stops waiting, so a pending one has an open draft.
   const old = await lockDraft(tx, workspaceId, conversationId, request.draftId);
   if (request.status !== "pending" || old === undefined) return "change_request_closed";
-  const made = await newDraft(tx, workspaceId, { apiKeyId, conversationId }, input, old);
-  await tx
-    .update(draftReply)
-    .set({ resolved: "replaced", resolvedAt: sql`now()` })
-    .where(ofDraft(workspaceId, request.draftId));
+  const key = { apiKeyId, conversationId };
+  const made = await replaceDraft(tx, workspaceId, key, input, { ...old, id: request.draftId });
   await tx
     .update(draftChangeRequest)
     .set({ status: "fulfilled", resolvedAt: sql`now()`, replacementDraftId: made.draft.id })
     .where(ofRequest(workspaceId, request.id));
   return { drafted: made };
+}
+
+/** What a key's own draft came to: the draft, or why there is none. */
+type WrittenDraft =
+  | { drafted: { draft: DraftView; created: boolean } }
+  | "missing"
+  | "client_id_reused"
+  | "bots_paused"
+  | "newer_message"
+  | "not_waiting"
+  /** An operator asked for a change to the draft to replace. */
+  | "pending";
+
+/**
+ * A key writes a draft, whatever its reply mode, for the conversation as it was at `afterMessageId`.
+ * The checks run under the workspace row lock that each message takes, so none comes in between. A
+ * retry with the same clientId returns the first draft. Throws ConversationClosedError, as a reply
+ * does, when the conversation is closed.
+ */
+export async function writeDraft(
+  tx: Transaction,
+  workspaceId: string,
+  apiKeyId: string,
+  conversationId: string,
+  input: {
+    clientId: string;
+    body: string;
+    afterMessageId: string;
+    replacesDraftId?: string | undefined;
+  },
+): Promise<WrittenDraft> {
+  const { botsPaused } = await lockWorkspace(tx, workspaceId);
+  const earlier = await findDraft(tx, workspaceId, apiKeyId, input.clientId);
+  if (earlier !== undefined) {
+    if (earlier.conversationId !== conversationId) return "client_id_reused";
+    return { drafted: { draft: earlier, created: false } };
+  }
+  const inConversation = and(
+    eq(message.workspaceId, workspaceId),
+    eq(message.conversationId, conversationId),
+  );
+  const [read] = await tx
+    .select({ seq: message.seq })
+    .from(message)
+    .where(and(inConversation, eq(message.id, input.afterMessageId)));
+  if (read === undefined) return "missing";
+  if (botsPaused) return "bots_paused";
+  if (!(await conversationIsOpen(tx, workspaceId, conversationId))) {
+    throw new ConversationClosedError();
+  }
+  const [newer] = await tx
+    .select({ id: message.id })
+    .from(message)
+    .where(and(inConversation, gt(message.seq, read.seq), isChat(), isNull(message.deletedAt)))
+    .limit(1);
+  if (newer !== undefined) return "newer_message";
+  const { replacesDraftId } = input;
+  if (replacesDraftId === undefined) {
+    return { drafted: await createDraft(tx, workspaceId, apiKeyId, conversationId, input) };
+  }
+  const locked = await lockDraft(tx, workspaceId, conversationId, replacesDraftId);
+  const old = (await findDrafts(tx, workspaceId, [replacesDraftId])).get(replacesDraftId);
+  if (locked === undefined || old?.apiKeyId !== apiKeyId) return "missing";
+  if (old.status !== "open") return "not_waiting";
+  if (old.changeRequest !== null) return "pending";
+  const key = { apiKeyId, conversationId };
+  return { drafted: await replaceDraft(tx, workspaceId, key, input, old) };
+}
+
+/** Writes the key's new draft and resolves the old one, which it replaces. */
+async function replaceDraft(
+  tx: Transaction,
+  workspaceId: string,
+  key: { apiKeyId: string; conversationId: string },
+  input: DraftInput,
+  old: { id: string; replyToMessageId: string | null },
+) {
+  const made = await newDraft(tx, workspaceId, key, input, old);
+  await tx
+    .update(draftReply)
+    .set({ resolved: "replaced", resolvedAt: sql`now()` })
+    .where(ofDraft(workspaceId, old.id));
+  return made;
 }
 
 /**
@@ -233,7 +320,7 @@ function newDraft(
   tx: Transaction,
   workspaceId: string,
   key: { apiKeyId: string; conversationId: string },
-  input: AnswerInput,
+  input: DraftInput,
   old: { replyToMessageId: string | null },
 ) {
   const write = (replyToMessageId: string | undefined) =>

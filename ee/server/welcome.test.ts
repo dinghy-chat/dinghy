@@ -41,7 +41,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.
 import { noise } from "../../apps/server/test/images.ts";
 import { setReplyMode } from "../../apps/server/test/keys.ts";
 import { signedInOperator } from "../../apps/server/test/operators.ts";
-import { callTool, ORIGIN } from "../../apps/server/test/requests.ts";
+import { callTool, ORIGIN, withKey } from "../../apps/server/test/requests.ts";
 import { cloudProblem } from "./index.ts";
 import { startFakeStripe } from "./test/fake-stripe.ts";
 import { cloudRequests } from "./test/requests.ts";
@@ -544,6 +544,56 @@ describe("copies between the two sides", () => {
     const founderMessages = await messagesIn(dinghy.id, link.founderConversationId);
     expect(founderMessages.at(-1)).toMatchObject({ body: "From a script" });
     expect(founderMessages.at(-1)?.authorVisitorId).not.toBeNull();
+  });
+
+  /** A draft that a key of Dinghy's own workspace wrote in the customer's welcome chat. */
+  async function draftFor(founderChat: string, body: string) {
+    const made = await request(early, "POST", inWorkspace(dinghy.id, "/api-keys"), {
+      cookie: julien.cookie,
+      body: { name: "Support drafts" },
+    });
+    const { token } = (await made.json()) as { token: string };
+    const drafted = await withKey(
+      early,
+      token,
+      "POST",
+      inWorkspace(dinghy.id, `/conversations/${founderChat}/messages`),
+      { clientId: randomUUID(), body },
+    );
+    expect(drafted.status).toBe(202);
+    return ((await drafted.json()) as { draft: { id: string } }).draft.id;
+  }
+
+  const sendDraft = (founderChat: string, draftId: string, body?: string) =>
+    request(
+      early,
+      "POST",
+      inWorkspace(dinghy.id, `/conversations/${founderChat}/drafts/${draftId}/send`),
+      { cookie: julien.cookie, body: { body } },
+    );
+
+  test.each([
+    ["as the key wrote it", undefined, "Open Settings."],
+    ["edited", "Open Settings > Sites.", "Open Settings > Sites."],
+  ])("a draft sent %s is copied once, also when it is sent again", async (_how, edit, body) => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const founderChat = link.founderConversationId;
+    const draftId = await draftFor(founderChat, "Open Settings.");
+    // A draft alone reaches nobody.
+    expect(await messagesIn(acme.workspaceId, link.customerConversationId)).toHaveLength(1);
+    const sent = await sendDraft(founderChat, draftId, edit);
+    expect(sent.status).toBe(201);
+    expect(await sent.json()).toMatchObject({ body, via: "draft" });
+    expect((await sendDraft(founderChat, draftId, edit)).status).toBe(200);
+
+    const founderMessages = await messagesIn(dinghy.id, founderChat);
+    expect(founderMessages).toHaveLength(2);
+    expect(founderMessages[1]).toMatchObject({ body, authorOperatorId: julien.id });
+    const customerMessages = await messagesIn(acme.workspaceId, link.customerConversationId);
+    expect(customerMessages).toHaveLength(2);
+    expect(customerMessages[1]?.body).toBe(body);
+    expect(customerMessages[1]?.authorVisitorId).not.toBeNull();
   });
 
   async function copiedAttachment(workspaceId: string, messageId: string | undefined) {
@@ -1332,5 +1382,136 @@ describe("the chat with Dinghy's team in the app", () => {
     } finally {
       await allow([PUBLIC_URL]);
     }
+  });
+});
+
+describe("the account behind a chat with Dinghy's team", () => {
+  /** A server whose settings name a new key of Dinghy's workspace, and another key of it. */
+  async function supportServer() {
+    const newKey = async (workspaceId: string, cookie: string) => {
+      const made = await request(early, "POST", inWorkspace(workspaceId, "/api-keys"), {
+        cookie,
+        body: { name: "Support drafts" },
+      });
+      return (await made.json()) as { id: string; token: string };
+    };
+    const key = await newKey(dinghy.id, julien.cookie);
+    const server = createApp({
+      ...shared,
+      cloud: { welcome: settings, supportApiKeyId: key.id, billing: stripe.billing },
+    });
+    const read = async (chatId: string, token = key.token, workspaceId = dinghy.id) => {
+      const path = inWorkspace(workspaceId, `/conversations/${chatId}/support-account`);
+      const response = await withKey(server, token, "GET", path);
+      return { status: response.status, body: await response.json() };
+    };
+    return { server, read, newKey };
+  }
+
+  const turnOn = (workspaceId: string) =>
+    owner
+      .update(workspace)
+      .set({ active: true, waitingSince: null })
+      .where(eq(workspace.id, workspaceId));
+
+  /** A chat in Dinghy's workspace, from a visitor with this user ID, or from a browser. */
+  async function chatFrom(userId: string | null) {
+    const [guest] = await owner
+      .insert(visitor)
+      .values({
+        workspaceId: dinghy.id,
+        ...(userId === null ? { tokenHash: randomUUID() } : { userId }),
+      })
+      .returning({ id: visitor.id });
+    const visitorId = guest?.id ?? "";
+    const [chat] = await owner
+      .insert(conversation)
+      .values({ workspaceId: dinghy.id, visitorId })
+      .returning({ id: conversation.id });
+    return chat?.id ?? "";
+  }
+
+  test("a welcome chat names its one workspace, with the plan and the trial's end", async () => {
+    const { read } = await supportServer();
+    const acme = await signUp(early, "Acme");
+    const trialEndsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    await owner.insert(subscription).values({
+      workspaceId: acme.workspaceId,
+      stripeCustomerId: `cus_${randomUUID()}`,
+      plan: "plus",
+      status: "trialing",
+      activatedAt: new Date(),
+      trialEndsAt,
+    });
+    await turnOn(acme.workspaceId);
+    const link = await linkOf(acme.workspaceId);
+    expect(await read(link.founderConversationId)).toEqual({
+      status: 200,
+      body: {
+        workspaces: [
+          {
+            id: acme.workspaceId,
+            name: "Acme",
+            plan: "plus",
+            billing: "trial",
+            trialEndsAt: trialEndsAt.toISOString(),
+            role: null,
+          },
+        ],
+      },
+    });
+  });
+
+  test("a signed-in operator's chat names all of their workspaces, and no deleted one", async () => {
+    const { read } = await supportServer();
+    const bo = await signedInOperator({ app: early, auth, owner, name: "Bo" });
+    const ids: string[] = [];
+    for (const [name, role] of [
+      ["First", "owner"],
+      ["Second", "member"],
+      ["Gone", "owner"],
+    ] as const) {
+      const made = await createWorkspace(db, name, []);
+      ids.push(made.id);
+      await owner.insert(workspaceMember).values({ workspaceId: made.id, operatorId: bo.id, role });
+    }
+    await owner
+      .update(workspace)
+      .set({ deletedAt: new Date() })
+      .where(eq(workspace.id, ids[2] ?? ""));
+    const { status, body } = await read(await chatFrom(bo.id));
+    expect(status).toBe(200);
+    const { workspaces } = body as { workspaces: { name: string; role: string }[] };
+    expect(workspaces.map((one) => [one.name, one.role]).sort()).toEqual([
+      ["First", "owner"],
+      ["Second", "member"],
+    ]);
+  });
+
+  test("a visitor who is not signed in to the app has none", async () => {
+    const { read } = await supportServer();
+    for (const userId of [null, `customer-${randomUUID()}`]) {
+      const chat = await chatFrom(userId);
+      expect(await read(chat)).toEqual({ status: 200, body: { workspaces: [] } });
+    }
+  });
+
+  test("only the key in the settings reads it, and only in Dinghy's workspace", async () => {
+    const { server, read, newKey } = await supportServer();
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const second = await newKey(dinghy.id, julien.cookie);
+    const theirs = await newKey(acme.workspaceId, acme.cookie);
+    await turnOn(acme.workspaceId);
+    const chat = link.founderConversationId;
+    expect((await read(chat, second.token)).status).toBe(404);
+    expect((await read(chat, theirs.token)).status).toBe(404);
+    const own = await read(link.customerConversationId, theirs.token, acme.workspaceId);
+    expect(own.status).toBe(404);
+    expect((await read(link.customerConversationId)).status).toBe(404);
+    const path = inWorkspace(dinghy.id, `/conversations/${chat}/support-account`);
+    expect((await request(server, "GET", path, { cookie: julien.cookie })).status).toBe(404);
+    // Without the setting there is no such route.
+    expect((await request(early, "GET", path, { cookie: julien.cookie })).status).toBe(404);
   });
 });

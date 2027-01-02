@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { SignJWT } from "jose";
 import { pino } from "pino";
@@ -3014,6 +3014,48 @@ const ATTACKS: Record<string, Attack> = {
         .where(eq(draftChangeRequest.id, request));
       expect(row?.status).toBe("pending");
     },
+  "POST /v1/operator/workspaces/:workspaceId/conversations/:conversationId/drafts": async ({
+    withKey,
+    a,
+    b,
+    one,
+    other,
+    keyA,
+    keyB,
+  }) => {
+    const newestIn = async (conversationId: string) => {
+      const [newest] = await owner
+        .select({ id: message.id })
+        .from(message)
+        .where(eq(message.conversationId, conversationId))
+        .orderBy(desc(message.seq))
+        .limit(1);
+      return newest?.id;
+    };
+    const afterMessageId = await newestIn(other.conversationId);
+    const body = { clientId: randomUUID(), body: "crossed draft", afterMessageId };
+    for (const [id, chat] of [
+      [a.id, other],
+      [b.id, other],
+      [a.id, one],
+    ] as const) {
+      const path = inWorkspace(id, `/conversations/${chat.conversationId}/drafts`);
+      expect((await withKey(keyA.token, "POST", path, body)).status).toBe(404);
+    }
+    // Another workspace's draft cannot be replaced.
+    const theirs = await draftIn(b.id, other.conversationId, keyB.id);
+    const own = inWorkspace(a.id, `/conversations/${one.conversationId}/drafts`);
+    const replace = {
+      ...body,
+      afterMessageId: await newestIn(one.conversationId),
+      replacesDraftId: theirs,
+    };
+    expect((await withKey(keyA.token, "POST", own, replace)).status).toBe(404);
+    const made = await owner.select().from(draftReply).where(eq(draftReply.body, "crossed draft"));
+    expect(made).toEqual([]);
+    const [kept] = await owner.select().from(draftReply).where(eq(draftReply.id, theirs));
+    expect(kept?.resolved).toBeNull();
+  },
   "POST /v1/operator/workspaces/:workspaceId/conversations/:conversationId/handoff": async ({
     withKey,
     a,

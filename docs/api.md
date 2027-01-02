@@ -30,7 +30,7 @@ For a single conversation, append these paths to `/v1/operator/workspaces/{works
 - [`GET /messages`](#read-message-history) for history, [`POST /messages`](#sending-without-duplicates) for a reply or [private note](#notes), [`POST /uploads`](#images-and-files) for a file
 - [`PATCH /messages/{messageId}` and `DELETE /messages/{messageId}`](#quotes-edits-and-deletes)
 - [`PUT /labels/{labelId}` and `DELETE /labels/{labelId}`](#labels)
-- [`GET /drafts`](mcp.md#reply-modes-and-drafts), [`POST /drafts/{draftId}/change-requests`](mcp.md#ask-to-change) and [`POST /handoff`](mcp.md#handoff)
+- [`GET /drafts` and `POST /drafts`](mcp.md#reply-modes-and-drafts), [`POST /drafts/{draftId}/change-requests`](mcp.md#ask-to-change) and [`POST /handoff`](mcp.md#handoff)
 
 ### Workspace methods
 
@@ -90,6 +90,7 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 409 | `campaign_key_taken`, `campaign_ended`, `campaign_not_live`, `campaign_live`, `campaign_sent` | For a [campaign](#campaigns): another campaign has the key, the campaign ended, a send names a campaign that is not live, or a delete names one that is live or sent messages |
 | 409 | `human_handling`, `bots_paused`, `drafts_text_only` | For an API key: a person handles the conversation and the key sends directly, an owner or admin paused every bot, or a key in draft mode sent an image or a file. See [Bots](mcp.md#bots-reply-modes-drafts-notes-and-handoff) |
 | 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](mcp.md#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
+| 409 | `newer_message` | For a key's [draft](mcp.md#reply-modes-and-drafts): the conversation has a newer message than `afterMessageId`. Read it, then draft again |
 | 409 | `article_limit`, `email_not_available` | The workspace has 2,000 [help articles](#help-articles) already, or the server does not both send and receive email, so it has no [support address](#email-that-starts-a-conversation) |
 | 409 | `campaign_changed`, `team_changed` | The campaign changed during an edit, or team membership changed during account deletion. Check the current state before retrying |
 | 413 | `too_large` | The body is too large |

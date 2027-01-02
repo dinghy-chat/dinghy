@@ -4,6 +4,15 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `POST .../conversations/{conversationId}/drafts` lets an API key write a draft that only an operator can send, whatever the key's reply mode. It answers 409 `newer_message` when the conversation has a newer message than the bot read, and `replacesDraftId` replaces the key's own open draft.
+- On Dinghy Cloud, `CLOUD_SUPPORT_API_KEY_ID` names the one API key that can read which workspaces a customer has, with their plan, billing state and trial end, from a chat with Dinghy's team. Self-hosted installs leave it unset.
+
+### Fixed
+
+- On Dinghy Cloud, when an operator sends a bot's draft in the welcome chat, the message now arrives in the inbox on the other side. Before, it arrived only when the operator wrote the reply.
+
 ## [0.116.0] - 2027-01-02
 
 ### Changed

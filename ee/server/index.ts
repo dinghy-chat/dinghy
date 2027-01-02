@@ -28,6 +28,7 @@ import { createLimits, type LimitOptions } from "./limits.ts";
 import { createCloudNotice } from "./notices.ts";
 import { removeOldUploads } from "./retention.ts";
 import { registerSignup, type SignupMode } from "./signup.ts";
+import { registerSupportAccount } from "./support-account.ts";
 import { registerSupportChat } from "./support-chat.ts";
 import { createTelegram, type TelegramSettings, telegramFromConfig } from "./telegram.ts";
 import {
@@ -60,6 +61,8 @@ export interface CloudSettings {
   limits?: LimitOptions | undefined;
   /** Each new workspace starts with a chat with the founder. Off when unset. */
   welcome?: WelcomeSettings | undefined;
+  /** The API key of the welcome workspace that may read a customer's account. None when unset. */
+  supportApiKeyId?: string | undefined;
   /** Admin notices about signups and billing, in a Telegram group. Off when unset. */
   telegram?: TelegramSettings | undefined;
   /** Dinghy's PostHog project, which the cloud's app reports to. Off when unset. */
@@ -90,6 +93,7 @@ export function cloudFromConfig(config: Config): CloudSettings | undefined {
     weeklyDigest: config.CLOUD_ADMIN_DIGEST === "weekly",
     signup: config.CLOUD_SIGNUP,
     welcome,
+    supportApiKeyId: config.CLOUD_SUPPORT_API_KEY_ID,
     telegram: telegramFromConfig(config),
     analytics,
   };
@@ -170,6 +174,7 @@ export function createCloud(
   const client = billing === undefined ? undefined : createBilling(billing, db, logger, live);
   const limits = createLimits(valkey, logger, settings?.limits);
   const welcome = settings?.welcome;
+  const now = client?.now ?? (() => new Date());
   const notify = createTelegram(settings?.telegram, logger);
   const analytics = settings?.analytics;
   const copies =
@@ -181,7 +186,7 @@ export function createCloud(
     largerPlans: billing?.planChanges !== undefined,
     signup,
     analytics: analytics ?? null,
-    now: client?.now ?? (() => new Date()),
+    now,
     limits,
     contact: CLOUD_CONTACT,
     copyReply: copies?.copyReply,
@@ -226,6 +231,10 @@ export function createCloud(
         registerOnboardingStop(app, { db, secret: auth.options.secret, rateLimit });
       }
       registerSupportChat(app, { auth, db, welcome });
+      const apiKeyId = settings?.supportApiKeyId;
+      if (welcome !== undefined && apiKeyId !== undefined) {
+        registerSupportAccount(app, { db, supportId: welcome.workspaceId, apiKeyId, now });
+      }
       registerSignup(app, {
         auth,
         db,
