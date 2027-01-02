@@ -32,6 +32,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "wait-after-reopen",
+    date: "2027-01-02",
+    kind: "fix",
+    title: "See the right wait when someone writes again",
+    text: "When a visitor writes in a closed conversation, the wait in the inbox counts from that message. It counted from their last unanswered message before the close, such as a thumbs-up days earlier. Alerts for a long wait use the same time.",
+  },
+  {
     id: "email-failure-details",
     date: "2027-01-01",
     kind: "improvement",

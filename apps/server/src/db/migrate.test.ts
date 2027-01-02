@@ -478,7 +478,8 @@ describe("chat migrate", { timeout: 30_000 }, () => {
     );
     await seedVisitor(space, visitor);
     // Each letter is a message, one minute after the one before: V is the visitor's, T the team's, a
-    // small letter a deleted one, N a note and C the line of a close. Then the minute of the wait.
+    // small letter a deleted one, N a note, C the line of a close, R of the visitor's reopen and O of
+    // the team's. Then the minute of the wait.
     const chats: [history: string, waitsSince: number | null][] = [
       ["V", 0],
       ["VT", null],
@@ -488,6 +489,10 @@ describe("chat migrate", { timeout: 30_000 }, () => {
       ["VTv", null],
       ["VTVN", 2],
       ["VC", 0],
+      ["VTVCRVV", 5],
+      ["VCOV", 0],
+      ["VCRVC", 3],
+      ["VCRVT", null],
       ["T", null],
       ["", null],
     ];
@@ -499,8 +504,8 @@ describe("chat migrate", { timeout: 30_000 }, () => {
          values ('${space}', '${chat}', '${visitor}', '${history.endsWith("C") ? "closed" : "open"}')`,
       );
       for (const [minute, letter] of [...history].entries()) {
-        const kind = { N: "note", C: "closed" }[letter] ?? "text";
-        const author = letter.toUpperCase() === "V" ? `'${visitor}', null` : `null, '${anna}'`;
+        const kind = { N: "note", C: "closed", R: "reopened", O: "reopened" }[letter] ?? "text";
+        const author = ["V", "v", "R"].includes(letter) ? `'${visitor}', null` : `null, '${anna}'`;
         await query(
           `insert into message (workspace_id, conversation_id, seq, kind, author_visitor_id,
              author_operator_id, client_id, created_at, deleted_at)
