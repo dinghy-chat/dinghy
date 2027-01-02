@@ -279,10 +279,15 @@ async function chatVisitor(tx: Transaction, side: Side) {
 /**
  * Takes the locks of both sides in one order, before the reply takes its own. Two replies that
  * cross, one on each side, would otherwise each hold one lock and wait for the other. The visitors
- * come before the workspaces, as in every send, block and delete.
+ * come before the workspaces, as in every send, block and delete. The purge of a deleted workspace
+ * holds the workspace first, so this waits for it before it takes a visitor.
  */
 async function lockBoth(tx: Transaction, own: Side, other: Side): Promise<void> {
   const sides = [own, other].sort((one, next) => (one.workspaceId < next.workspaceId ? -1 : 1));
+  for (const { workspaceId } of sides) {
+    await enterWorkspace(tx, workspaceId);
+    await tx.execute(sql`select 1 from workspace where id = ${workspaceId} for key share`);
+  }
   for (const side of sides) {
     await enterWorkspace(tx, side.workspaceId);
     const found = await chatVisitor(tx, side);

@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
@@ -819,6 +820,22 @@ describe("copies between the two sides", () => {
     expect(answers.map((one) => one.status)).toEqual(
       answers.map((_, i) => (i % 3 === 2 ? 201 : 200)),
     );
+  });
+
+  test("a reply waits while the other side's workspace is purged", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    // The purge holds the workspace, and then takes its visitors.
+    const { sent } = await owner.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from workspace where id = ${acme.workspaceId} for update`);
+      const sent = reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Bye");
+      await delay(300);
+      await tx.execute(
+        sql`update visitor set name = 'Gone' where workspace_id = ${acme.workspaceId}`,
+      );
+      return { sent };
+    });
+    expect((await sent).status).toBe(201);
   });
 
   test("an image stays when the reply's commit is lost, since the reply may have committed", async () => {
