@@ -63,7 +63,7 @@ export function siteChatTests(site: string) {
   test("the hero rating stays the same on hover", async ({ page }) => {
     await page.goto(site);
     const rating = page.locator(".hero-rating");
-    await expect(rating).toHaveText("4.9/5 Trusted by 650+ users");
+    await expect(rating).toHaveText("4.9/5 Trusted by 650+ teams");
     await expect(rating.locator('use[href="#i-star"]')).toHaveCount(5);
     const background = await rating.evaluate((el) => getComputedStyle(el).backgroundColor);
     await rating.hover();
