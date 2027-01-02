@@ -191,9 +191,12 @@ export interface HandoffInput {
   visitorMessage?: string | undefined;
 }
 
-/** What became of the handoff's message to the visitor. */
+/**
+ * What became of the handoff's message to the visitor. `created` is false when the key's clientId
+ * belongs to a message that it wrote before, which may be a note.
+ */
 type HandoffMessage =
-  | { status: "sent"; message: StoredMessage }
+  | { status: "sent"; message: StoredMessage; created: boolean }
   | { status: "drafted"; draft: DraftView }
   | { status: "not_sent"; reason: "bots_paused" };
 
@@ -223,7 +226,7 @@ async function handoffMessage(
   // The handoff's own message goes even while a person handles it: it tells the visitor who takes over.
   const author = { kind: "key" as const, apiKeyId: key.apiKeyId, conversationId };
   const sent = await appendMessage(tx, workspaceId, author, { ...reply, source: key.source });
-  return { status: "sent", message: sent.message };
+  return { status: "sent", message: sent.message, created: sent.created };
 }
 
 /**
@@ -256,7 +259,7 @@ async function earlierHandoff(
   if (noted === undefined) return undefined;
   if (input.visitorMessage === undefined) return null;
   const [sent] = await tx.select(messageColumns).from(message).where(byKey(input.clientId));
-  if (sent !== undefined) return { status: "sent", message: stored(sent) };
+  if (sent !== undefined) return { status: "sent", message: stored(sent), created: false };
   const draft = await findDraft(tx, workspaceId, apiKeyId, input.clientId);
   if (draft !== undefined) return { status: "drafted", draft };
   return { status: "not_sent", reason: "bots_paused" };

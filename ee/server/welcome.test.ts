@@ -624,6 +624,49 @@ describe("copies between the two sides", () => {
     expect(founderMessages[1]?.authorVisitorId).not.toBeNull();
   });
 
+  test("a handoff that reuses the client ID of a note copies nothing", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const token = await keyOf(acme.workspaceId, acme.cookie, "send");
+    const chat = inWorkspace(acme.workspaceId, `/conversations/${link.customerConversationId}`);
+    const clientId = "reused";
+    const noted = await withKey(early, token, "POST", `${chat}/messages`, {
+      clientId,
+      body: "Private: this customer is late with a payment",
+      note: true,
+    });
+    expect(noted.status).toBe(201);
+    await withKey(early, token, "POST", `${chat}/handoff`, {
+      clientId,
+      reason: "A refund",
+      visitorMessage: "A person is next",
+    });
+    expect(await messagesIn(dinghy.id, link.founderConversationId)).toHaveLength(1);
+  });
+
+  test("keys' replies that cross, one on each side, all go and are all copied", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    const sides = await Promise.all(
+      [
+        { id: acme.workspaceId, cookie: acme.cookie, chat: link.customerConversationId },
+        { id: dinghy.id, cookie: julien.cookie, chat: link.founderConversationId },
+      ].map(async (one) => ({ ...one, token: await keyOf(one.id, one.cookie, "send") })),
+    );
+    const sent = await Promise.all(
+      Array.from({ length: 8 }).flatMap(() =>
+        sides.map(({ id, token, chat }) =>
+          withKey(early, token, "POST", inWorkspace(id, `/conversations/${chat}/messages`), {
+            clientId: randomUUID(),
+            body: "Crossing",
+          }),
+        ),
+      ),
+    );
+    expect(sent.map((one) => one.status)).toEqual(sent.map(() => 201));
+    for (const { id, chat } of sides) expect(await messagesIn(id, chat)).toHaveLength(1 + 16);
+  });
+
   test("a handoff through MCP is copied too, from Dinghy's side", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
