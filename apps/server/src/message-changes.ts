@@ -335,7 +335,7 @@ export async function editMessage(
   change: { body: string; mentions?: string[] | undefined },
   lockCopy?: () => Promise<void>,
 ): Promise<EditOutcome> {
-  // A copy from the other side takes these locks before it writes to the visitor's row.
+  // These locks hold both sides' visitors, so this side's alone must not come first.
   await lockCopy?.();
   const reader = await conversationVisitor(tx, workspaceId, conversationId, "no key update");
   if (reader === undefined) return { kind: "missing" };
@@ -420,7 +420,7 @@ export async function deleteMessage(
   by: { operatorId: string; mayDeleteAnyone: boolean },
   lockCopy?: () => Promise<void>,
 ): Promise<DeleteOutcome> {
-  // A copy from the other side takes these locks before it writes to the visitor's row.
+  // These locks hold both sides' visitors, so this side's alone must not come first.
   await lockCopy?.();
   const reader = await conversationVisitor(tx, workspaceId, conversationId, "no key update");
   if (reader === undefined) return { kind: "missing" };

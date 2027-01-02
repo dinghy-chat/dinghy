@@ -801,20 +801,24 @@ describe("copies between the two sides", () => {
     expect(await copyOf()).toMatchObject({ body: null, deletedAt: expect.any(Date) });
   });
 
-  test("an edit and a reply from the other side both go when they cross", async () => {
+  test("an edit, a block and a reply from the other side all go when they cross", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
     const chat = link.customerConversationId;
     const sent = await reply(early, acme.cookie, acme.workspaceId, chat, "Helo");
     const { id } = (await sent.json()) as { id: string };
-    const line = inWorkspace(acme.workspaceId, `/conversations/${chat}/messages/${id}`);
+    const path = inWorkspace(acme.workspaceId, `/conversations/${chat}`);
+    const { cookie } = acme;
     const answers = await Promise.all(
       Array.from({ length: 8 }, (_, i) => i).flatMap((i) => [
-        request(early, "PATCH", line, { cookie: acme.cookie, body: { body: `Hello ${i}` } }),
+        request(early, "PATCH", `${path}/messages/${id}`, { cookie, body: { body: `Hello ${i}` } }),
+        request(early, "POST", `${path}/block`, { cookie }),
         reply(early, julien.cookie, dinghy.id, link.founderConversationId, `Julien ${i}`),
       ]),
     );
-    expect(answers.map((one) => one.status)).toEqual(answers.map((_, i) => (i % 2 ? 201 : 200)));
+    expect(answers.map((one) => one.status)).toEqual(
+      answers.map((_, i) => (i % 3 === 2 ? 201 : 200)),
+    );
   });
 
   test("an image stays when the reply's commit is lost, since the reply may have committed", async () => {
